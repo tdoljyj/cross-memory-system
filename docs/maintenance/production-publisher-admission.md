@@ -45,7 +45,7 @@ The catalogue and compiler bytes join the bounded trusted snapshot and the final
 Source/default-tip recheck. Existing PR profile/role raw hashes and PR execution
 template capacity do not change.
 
-The existing five-target `clued-work-admission-dispatch.yml` and its hosted
+The existing five-target `whimwren-work-admission-dispatch.yml` and its hosted
 control prefix remain unchanged. This Source foundation does not install a new
 execution route. Attempts to dispatch either publisher target return
 `REJECTED/publisher_dispatch_not_installed` before network reads. In particular,
@@ -108,7 +108,7 @@ Source with profiles `cdaf73165378` / role specs `7cddf4abf791` (the producer
 source maps registered at 9e9d3fa66 are dropped with them). Generations between
 that registration and the re-pin were never registered. That loss happened before
 the history rotated. The drift guard is `merge-admission-source-producer.test.mjs`, which
-runs in `clued-cloud-tests`; its failure message gives the re-registration command.
+runs in `whimwren-cloud-tests`; its failure message gives the re-registration command.
 
 ## Re-registering after a pinned file changes
 

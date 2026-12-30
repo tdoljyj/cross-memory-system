@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {admissionObservation,observationAt,collectAttribution,attributionMetrics,admissionAppId,ADMISSION_APP_SLUGS} from './ci-usage-attribution.mjs';
+import {admissionObservation,observationAt,collectAttribution,attributionMetrics,admissionAppId,ADMISSION_APP_SLUG} from './ci-usage-attribution.mjs';
 import {computeMetrics,createBudget,isSelfHosted,durationMinutes,round} from './ci-usage-report.mjs';
 import {ADMISSION_APP_ID as APP} from './whimwren-work-admission.mjs';
 const sha=n=>String(n).padStart(40,'0');
@@ -15,14 +15,14 @@ test('bind observation to exact App, head, completed verdict and fixed title gra
   for(const delta of [{output:{title:'ADMITTED [normal · anything · reruns 1]'}},
     {output:{title:'REJECTED: invented private failure reason'}}]) assert.equal(admissionObservation(check(delta),APP,sha(1)).state,null);
 });
-test('B7 step 3: only the new check name counts, with the same App/head boundary; the old names are refused',async()=>{
+test('B7 step 3: only the new check name counts, with the same App/head boundary; other names are refused',async()=>{
   assert.equal(admissionObservation(check({name:'whimwren-admission-verified'}),APP,sha(1)).state,'normal');
   assert.equal(admissionObservation(check({name:'whimwren-admission-verified',app:{id:15368}}),APP,sha(1)),null);
-  for(const name of ['clued-admission-verified','kooyumi-admission-verified','whimwren-merge-slot'])
+  for(const name of ['other-admission-verified','whimwren-merge-slot'])
     assert.equal(admissionObservation(check({name}),APP,sha(1)),null,name);
   const g=github(),request=g.request;
   g.request=route=>route.includes('/check-runs?')?{ok:true,body:{total_count:3,check_runs:[check(),check({id:2,name:'whimwren-admission-verified'}),
-    check({id:3,name:'kooyumi-admission-verified'})]}}:request(route);
+    check({id:3,name:'other-admission-verified'})]}}:request(route);
   const data=await collect(g);assert.equal(data.heads.get(sha(1)).length,2);
   assert.equal(g.calls.some(route=>route.includes('check_name=')),false);
 });
@@ -53,7 +53,7 @@ function github({mainRelation='ahead',firstRelation='diverged',finalParents=[{sh
   const calls=[];
   const request=async route=>{calls.push(route);if(cap && calls.length>2)return{ok:false,stopped:'request_cap'};
     let body;
-    if(route==='/apps/clued-admission')body={slug:'clued-admission',id:APP};
+    if(route==='/apps/whimwren-admission')body={slug:'whimwren-admission',id:APP};
     else if(route.includes('/check-runs?'))body={total_count:1,check_runs:[check(foreign?{app:{id:99}}:{})]};
     else if(route.endsWith('/pulls/1'))body={number:1,merged_at:'2026-10-05T12:00:00Z',merge_commit_sha:sha(5),head:{sha:sha(3)},commits:2};
     else if(route.includes('/pulls/1/commits?'))body=[{sha:sha(1),parents:[{sha:sha(6)}]},{sha:sha(3),parents:[{sha:sha(1)},{sha:sha(2)}]}];
@@ -78,35 +78,23 @@ test('squash, mismatched final source, incomplete pages and stopped budget stay 
   assert.equal((await collect(g)).updates.length,0);
 });
 test('a missing App binding or foreign check cannot establish historical state',async()=>{
-  const g=github();const request=g.request;g.request=route=>route==='/apps/clued-admission'?{ok:true,body:{id:9,slug:'other'}}:request(route);
+  const g=github();const request=g.request;g.request=route=>route==='/apps/whimwren-admission'?{ok:true,body:{id:9,slug:'other'}}:request(route);
   assert.equal((await collect(g)).heads.size,0);
   assert.deepEqual((await collect(github({foreign:true}))).heads.get(sha(1)),[]);
 });
-// Whimwren 改名 B7（App slug 双认）：App 5164952 改名后 /apps/clued-admission 可能 404 或转到新 App。旧 slug 读不到再读新 slug；
-// 回答里的 slug 新旧都认，id 必须是这个 App；第三个 slug 不认。修前红：新 slug 下归因全是 unknown。
-test('B7 双 slug：旧 slug 读不到时读 whimwren-admission，新旧 slug 都认，第三个 slug 拒',async()=>{
-  assert.deepEqual([...ADMISSION_APP_SLUGS],['clued-admission','whimwren-admission']);
-  const renamed=()=>{const g=github();const request=g.request;g.request=async route=>{
-    if(route==='/apps/clued-admission'){g.calls.push(route);throw new Error('GitHub API /apps/clued-admission returned 404');}
-    if(route==='/apps/whimwren-admission'){g.calls.push(route);return{ok:true,body:{slug:'whimwren-admission',id:APP}};}
-    return request(route);};return g;};
-  const g=renamed();const data=await collect(g);
-  assert.equal(data.heads.get(sha(1)).length,1);assert.equal(data.updates[0].count,1);
-  assert.deepEqual(g.calls.slice(0,2),['/apps/clued-admission','/apps/whimwren-admission']);
-  // GitHub 把旧 slug 转到改名后的 App：一次读、新 slug 也认。
-  const r=github();const request=r.request;r.request=route=>route==='/apps/clued-admission'?{ok:true,body:{slug:'whimwren-admission',id:APP}}:request(route);
-  assert.equal((await collect(r)).heads.get(sha(1)).length,1);
+// App 5164952：只认 slug whimwren-admission，id 也必须是这个 App。
+test('App slug：只认 whimwren-admission，别的 slug 或别的 id 都拒',async()=>{
   assert.equal(await admissionAppId(async route=>({ok:true,body:{slug:route.slice(6),id:APP}})),APP);
-  for(const slug of ['kooyumi-admission','whimwren-admissions','clued-ci-checks-turing-20261018'])
+  for(const slug of ['other-admission','whimwren-admissions','whimwren-ci-checks-turing-20261018'])
     assert.equal(await admissionAppId(async()=>({ok:true,body:{slug,id:APP}})),null,slug);
-  // 新 slug 对、id 不是这个 App：不认。
+  // slug 对、id 不是这个 App：不认。
   assert.equal(await admissionAppId(async()=>({ok:true,body:{slug:'whimwren-admission',id:APP+1}})),null);
 });
-test('B7 双 slug：预算停了不读第二个；两个都抛错时抛第一个错',async()=>{
+test('App slug：预算停了返回空；读不到时抛那个错',async()=>{
   const calls=[];
   assert.equal(await admissionAppId(async route=>{calls.push(route);return{ok:false,stopped:'request_cap'};}),null);
-  assert.deepEqual(calls,['/apps/clued-admission']);
-  await assert.rejects(admissionAppId(async route=>{throw new Error('first '+route);}),/first \/apps\/clued-admission/);
+  assert.deepEqual(calls,['/apps/whimwren-admission']);
+  await assert.rejects(admissionAppId(async route=>{throw new Error('first '+route);}),/first \/apps\/whimwren-admission/);
 });
 test('check history truncation invalidates the whole head sample',async()=>{
   const g=github();const request=g.request;g.request=route=>route.includes('/check-runs?')?
@@ -134,7 +122,7 @@ test('failed metadata read preserves unknown instead of reporting zero full cove
   const data=await collect(g);assert.equal(data.coverage.errors,1);assert.equal(data.heads.size,0);
 });
 test('all requests, including pages and compare, use the supplied budgeted reader',async()=>{
-  const g=github();await collect(g);assert.equal(g.calls.length,7);assert.ok(g.calls.every(x=>x==='/apps/clued-admission'||x.startsWith('/repos/o/r/')));
+  const g=github();await collect(g);assert.equal(g.calls.length,7);assert.ok(g.calls.every(x=>x==='/apps/whimwren-admission'||x.startsWith('/repos/o/r/')));
 });
 test('partition runtime with an explicit unknown bucket and noncausal cancellation evidence',async()=>{
   const data=await collect(github());const runs=[...own(),{...own()[0],id:2,head_sha:sha(7),created_at:'2026-10-05T10:05:00Z'}];

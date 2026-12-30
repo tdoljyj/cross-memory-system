@@ -10,7 +10,7 @@
 //   3. 以执行者 App 在新 head 上发 whimwren-main-merge（external_id 为 main-merge:1:<pr>:<旧 head>:<main>）。
 // 任何一步不成立：不发证明，返回原因，不重试（成员保持今天的退回状态，由持有者合 main 推新提交）。从不抛：读写出错也是一条结论。
 import { ADMISSION_APP_ID, MAIN_MERGE_CHECK, appJwt, mainMergeExternalId } from './whimwren-work-admission.mjs';
-import { appRequest, renamedSetting } from './whimwren-managed-auto-merge.mjs';
+import { appRequest } from './whimwren-managed-auto-merge.mjs';
 
 export const BRING_UP_PERMISSIONS = Object.freeze({ contents: 'write', pull_requests: 'write', checks: 'write' });
 // main 改过工作流文件时 update-branch 需要 workflows: write；安装上有才申请（每次读安装，Owner 授予或收回，令牌跟着变）。
@@ -22,8 +22,7 @@ const SHA = /^[0-9a-f]{40}$/;
 
 // 读 App 安装、铸一枚只限本仓库的安装令牌；permissionsOf 从安装已有的权限得出本次申请的权限。
 async function installationToken({ env, fetchImpl, now }, permissionsOf) {
-  // Whimwren 改名 B4：先认 WHIMWREN_ADMISSION_APP_*（非空就用），没有再认旧的 CLUED_ADMISSION_APP_*。
-  const appId = String(renamedSetting(env, 'ADMISSION_APP_ID') ?? '').trim(), key = String(renamedSetting(env, 'ADMISSION_APP_PRIVATE_KEY') ?? '').trim();
+  const appId = String(env.WHIMWREN_ADMISSION_APP_ID ?? '').trim(), key = String(env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY ?? '').trim();
   if (!appId || !key) return { token: null, reason: '执行者 App 未配置（WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY）' };
   const jwt = appJwt(appId, key, Math.floor(now() / 1000));
   const installation = await appRequest(fetchImpl, env, 'GET', `/repos/${env.GITHUB_REPOSITORY}/installation`, jwt);
@@ -88,7 +87,7 @@ export async function trainBringUp({ env, fetchImpl, pr, head, now = () => Date.
       name: MAIN_MERGE_CHECK, head_sha: merged, status: 'completed', conclusion: 'success',
       external_id: mainMergeExternalId({ pr, from: head, main: parents[1] }),
       output: { title: `main ${parents[1].slice(0, 12)} merged into ${head.slice(0, 12)}`,
-        summary: `The merge train sent ${head.slice(0, 12)} back: ${main} had changed a protected file this pull request changes. The clued-admission App `
+        summary: `The merge train sent ${head.slice(0, 12)} back: ${main} had changed a protected file this pull request changes. The whimwren-admission App `
           + `brought ${main} in (update-branch, GitHub's own merge); nothing else changed. The admission carries the holder's authorization of ${head} `
           + 'to this commit; the Owner Grant is asked again for this head.' } });
     if (check.status !== 201 || Number(check.body?.app?.id ?? ADMISSION_APP_ID) !== ADMISSION_APP_ID)

@@ -21,7 +21,7 @@ import { loadStageInputs, parseEntryArgs, writeOutcome } from './stage-inputs.mj
 import { STATE_V2 } from './layout.mjs';
 import { FIXED_APP } from './record.mjs';
 import { readCiCredential } from './ci-principal.mjs';
-import { cluedRpc, mainMergeSource } from '../../../../../scripts/ci/whimwren-work-admission.mjs';
+import { whimwrenRpc, mainMergeSource } from '../../../../../scripts/ci/whimwren-work-admission.mjs';
 import { createIndependentPublicationPortsForJobs, independentControllerId } from '../../../../../scripts/ci/whimwren-independent-publication-port.mjs';
 import { registerIndependentController } from '../../../../../scripts/ci/whimwren-independent-revoker.mjs';
 import { revocationQualification } from './revocation-run.mjs';
@@ -148,7 +148,7 @@ export function nativeReadPost(supabaseUrl) {
 // MINOR 4): a path word or query key outside it becomes {seg} / {key}; the repository, SHAs, numbers, file paths and
 // compare ranges are placeholders; query values are never kept; another host than api.github.com is 'native'.
 const PATH_WORDS = new Set(['repos', 'pulls', 'files', 'commits', 'check-runs', 'compare', 'contents', 'branches', 'actions', 'variables',
-  'environments', 'whimwren-admission', 'clued-admission', 'app', 'installations', 'access_tokens', 'installation', 'repositories', 'git', 'trees', 'rate_limit',
+  'environments', 'whimwren-admission', 'app', 'installations', 'access_tokens', 'installation', 'repositories', 'git', 'trees', 'rate_limit',
   'graphql', 'annotations', 'runs', 'jobs', 'rules', 'events', 'issues', 'comments', 'timeline', 'rest', 'v1', 'rpc']);
 const RPC_WORDS = new Set(['whimwren_work_verify_v1', HOLDERS_RPC]);
 const QUERY_WORDS = new Set(['per_page', 'page', 'ref', 'filter', 'check_name', 'app_id', 'state', 'sort', 'direction', 'select']);
@@ -239,7 +239,6 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
     modeProvider: () => github.readAdmissionMode(),
     tokenProvider: async () => ({ githubToken: await github.getInstallationToken(), ciAdmissionToken: nativeToken, ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: record.config.ciPrincipalQualificationRef }),
     recorderProvider: async () => ({ domain: 'production', kind: 'independent-controller', observedAt: new Date().toISOString(), observationRef: randomUUID(), recorder: { newId: randomUUID, record: log } }) });
-  // Whimwren 改名：the admission functions read the WHIMWREN_ names first (renamedSetting), so only those are set.
   const env = { WHIMWREN_CONTEXT_READ_TOKEN: nativeToken, WHIMWREN_SUPABASE_URL: record.config.supabaseUrl,
     WHIMWREN_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
   const commands = new Set(['publication_begin_independent','publication_finish','publication_abort_independent','publication_reconcile','revocations_list',
@@ -267,7 +266,7 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
       && input.pr_ref.startsWith(`${record.config.repository}#`)
       && /^[1-9][0-9]*$/.test(input.pr_ref.slice(record.config.repository.length + 1)), 'NATIVE_PUBLICATION_SCOPE_REFUSED');
     const commandFetch = options.signal ? (url, opts) => fetchImpl(url, { ...opts, signal: options.signal }) : fetchImpl;
-    const reply = await cluedRpc(commandFetch, env, sourceRoot, 'whimwren_work_verify_v1', input);
+    const reply = await whimwrenRpc(commandFetch, env, sourceRoot, 'whimwren_work_verify_v1', input);
     check(reply.status === 200 && reply.body && typeof reply.body === 'object', 'NATIVE_PUBLICATION_UNAVAILABLE');
     return reply.body;
   }, async current(identity,mode,admissionCommand) {
@@ -285,7 +284,7 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
       head_sha: identity.job.headSha, base_sha: identity.job.baseSha, changed_paths: mode.paths };
     const reply = admissionCommand
       ? { status: 200, body: await admissionCommand({ ...input, action: 'verify_head', read_only: true }) }
-      : await cluedRpc(fetchImpl, env, sourceRoot, 'whimwren_work_verify_v1', input);
+      : await whimwrenRpc(fetchImpl, env, sourceRoot, 'whimwren_work_verify_v1', input);
     const b=reply.body,c=b?.claim,failed=[];
     for (const [name, ok] of [['reply',reply.status===200&&b?.status==='ok'],['verdict',b?.verdict==='ADMITTED'],
       ['execution_policy',b?.execution_policy===mode.executionPolicy],['lease_key_required',effectiveGuard(b?.execution_policy,c?.lease_key_required)===mode.guarded],

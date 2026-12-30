@@ -31,15 +31,12 @@ export const REPOSITORY_URL = `https://github.com/${REPOSITORY}.git`;
 export const WORKFLOW = 'whimwren-targeted-tests.yml';
 const WORKFLOW_PATH = `.github/workflows/${WORKFLOW}`;
 export const REF_PREFIX = 'refs/heads/whimwren-test/';
-// B7 改名：改名前推的快照在旧前缀下，清旧 ref 时一并扫（列车切换后删）。
-export const LEGACY_REF_PREFIX = 'refs/heads/clued-test/';
 // 只有 whimwren-targeted-tests.yml 设它，值是作业的去向（hosted 或 node；targeted-remote.test.mjs）：
-// GITHUB_ACTIONS 下 --run-files 只在它是这两个值之一时放行。Whimwren 改名 B4：入口先认新名，旧名兜底，过渡期工作流两名都设。
+// GITHUB_ACTIONS 下 --run-files 只在它是这两个值之一时放行。
 export const REMOTE_VARIABLE = 'WHIMWREN_CI_TARGETED_REMOTE';
-export const LEGACY_REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
 // 工作流运行步骤打的两行（ASCII：PowerShell 5.1 的管道编码不吞它们）。
-export const BEGIN_MARKER = 'clued-targeted-begin';
-export const EXIT_MARKER = 'clued-targeted-exit';
+export const BEGIN_MARKER = 'whimwren-targeted-begin';
+export const EXIT_MARKER = 'whimwren-targeted-exit';
 // 和 gh run watch 同类的前台等待间隔。
 export const POLL_MS = 10_000;
 const FIND_RUN_TRIES = 30;
@@ -246,10 +243,10 @@ const snapshotOf = (run) => /(?:^|[^0-9a-f])([0-9a-f]{40})(?![0-9a-f])/.exec(Str
 export async function cleanupStale({ gh, git, now = Date.now }) {
   const runs = parsed(await gh(['api', `repos/${REPOSITORY}/actions/workflows/${WORKFLOW}/runs?per_page=100`]))?.workflow_runs;
   if (!Array.isArray(runs)) return;
-  const listed = await git(['ls-remote', REPOSITORY_URL, `${REF_PREFIX}*`, `${LEGACY_REF_PREFIX}*`]);
+  const listed = await git(['ls-remote', REPOSITORY_URL, `${REF_PREFIX}*`]);
   if (listed.status !== 0) return;
   const refs = listed.stdout.split(/\r?\n/).map((line) => line.split('\t'))
-    .filter(([sha, ref]) => SHA.test(sha ?? '') && (ref === `${REF_PREFIX}${sha}` || ref === `${LEGACY_REF_PREFIX}${sha}`))
+    .filter(([sha, ref]) => SHA.test(sha ?? '') && ref === `${REF_PREFIX}${sha}`)
     .map(([sha, ref]) => ({ sha, ref }));
   const stale = [];
   for (const { sha, ref } of refs) {

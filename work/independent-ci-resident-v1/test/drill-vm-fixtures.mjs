@@ -41,7 +41,7 @@ export const PRODUCTION_SERVER = { supabaseUrl: 'https://prodfixture0000000000.s
 export const PRODUCTION_GATEWAY = 'gateway.prodfixture.example';
 // What the Release record names besides its server, sent with the role probe (scope, repository): the drill kit keeps them as they are.
 export const RECORD_NAMES = { scope: 'project:fixture-scope', repository: 'fixture-owner/fixture-repo' };
-export const DRILL_SERVER = { contract: 'clued.drill.server/1', project: 'fixture-drill-project', supabaseUrl: 'https://drillfixture000000000.supabase.co', publishableKey: 'sb_publishable_drilltest',
+export const DRILL_SERVER = { contract: 'whimwren.drill.server/1', project: 'fixture-drill-project', supabaseUrl: 'https://drillfixture000000000.supabase.co', publishableKey: 'sb_publishable_drilltest',
   // every https host the package's archive names is one or the other, or no kit (review M1): the service's own beyond the record's
   // database (cut off in the guest), and the others (not Whimwren's)
   blackholeHosts: [PRODUCTION_GATEWAY], allowedHosts: ['api.github.com'],

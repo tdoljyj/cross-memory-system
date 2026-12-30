@@ -481,7 +481,7 @@ function admissionWorld({ modeDelay = 0, modeThrows = null, modeValue = null, to
   const port = createFullAdmissionPortV2({ protectedConfig: config,
     tokenProvider: async () => { events.push('token'); if (tokenThrows) throw tokenThrows; return credentials ?? { githubToken: 'gh-fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }; },
     modeProvider: async () => { events.push('mode-start'); if (modeDelay) await new Promise(r => setTimeout(r, modeDelay)); events.push('mode-end'); if (modeThrows) throw modeThrows;
-      return modeValue ?? { complete: true, repository: REPO, variable: 'CLUED_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(Date.now()), proofRef: 'mode-proof' }; },
+      return modeValue ?? { complete: true, repository: REPO, variable: 'WHIMWREN_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(Date.now()), proofRef: 'mode-proof' }; },
     recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(Date.now()), observationRef: 'obs', recorder: { newId: randomUUID, record() {} } }),
     fetchImpl, fixtureHooks: hooks });
   return { job, port, events, counts, packet: { complete: true, pr: 888, headSha: HEAD, baseSha: BASE, paths: ['a.txt'] } };
@@ -579,7 +579,7 @@ test('E1: issuerEvaluate answers only when both reads are complete; a failed rea
 
 // The GitHub port: the two mode scopes side by side, one token exchange for concurrent reads.
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-function fakeGitHub({ failRepo = null, failEnv = null, newEnv = 404, newVariables = [], repoVariables = null, envVariables = [], delay = 20 } = {}) {
+function fakeGitHub({ failRepo = null, failEnv = null, repoVariables = null, envVariables = [], delay = 20 } = {}) {
   const calls = {}; let inFlight = 0, maxInFlight = 0;
   const reply = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
   const fetchImpl = async (url, options) => {
@@ -590,11 +590,9 @@ function fakeGitHub({ failRepo = null, failEnv = null, newEnv = 404, newVariable
       if (key === 'GET /app') return reply({ id: 77 });
       if (key === 'POST /app/installations/99/access_tokens') return reply({ token: 't', expires_at: iso(Date.now() + 3_600_000), permissions: { checks: 'write', contents: 'read', pull_requests: 'read', actions_variables: 'read', environments: 'read', metadata: 'read' } });
       if (key === 'GET /installation/repositories') return reply({ total_count: 1, repositories: [{ id: 41, full_name: 'owner/repo' }] });
-      const repoVars = repoVariables ?? [{ name: 'CLUED_MERGE_ADMISSION_STATE', value: 'normal', updated_at: 'x' }];
+      const repoVars = repoVariables ?? [{ name: 'WHIMWREN_MERGE_ADMISSION_STATE', value: 'normal', updated_at: 'x' }];
       if (key === 'GET /repos/owner/repo/actions/variables') return failRepo ? reply({}, failRepo) : reply({ total_count: repoVars.length, variables: repoVars });
-      if (key === 'GET /repos/owner/repo/environments/clued-admission/variables') return failEnv ? reply({}, failEnv) : reply({ total_count: envVariables.length, variables: envVariables });
-      // B4：新准入环境默认答 404（没有这个环境），用例要时给 newEnv: 200 和它的变量。
-      if (key === 'GET /repos/owner/repo/environments/whimwren-admission/variables') return newEnv === 200 ? reply({ total_count: newVariables.length, variables: newVariables }) : reply({}, newEnv);
+      if (key === 'GET /repos/owner/repo/environments/whimwren-admission/variables') return failEnv ? reply({}, failEnv) : reply({ total_count: envVariables.length, variables: envVariables });
       if (key === 'GET /repos/owner/repo/pulls/7') return reply({ number: 7 });
       throw new Error(`unexpected ${key}`);
     } finally { inFlight--; }
@@ -607,15 +605,15 @@ test('E1: the two admission-mode scopes are read side by side, judged together, 
   let g = fakeGitHub();
   const mode = await g.port.readAdmissionMode();
   assert.deepEqual([mode.complete, mode.exists, mode.value, mode.scopeObservations.environment.exists], [true, true, 'normal', false]);
-  assert.equal(g.max(), 3, 'the repository scope and both environments in flight at once');
+  assert.equal(g.max(), 2, 'the repository scope and the environment in flight at once');
   g = fakeGitHub({ failRepo: 403, failEnv: 500 });
   await assert.rejects(g.port.readAdmissionMode(), { code: 'github_http_403' }, 'the repository scope\'s failure first');
-  // B4: one admission environment missing is read as usual; both missing is no mode.
+  // the admission environment missing is no mode
   g = fakeGitHub({ failEnv: 404 });
   await assert.rejects(g.port.readAdmissionMode(), { code: 'mode_environment_missing' });
-  g = fakeGitHub({ newEnv: 403 });
+  g = fakeGitHub({ failEnv: 403 });
   await assert.rejects(g.port.readAdmissionMode(), { code: 'github_http_403' }, 'a failure other than 404 is never a missing environment');
-  g = fakeGitHub({ newEnv: 200, failEnv: 404 });
+  g = fakeGitHub();
   assert.deepEqual([(await g.port.readAdmissionMode()).value, (await g.port.readAdmissionMode()).variable], ['normal', 'WHIMWREN_MERGE_ADMISSION_STATE']);
   // concurrent first reads share one token exchange (GET /app, POST access_tokens, GET installation/repositories once)
   g = fakeGitHub();
@@ -623,21 +621,16 @@ test('E1: the two admission-mode scopes are read side by side, judged together, 
   assert.deepEqual([g.calls['GET /app'], g.calls['POST /app/installations/99/access_tokens'], g.calls['GET /installation/repositories']], [1, 1, 1]);
 });
 
-test('B4: the admission state under the new name, the old name or both, in the new environment first', async () => {
-  const W = 'WHIMWREN_MERGE_ADMISSION_STATE', C = 'CLUED_MERGE_ADMISSION_STATE';
-  const v = (name, value) => ({ name, value, updated_at: 'x' });
+test('the admission state: the environment decides over the repository scope', async () => {
+  const v = value => ({ name: 'WHIMWREN_MERGE_ADMISSION_STATE', value, updated_at: 'x' });
   const cases = [
-    [{ repoVariables: [v(W, 'frozen')] }, 'frozen', W],
-    [{ repoVariables: [v(W, 'efficiency'), v(C, 'frozen')] }, 'efficiency', W],
-    [{ repoVariables: [], envVariables: [v(C, 'frozen')] }, 'frozen', C],
-    [{ repoVariables: [v(W, 'frozen')], newEnv: 200, newVariables: [v(W, 'normal')], envVariables: [v(C, 'frozen')] }, 'normal', W],
-    [{ repoVariables: [], newEnv: 200, newVariables: [], envVariables: [v(W, 'frozen')] }, 'frozen', W],
+    [{ repoVariables: [v('frozen')] }, 'frozen'],
+    [{ repoVariables: [], envVariables: [v('frozen')] }, 'frozen'],
+    [{ repoVariables: [v('frozen')], envVariables: [v('normal')] }, 'normal'],
   ];
-  for (const [options, value, name] of cases) {
+  for (const [options, value] of cases) {
     const mode = await fakeGitHub({ ...options, delay: 0 }).port.readAdmissionMode();
     assert.deepEqual([mode.exists, mode.value, mode.variable], [true, value, 'WHIMWREN_MERGE_ADMISSION_STATE'], JSON.stringify(options));
-    const effective = [mode.scopeObservations.environment, mode.scopeObservations.repository].find(scope => scope.exists);
-    assert.equal(effective.name, name, JSON.stringify(options));
   }
   const unset = await fakeGitHub({ repoVariables: [], delay: 0 }).port.readAdmissionMode();
   assert.equal(unset.exists, false);
@@ -715,7 +708,7 @@ test('E3 + timing: controllerPorts serves a repeated SHA-fixed read from its cac
   assert.equal(fetchUrlPattern('https://abc.supabase.co/rest/v1/rpc/secret_function_name'), 'native/rpc/{rpc}');
   assert.equal(fetchUrlPattern(`https://api.github.com/user/ghs_SECRETTOKEN/whatever?access_token=x&page=2`), 'github/{seg}/{seg}/{seg}?page&{key}');
   assert.equal(fetchUrlPattern(`${GH}/branches/feature-secret-name`), 'github/repos/{repo}/branches/{seg}');
-  assert.equal(fetchUrlPattern(`${GH}/environments/clued-admission/variables?per_page=100&page=1`), 'github/repos/{repo}/environments/clued-admission/variables?page&per_page');
+  assert.equal(fetchUrlPattern(`${GH}/environments/whimwren-admission/variables?per_page=100&page=1`), 'github/repos/{repo}/environments/whimwren-admission/variables?page&per_page');
   assert.equal(fetchUrlPattern(`${GH}/environments/whimwren-admission/variables?per_page=100&page=1`), 'github/repos/{repo}/environments/whimwren-admission/variables?page&per_page');
   assert.equal(fetchUrlPattern('not a url'), 'unparsed');
 });

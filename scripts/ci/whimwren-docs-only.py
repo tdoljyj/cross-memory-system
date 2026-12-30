@@ -7,7 +7,7 @@ import subprocess
 
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 # 已归档的 docs/execution-plans/**、docs/clued-two-level-views/** 在 archive/ 下，不以 docs/ 开头，本就不会被当成普通文档。
-BLOCKED_DOCS = ("docs/execution-plans/", "docs/clued-", "docs/contracts/")
+BLOCKED_DOCS = ("docs/execution-plans/", "docs/whimwren-", "docs/contracts/")
 BLOCKED_FILES = {"docs/maintenance/database-security.md", "docs/maintenance/migration-ledger.md"}
 EXTRA_DOCS = {"README.md", "scripts/ci/self-hosted/README.md"}
 

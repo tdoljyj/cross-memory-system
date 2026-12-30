@@ -5,7 +5,7 @@ import { DISPATCH_READY_MS, dispatchReleaseRun, isDispatchKey, refusedNow, STATU
 
 const WORKFLOW = 'whimwren-cloud-production-release.yml';
 const KEY = /^[A-Za-z0-9_-]{59}$/;
-const PACKET = 'CLUED_FLEET_DELIVERY_V1';
+const PACKET = 'WHIMWREN_FLEET_DELIVERY_V1';
 const LIMIT = 256 * 1024;
 export const STAGED_REQUEST_MAX_BYTES = 12 * 1024;
 export const STAGED_PAYLOAD_MAX_LENGTH = 24 * 1024;
@@ -45,7 +45,7 @@ export function openPacket(log, privateKey, requestSha256) {
 }
 
 // The run is main's own (headBranch below) and may start past the candidate when main has moved on (task 976a131c). The run itself
-// refuses a candidate that is not its checkout's ancestor (clued-fleet-accept.mjs), and its reply is held to the candidate (deliveryBound).
+// refuses a candidate that is not its checkout's ancestor (whimwren-fleet-accept.mjs), and its reply is held to the candidate (deliveryBound).
 // A read has no side effect, so a failed one is "this poll read nothing" (§4.1): it is taken again on the next poll within the caller's
 // own deadline, unless gh refused explicitly (HTTP 401/403/422; 404 only after the run's readiness window has passed).
 function deliveryWorkflowRun(runGh, repository, runId, { sleep, signal, now = Date.now, readyUntil = 0 }) {

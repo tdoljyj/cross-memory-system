@@ -15,7 +15,7 @@
 // worker.test.mjs holds the two equal with the renewal contract's fixed signature vector.
 import profiles from '../self-hosted/node-profiles.json' with { type: 'json' };
 
-export const CONTRACT = 'clued.ci-runner-jit/1';
+export const CONTRACT = 'whimwren.ci-runner-jit/1';
 export const JIT_PATH = '/v1/runner/jit';
 export const FLEET_PATH = '/v1/runner/fleet';
 const WINDOW_MS = 300_000;

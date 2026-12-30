@@ -47,7 +47,7 @@
 - **作者更早看到失败**：
   - 预检要跑的扫描器和正式批次一样（gitleaks 约 5.4 分钟、trivy 4.6–5.3、contract-placement 2.4–3.1，§45.4），TURING 跑得不会比 DESK 快。所以预检最多提前“排在别人后面的时间”，按本文第 1 节是 0。
   - 剩下能省的只有第 0 段之前的轮询延迟（60 秒，§39），而预检同样要先读 PR 才能开始，这一项它省不了。长尾的那几种（重启回填、Source 不一致、§65.9 那类缺陷）是当班节点不可用，预检同样帮不上：Source 不一致时按题目要求它本来就不跑。
-  - 托管 CI（`ci-suites`、`clued-cloud-tests`、`migration-verify`）在当班节点第 1 段准入之后紧接着开始（#1024：准入 21:08:33，`ci-suites` 21:09:02），作者看到测试失败的时刻同样由“当班节点什么时候开始”决定，而它几乎立即开始。
+  - 托管 CI（`ci-suites`、`whimwren-cloud-tests`、`migration-verify`）在当班节点第 1 段准入之后紧接着开始（#1024：准入 21:08:33，`ci-suites` 21:09:02），作者看到测试失败的时刻同样由“当班节点什么时候开始”决定，而它几乎立即开始。
   - `train.enabled=on`、`nonFrontRuns=true` 时，非车头 PR 本来就在当班节点上跑普通批次，“停在 B”（§65.2；§62.6 的“不让位的情形”）。失败照样提前发在 PR 上，预检和它重复。
 - **正式批次命中缓存而缩短**：
   - M4 的缓存是**每个节点自己的**：记录放在本机 Linux root 私有目录，键里有 `runtimeIdentity`、`hostAcceptanceRef`、`sourceAcceptanceRef`（M4 §65.1 的表）。两台机器的这些值不同，TURING 写的记录在 DESK 上按设计**永远不命中**。
@@ -145,6 +145,6 @@
 | 接班时立即让出 | 不适用：备用节点今天什么都不跑，没有要让出的工作 | 无 |
 | 源码不一致时不跑 | §41.6 的 Source 一致性核对 | Source v2 `test/train-sweep.test.mjs:609` |
 
-验证（2026-11-07，Windows 上逐个串行跑，node 一律 `--test-concurrency=1`，没有在 WSL 里跑任何套件）：`selectSuites` 对本次改动选出 ci-suites 的 resident-node、resident-python、offline-drill、source-v2-node、source-v2-python、admission-self-tests，以及 clued-cloud-tests 的 whimwren-cloud（它的路径是 `**`）。结果：resident-node 1100 个测试，1094 通过、0 失败、6 跳过；resident-python 142 个通过（跳过 2）；offline-drill 70 步通过；source-v2-node 807 个全部通过；source-v2-python 8 个通过；admission-self-tests 227 个通过。whimwren-cloud 没跑：本次没有改动 whimwren-cloud 的文件，协调会话也要求本机先不跑它的全量单测。R9 注册表、`clued-merge-reconcile-source.json`、组件注册表都没有变化。准入模拟：路径层为 code，不需要 Owner Grant。
+验证（2026-11-07，Windows 上逐个串行跑，node 一律 `--test-concurrency=1`，没有在 WSL 里跑任何套件）：`selectSuites` 对本次改动选出 ci-suites 的 resident-node、resident-python、offline-drill、source-v2-node、source-v2-python、admission-self-tests，以及 whimwren-cloud-tests 的 whimwren-cloud（它的路径是 `**`）。结果：resident-node 1100 个测试，1094 通过、0 失败、6 跳过；resident-python 142 个通过（跳过 2）；offline-drill 70 步通过；source-v2-node 807 个全部通过；source-v2-python 8 个通过；admission-self-tests 227 个通过。whimwren-cloud 没跑：本次没有改动 whimwren-cloud 的文件，协调会话也要求本机先不跑它的全量单测。R9 注册表、`clued-merge-reconcile-source.json`、组件注册表都没有变化。准入模拟：路径层为 code，不需要 Owner Grant。
 
 source-v2-node 第一次跑出 1 个失败：`linux-worker-final-admission.test.mjs` 的“an observation that does not name the last admission answer…”。原因在测试夹具：两次准入答复如果落在同一毫秒，`observedAt` 相同，观察摘要也就相同，“指向第一次答复”就等于“指向最后一次答复”。用冻结时钟可以稳定复现。修法是让夹具每次答复的 `observedAt` 都不同（单独提交，只改测试，不在 Source 闭包里）。修完后冻结时钟和真实时钟下都是 4/4 通过，全套 807/807。

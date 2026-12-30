@@ -1,7 +1,7 @@
 // Which test suites a change needs, and what each suite runs (Task 2a5fdb66;
 // design in work/ci-required-tests-v1/DESIGN.md).
 //
-// The required checks ci-suites, clued-cloud-tests and migration-verify
+// The required checks ci-suites, whimwren-cloud-tests and migration-verify
 // (.github/workflows/whimwren-required-tests.yml) always report, so they can sit
 // in the main ruleset; this file decides what each one runs. The workflow
 // runs it from the pull request's trusted base checkout, so a pull request
@@ -19,7 +19,7 @@
 // entry in a separate process (Task 04f9b91b). Both runs must pass. The hosted
 // suite jobs' timeout-minutes is a hang backstop, not a speed gate.
 //
-//   node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>]
+//   node scripts/ci/ci-required-selection.mjs --check <ci-suites|whimwren-cloud-tests|migration-verify> [--root <checkout>]
 //     reads GITHUB_EVENT_PATH and lists the pull request's files through the
 //     API (GITHUB_TOKEN, pull-requests: read); a push, a listing it cannot
 //     read or a listing at GitHub's 3000-file limit selects everything.
@@ -43,7 +43,7 @@
 //   node scripts/ci/ci-required-selection.mjs --write-shard-seconds <log> [<log>...]
 //     rewrites ci-shard-seconds.json from file-seconds and whole-seconds job
 //     logs: each timed key's median (whole seconds, at least 1). The table packs --shard (the staging batch's
-//     shard jobs in clued-required-tests*.yml) and the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
+//     shard jobs in whimwren-required-tests*.yml) and the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
 //   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree> [--base <commit>]
 //     runs PREPUSH_COMMANDS plus prepushDynamic's affected fast tests and change checks in <tree>: the push entry's check
 //     of the tree a push would merge into main. Exit 0 all passed, 1 a command failed or a dynamic check found a red
@@ -132,10 +132,10 @@ export const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-nati
   'apps/whimwren-cloud/tests/fleet-version-gates-db.test.mjs',
   'apps/whimwren-cloud/tests/fleet-evidence-window-db.test.mjs',
   'apps/whimwren-cloud/tests/credential-prefix-db.test.mjs'];
-// The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
+// The database tests whimwren-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
-// (2026-10-17). Their tests that need no database run in clued-cloud-tests already. The S2c identity, lifecycle and
+// (2026-10-17). Their tests that need no database run in whimwren-cloud-tests already. The S2c identity, lifecycle and
 // verification suites and five work-claim files were red on main while nothing ran them (stale against the gateway closeout
 // replay and the PR-binding plan of 20261108161615); repaired 2026-11-14 and listed here.
 const AUTHORIZATION_DB_TESTS = [
@@ -200,7 +200,7 @@ const AUTHORIZATION_DB_TESTS = [
   'scope-names-db',
   // 项目改名保留旧名、合并后目标能读到来源的记录（c713fafc、ce432482）。
   'project-merge-read-scope-db', 'project-rename-db',
-  // 改名 B7：whimwren_* 表上 clued_ 开头的约束、索引、触发器改成 whimwren_ 开头（489152fa）。
+  // 改名 B7：whimwren_* 表上 whimwren_ 开头的约束、索引、触发器改成 whimwren_ 开头（489152fa）。
   'whimwren-b7-constraint-index-trigger-names-db',
   // 改名 B8：独立 CI 合约名新旧都认；认领发布在切换期把另一个名字重交的同一作业拒掉（20261225020000）。
   'whimwren-b8-ci-contract-ids-dual-db',
@@ -376,8 +376,8 @@ export const SUITES = {
   // contract and CI-script tests), so every change runs it. It runs
   // check-tests-covered.mjs --base {base}: every test file runs in a required
   // suite or is listed in ci-uncovered-tests.json, checked on every change.
-  'clued-cloud-tests': {
-    'clued-cloud': ['**'],
+  'whimwren-cloud-tests': {
+    'whimwren-cloud': ['**'],
   },
   'migration-verify': {
     'production-schema': ['apps/whimwren-cloud/supabase/**', 'apps/whimwren-cloud/scripts/production-schema-*.mjs',
@@ -408,7 +408,7 @@ export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-cl
 // A change to selection, the required-check workflow or the clock guard's code selects every suite. The guard's two lists
 // (config/test-clock-debt.txt, scripts/ci/test-clock-allow.json) are not here: a line bears only on the file it names, so
 // the targeted plan selects the tests of the files a changed line names (check-tests-covered.mjs planTargetedFiles), and
-// clued-cloud, which every change selects ('**'), runs the clock scan that judges the lists (CLOCK_SCAN_COMMAND; Task 40a31cc0).
+// whimwren-cloud, which every change selects ('**'), runs the clock scan that judges the lists (CLOCK_SCAN_COMMAND; Task 40a31cc0).
 export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-test-failures-reporter.mjs',
   ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), '.github/workflows/whimwren-required-tests.yml', '.github/actions/**'];
 
@@ -416,7 +416,7 @@ export const FILE_LIMIT = 3000;
 
 // Where each suite runs (resident ADR 0032). The required checks run the same
 // selection once on each platform: on the self-hosted Linux pool (ci-suites,
-// clued-cloud-tests, migration-verify) and on the Windows runner of a resident
+// whimwren-cloud-tests, migration-verify) and on the Windows runner of a resident
 // node's host (ci-suites-windows). A suite runs on every platform its code runs
 // on in production; a suite of one platform only is simply not selected on the
 // other. This table is the only place that says so: a suite it does not name
@@ -426,7 +426,7 @@ export const SUITE_PLATFORMS = {
   // Renders the panel on a Linux runner from GitHub's API; nothing of it runs on a Windows host.
   'compute-panel': { platforms: ['linux'], reason: 'the panel is rendered on the Linux pool only' },
   // The application is built and deployed from Linux (Workers, Supabase); its unit tests take 16 minutes.
-  'clued-cloud': { platforms: ['linux'], reason: 'the application is built, tested and released on Linux only' },
+  'whimwren-cloud': { platforms: ['linux'], reason: 'the application is built, tested and released on Linux only' },
   'production-schema': { platforms: ['linux'], reason: 'the embedded PostgreSQL replay uses the Linux binary package' },
   // Repository bookkeeping with one answer for a commit whatever the host: once is enough (execute once, ADR 0003).
   'components': { platforms: ['linux'], reason: 'a commit has one component state; checked once' },
@@ -448,16 +448,19 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 // The suites whose commands need an application's npm dependencies in the checkout, and that application (Whimwren Task
 // 10399304). This is the only place that says so. --check writes app_deps=<json> for the suites it selected; the job that
 // runs them installs those applications (scripts/ci/ci-deps.mjs install, offline) and then sets APP_DEPS_MARKER=1 for the
-// suites' processes (Whimwren 改名 B4: WHIMWREN_CI_APP_DEPS, read first; the old CLUED_CI_APP_DEPS still counts, and the
-// workflows set both while a trusted entry that predates the rename reads only the old one). The selection test fails a required-tests job that can run one of these suites without that step.
+// suites' processes. The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/whimwren-cloud',
   'fleet-contract': 'apps/whimwren-cloud',
   'fleet-publish-chain': 'apps/whimwren-cloud',
 };
 export const APP_DEPS_MARKER = 'WHIMWREN_CI_APP_DEPS';
-export const LEGACY_APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
-export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
+// A pull request's plan is made by main's copy of this file and run by the pull request's own. The two spell the application's
+// suite differently on the pull request that renames it: a plan's old name is the suite it was renamed to. Drop this once main
+// has the new name.
+const SUITE_BEFORE_RENAME = Object.freeze({ 'clued-cloud': 'whimwren-cloud' });
+export const plannedSuite = (id) => (Object.hasOwn(SUITE_BEFORE_RENAME, id) ? SUITE_BEFORE_RENAME[id] : id);
+export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[plannedSuite(id)]).filter(Boolean))].sort();
 // A command that needs files of an application's dependencies (paths under the checkout) and finds one missing. With the
 // marker the job said it installed them, so that is a failure; without it this run did not provide them, and the command
 // says so and checks nothing. null when nothing is missing.
@@ -465,8 +468,8 @@ export function appDependencyGap(root, needs, env = process.env) {
   // Whimwren 改名 B5-T1 过渡：云端应用下的依赖文件按本检出里实际存在的应用目录找。
   const missing = needs.map((file) => cloudPathIn(root, file)).find((file) => !existsSync(path.join(root, file)));
   if (!missing) return null;
-  return renamedSetting(env, 'CI_APP_DEPS') === '1'
-    ? { fail: true, reason: `${missing} is missing although this job provided the application dependencies (${settingName(env, 'CI_APP_DEPS')}=1)` }
+  return env.WHIMWREN_CI_APP_DEPS === '1'
+    ? { fail: true, reason: `${missing} is missing although this job provided the application dependencies (WHIMWREN_CI_APP_DEPS=1)` }
     : { fail: false, reason: `${missing} is missing: this run did not provide the application dependencies (${APP_DEPS_MARKER} is not set)` };
 }
 
@@ -485,12 +488,12 @@ const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const RESIDENT = 'work/independent-ci-resident-v1';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 // The real-clock debt list only shrinks against the base, and the static rules hold (Task 11092b8b;
-// PLAN-main-red-ci-base-sha-20261124 §4). One object, in the clued-cloud suite, in PREPUSH_COMMANDS and after a --run-files
+// PLAN-main-red-ci-base-sha-20261124 §4). One object, in the whimwren-cloud suite, in PREPUSH_COMMANDS and after a --run-files
 // run (withClockScan): it takes no test file, so --run-files never kept it, and a change went red only once pushed
 // (Task 77e88395, PLAN-targeted-balanced-allocation-20261130 §15). The whole tree is scanned: a helper a named test
 // imports and a test file nobody named count too.
 export const CLOCK_SCAN_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] };
-// Every test file runs in a required suite or is listed (check-tests-covered.mjs). One object, in the clued-cloud suite and
+// Every test file runs in a required suite or is listed (check-tests-covered.mjs). One object, in the whimwren-cloud suite and
 // in PREPUSH_COMMANDS (Task 137c2c7d, PLAN-137c2c7d-prepush-tests-covered-20261211 §3).
 export const COVERAGE_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] };
 export const SUITE_COMMANDS = {
@@ -531,7 +534,7 @@ export const SUITE_COMMANDS = {
     'scripts/ci/whimwren-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
     'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/whimwren-release-door.test.mjs', 'scripts/ci/whimwren-production-release-rollback-cancel.test.mjs',
     'scripts/runner/whimwren-runner-job-started.test.mjs', 'scripts/runner/whimwren-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs', 'scripts/ci/whimwren-merge-slot-ci.test.mjs', 'scripts/ci/whimwren-tree-reuse.test.mjs'] }],
-  // Stale pinned registries fail clued-cloud-tests 16 minutes in; this says so in seconds and names the command that fixes each.
+  // Stale pinned registries fail whimwren-cloud-tests 16 minutes in; this says so in seconds and names the command that fixes each.
   'pinned-registries': [
     { cwd: '.', argv: ['node', 'scripts/ci/check-pinned-registries.mjs', '--base', '{base}'] },
     { cwd: '.', argv: ['node', '--test', 'scripts/ci/generated-registry-merge.test.mjs'] },
@@ -561,7 +564,7 @@ export const SUITE_COMMANDS = {
     'scripts/ci/local-suite-slots-windows.test.mjs',
     'scripts/ci/targeted-remote.test.mjs',
     'scripts/ci/allocation.test.mjs'] }],
-  'clued-cloud': [
+  'whimwren-cloud': [
     { cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'lint'] },
     { cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'ledger:verify'] },
     { cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'typecheck'] },
@@ -571,7 +574,7 @@ export const SUITE_COMMANDS = {
     // test_check_design_refs.py is red on its first run (ci-uncovered-tests.json), and the components and runner budget
     // suites run their own two.
     { cwd: '.', argv: [PYTHON, '-B', '-m', 'unittest', 'scripts/ci/test_check_contract_placement.py', 'scripts/ci/test_whimwren_docs_only.py'] },
-    { cwd: 'apps/whimwren-cloud', known: 'clued-cloud', argv: ['node', 'scripts/run-tests.mjs', '--test', '{unit-concurrency}', '{unit-tests}', '{ci-script-tests}'] },
+    { cwd: 'apps/whimwren-cloud', known: 'whimwren-cloud', argv: ['node', 'scripts/run-tests.mjs', '--test', '{unit-concurrency}', '{unit-tests}', '{ci-script-tests}'] },
     // Every test file runs in a required suite or is listed, and both lists only shrink against the base: a check, so it takes
     // the job's base from here (Task 700f2b68; PLAN-main-red-real-repo-20261124 §4.3). Last, so the units before it keep their
     // shard numbers; one command, run whole, so one shard runs it.
@@ -644,9 +647,9 @@ export const PREPUSH_COMMANDS = [
   // are pure standard library, pass with no node_modules on Windows and Linux alike (~5 s together), and run by reference.
   ...SUITE_COMMANDS['ci-deps-entry'],
   // Red a whole CI round (#1742, a migration without a final newline; task bdf94f6c): node scripts/migration-ledger.mjs verify reads
-  // tracked files and Node's standard library only, seconds, no database. The clued-cloud suite's own object. (production-schema-drift.test.mjs
+  // tracked files and Node's standard library only, seconds, no database. The whimwren-cloud suite's own object. (production-schema-drift.test.mjs
   // stays out: one test imports async-exit-hook, an npm dependency, and --run-prepush links none.)
-  SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.join(' ') === 'npm run ledger:verify'),
+  SUITE_COMMANDS['whimwren-cloud'].find((command) => command.argv.join(' ') === 'npm run ledger:verify'),
   // Red a whole CI round on 12-11 (#1664, task 137c2c7d): about a second, git and the standard library; its {base} is --base.
   COVERAGE_COMMAND,
   VOCABULARY_COMMAND,
@@ -1314,12 +1317,11 @@ export const knownKey = ({ file, path: names, fingerprint }) => `${file} :: ${na
 // suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
 // anonymous read QUARANTINE_RPC (withQuarantine, from jobStart: both CI entries, --run and --run-selected) and hands it to
 // every suite of the job (lanes, the candidate pass) in the file
-// QUARANTINE_FILE_VARIABLE names (Whimwren 改名 B4: set under both names, read new name first). An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
+// QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
 // plain log line, and a record that cannot be written is left out.
-export const FLAKY_RECORD_DIR = 'clued-flaky-record';
+export const FLAKY_RECORD_DIR = 'whimwren-flaky-record';
 export const QUARANTINE_RPC = 'whimwren_ci_flaky_quarantine_v1';
 export const QUARANTINE_FILE_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
-export const LEGACY_QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 // The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
 // whimwren-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.
 // B5-T1 过渡：应用目录在旧位置 apps/clued-cloud 或新位置 apps/whimwren-cloud，哪个在读哪个（cloud-app.mjs）。
@@ -1384,19 +1386,18 @@ export async function withQuarantine(env, { read = readQuarantine, log = console
     log(answer.problem ? `隔离名单取不到，按空名单跑：${answer.problem}` : `隔离名单 ${entries.length} 条`);
     const file = path.join(env.RUNNER_TEMP || os.tmpdir(), `whimwren-quarantine-${randomUUID()}.json`);
     writeFileSync(file, JSON.stringify(entries));
-    return { ...env, [QUARANTINE_FILE_VARIABLE]: file, [LEGACY_QUARANTINE_FILE_VARIABLE]: file };
+    return { ...env, [QUARANTINE_FILE_VARIABLE]: file };
   } catch (error) {
     log(`隔离名单取不到，按空名单跑：${error?.message ?? error}`);
     const rest = { ...env };
     delete rest[QUARANTINE_FILE_VARIABLE];
-    delete rest[LEGACY_QUARANTINE_FILE_VARIABLE];
     return rest;
   }
 }
 
 // The list the job's start wrote; none, or one that cannot be read, is empty.
 export function readQuarantineFile(env = process.env) {
-  const file = renamedSetting(env, 'CI_QUARANTINE_FILE');
+  const file = env.WHIMWREN_CI_QUARANTINE_FILE;
   if (!file) return [];
   try {
     const entries = JSON.parse(readFileSync(file, 'utf8'));
@@ -1571,7 +1572,7 @@ const missingBase = (base) => !base || /^0+$/.test(base);
 const BASE_REQUIRED = 'CI_BASE_SHA is required for this suite';
 const TEST_LIST = /^\{tests:(.+)\}$/;
 // fleet-publish-chain.e2e.test.mjs and fleet-publish-prereq-cache.e2e.test.mjs run only in the fleet-publish-chain suite (win32):
-// they rehearse the whole publish chain, need the clued-cloud dependencies and a Windows world; resident-node's {tests:rollout/test}
+// they rehearse the whole publish chain, need the whimwren-cloud dependencies and a Windows world; resident-node's {tests:rollout/test}
 // must not take them (task e4117208 T4; task 00d4a449 split them into two solo shards).
 const EXCLUDED_TEST_FILES = new Set(['rollout/test/fleet-publish-chain.e2e.test.mjs',
   'rollout/test/fleet-publish-prereq-cache.e2e.test.mjs']);
@@ -1749,24 +1750,13 @@ export {
 // The command line marks its own environment first, before any child starts (the unit-test listing included), when it runs
 // suites: --run, --run-selected, --run-files, and --run-prepush; it also makes the run's fake identity
 // directory (Task 2ee162c2). --check runs nothing and is left as it is.
-// Whimwren 改名 B4：作业环境变量先认 WHIMWREN_<名>（非空就用它），没有再认旧的 CLUED_<名>；可信基线上较早的入口只认旧名，
-// 所以工作流过渡期两个名字都设。settingName 给出这次实际读的那个名字（报错时照它说）。
-export function settingName(env, rest) {
-  return env[`WHIMWREN_${rest}`] ? `WHIMWREN_${rest}` : `CLUED_${rest}`;
-}
-export function renamedSetting(env, rest) {
-  return env[settingName(env, rest)];
-}
 // Read when this module loads, before main marks its own environment: true only in a process a test started.
-const STARTED_UNDER_TEST = renamedSetting(process.env, 'UNDER_TEST') === '1';
+const STARTED_UNDER_TEST = process.env.WHIMWREN_UNDER_TEST === '1';
 export function markTestRun(argv, env) {
   if (!['--run', '--run-selected', '--run-files', '--run-prepush'].some((flag) => argv.includes(flag))) return;
-  // Both names: an installed request tool or resident script that predates the rename reads only CLUED_UNDER_TEST.
   env.WHIMWREN_UNDER_TEST = '1';
-  env.CLUED_UNDER_TEST = '1';
   const identityDir = ownIdentityDir(env);
   env.WHIMWREN_TEST_IDENTITY_DIR = identityDir;
-  env.CLUED_TEST_IDENTITY_DIR = identityDir;
 }
 // A run whose identity directory cannot be made does not start (ruling 11-20 "补：止血 PR 第四轮" §1).
 export const TEST_IDENTITY_EXIT = 71;
@@ -1906,7 +1896,7 @@ export function readShardSeconds(file = SHARD_SECONDS_PATH) {
 }
 
 // The shard seconds of one run (block G1, task 1c677eab): a workflow hands over the table the latest green staging run
-// measured, as WHIMWREN_SHARD_SECONDS_JSON (old name CLUED_SHARD_SECONDS_JSON as fallback), and every shard of that run packs by the same bytes. Valid by readShardSeconds'
+// measured, as WHIMWREN_SHARD_SECONDS_JSON, and every shard of that run packs by the same bytes. Valid by readShardSeconds'
 // rules (a whole object of legal keys and positive whole seconds) and non-empty, it is written to a file under the temporary
 // directory and used as the shard seconds; unusable or empty it falls back to the checked-in table and says why on one line,
 // and not set at all it is the checked-in table as before, with nothing to explain. An aid that fails only does nothing
@@ -1917,7 +1907,7 @@ export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(),
     log(`shard seconds: ${reason}; 用仓库表 ${path.basename(SHARD_SECONDS_PATH)}`);
     return SHARD_SECONDS_PATH;
   };
-  const name = settingName(env, 'SHARD_SECONDS_JSON');
+  const name = 'WHIMWREN_SHARD_SECONDS_JSON';
   const json = env[name];
   if (typeof json !== 'string' || json.trim() === '') {
     log(`shard seconds: 来源=仓库表, 键数=${readShardSeconds(SHARD_SECONDS_PATH).table.size}`);
@@ -2595,7 +2585,7 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   // worker reads WHIMWREN_CI_TARGETED_WAIT_MS first.
   const waited = () => String(Math.round(performance.now() - queuedAt));
   const workerEnv = targetedTiming ? { ...env, get WHIMWREN_CI_TARGETED_WAIT_MS() { return waited(); },
-    get CLUED_CI_TARGETED_WAIT_MS() { return waited(); } } : env;
+    get WHIMWREN_CI_TARGETED_WAIT_MS() { return waited(); } } : env;
   try {
     return await withLocalSuiteSlot(id, {
       root, env: workerEnv, timeoutExit: LOCAL_TIMEOUT_EXIT, beforeStart,
@@ -2610,10 +2600,10 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
 }
 
 // A targeted run is never a suite verdict, so a CI job refuses --run-files, except the targeted workflow's job
-// (whimwren-targeted-tests.yml, the one setter of WHIMWREN_CI_TARGETED_REMOTE, old name CLUED_CI_TARGETED_REMOTE as fallback:
+// (whimwren-targeted-tests.yml, the one setter of WHIMWREN_CI_TARGETED_REMOTE:
 // targeted-remote.test.mjs), which runs only the named files. The value is where the job runs (scripts/ci/allocation.mjs): hosted
 // or node.
-const targetedRemote = (env) => renamedSetting(env, 'CI_TARGETED_REMOTE');
+const targetedRemote = (env) => env.WHIMWREN_CI_TARGETED_REMOTE;
 const targetedRefusedInActions = (env) => env.GITHUB_ACTIONS === 'true' && !['hosted', 'node'].includes(targetedRemote(env));
 const targetedOnNode = (env) => env.GITHUB_ACTIONS === 'true' && targetedRemote(env) === 'node' && process.platform === 'win32';
 const TARGETED_ACTIONS_REFUSAL = 'run-files: refused under GITHUB_ACTIONS; a targeted run is never a suite verdict, use --run';
@@ -2758,7 +2748,7 @@ async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader
 // --run-files, then the real-clock scan (CLOCK_SCAN_COMMAND) on the whole tree, run as --run-prepush runs it (Task 77e88395,
 // PLAN-targeted-balanced-allocation-20261130 §15). Its base is the run's: read before the tests start, as the targeted run
 // reads its own. Exit code: a run that is not 0 keeps its code and is not scanned (the scan is also in the push check and
-// the clued-cloud suite; Task 7938efeb PR-2); a green run with a red scan is 1. Interrupted, no base, or a
+// the whimwren-cloud suite; Task 7938efeb PR-2); a green run with a red scan is 1. Interrupted, no base, or a
 // scan that does not run (a tree without the scan) leaves the run's code and says so. Outside the suite slot: seconds.
 const pinnedBase = async (root) => (await import('./check-tests-covered.mjs')).namedTargetInputs(root, []).base;
 function scanClock(root, base, log) {
@@ -2854,7 +2844,7 @@ export function repoGuardListProblems(root) {
 
 // Whimwren 改名 B4: the candidate pass is marked under both names (a candidate entry that predates the rename reads only the
 // old one) and read new name first.
-const candidatePass = (env) => renamedSetting(env, 'CI_CANDIDATE_PASS') === '1';
+const candidatePass = (env) => env.WHIMWREN_CI_CANDIDATE_PASS === '1';
 
 // The shard the candidate pass runs for trusted shard {index, total} (task 40fd3aed): half a ring on, so a file the trusted
 // pass ran in shard i is run by the candidate in another shard. A shift on the ring is a permutation for any total.
@@ -2878,16 +2868,15 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
     argv.push('--shard-plan', shard.check);
     log(`${id}: 候选入口分第 ${candidateAt.index}/${candidateAt.total} 片（可信第 ${shard.index}/${shard.total} 片），按 ${shard.check} 整份计划分片`);
   }
-  // The candidate's shard packs by the table this run packs by (task 33670baf). Both names: a candidate entry that predates
-  // the rename reads only the WHIMWREN_ ones.
-  const hostLacksValue = renamedSetting(env, 'CI_HOST_LACKS');
-  const shardSeconds = renamedSetting(env, 'SHARD_SECONDS_JSON');
-  const quarantineFile = renamedSetting(env, 'CI_QUARANTINE_FILE');
+  // The candidate's shard packs by the table this run packs by (task 33670baf).
+  const hostLacksValue = env.WHIMWREN_CI_HOST_LACKS;
+  const shardSeconds = env.WHIMWREN_SHARD_SECONDS_JSON;
+  const quarantineFile = env.WHIMWREN_CI_QUARANTINE_FILE;
   const childEnv = { ...testEnv(env), GITHUB_ACTIONS: env.GITHUB_ACTIONS, RUNNER_TEMP: env.RUNNER_TEMP,
-    [HOST_LACKS_VARIABLE]: hostLacksValue, [LEGACY_HOST_LACKS_VARIABLE]: hostLacksValue,
-    [QUARANTINE_FILE_VARIABLE]: quarantineFile, [LEGACY_QUARANTINE_FILE_VARIABLE]: quarantineFile,
-    WHIMWREN_CI_CANDIDATE_PASS: '1', CLUED_CI_CANDIDATE_PASS: '1',
-    ...(shardSeconds ? { WHIMWREN_SHARD_SECONDS_JSON: shardSeconds, CLUED_SHARD_SECONDS_JSON: shardSeconds } : {}) };
+    [HOST_LACKS_VARIABLE]: hostLacksValue,
+    [QUARANTINE_FILE_VARIABLE]: quarantineFile,
+    WHIMWREN_CI_CANDIDATE_PASS: '1',
+    ...(shardSeconds ? { WHIMWREN_SHARD_SECONDS_JSON: shardSeconds } : {}) };
   const logFile = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-candidate-${randomUUID()}.log`);
   log(`${id}: 可信入口已通过，开始用候选入口再跑一遍`);
   // A regular file captures both streams in order without waiting on pipes held by a descendant.
@@ -2924,22 +2913,21 @@ async function runSuiteWithCandidate(id, options) {
 }
 
 // What a host cannot give a test (FABLE-hosted-windows-suites-20261122 §2.3, task 04f9b91b). The host says what it lacks
-// in WHIMWREN_CI_HOST_LACKS, old name CLUED_CI_HOST_LACKS as fallback (only the hosted jobs set it: hosted-runner-steps.test.mjs), a test says what it needs in its own
+// in WHIMWREN_CI_HOST_LACKS (only the hosted jobs set it: hosted-runner-steps.test.mjs), a test says what it needs in its own
 // name ("... [needs:non-elevated]"), and every node --test command of a suite gets Node's skip pattern for those names:
 // the marked tests and every subtest under them do not run there (ci-required-selection.test.mjs runs Node on a fixture).
 // A host that does not set it runs them all, so a node that turns elevated stays red rather than skipping in silence.
 // A value not in this table runs nothing.
 export const HOST_LACKS_VARIABLE = 'WHIMWREN_CI_HOST_LACKS';
-export const LEGACY_HOST_LACKS_VARIABLE = 'CLUED_CI_HOST_LACKS';
 export const HOST_CAPABILITIES = {
   'non-elevated': 'the job process is not an elevated administrator (GitHub-hosted Windows runners run elevated)',
 };
 export function hostLacks(env = process.env) {
-  const value = String(renamedSetting(env, 'CI_HOST_LACKS') ?? '');
+  const value = String(env.WHIMWREN_CI_HOST_LACKS ?? '');
   const lacks = [...new Set(value.split(/[\s,]+/).filter(Boolean))].sort();
   const unknown = lacks.filter((name) => !Object.hasOwn(HOST_CAPABILITIES, name));
   if (unknown.length > 0) {
-    return { lacks: [], error: `${settingName(env, 'CI_HOST_LACKS')}=${value}: unknown capability ${unknown.join(', ')}; known: ${Object.keys(HOST_CAPABILITIES).join(', ')}; nothing runs` };
+    return { lacks: [], error: `WHIMWREN_CI_HOST_LACKS=${value}: unknown capability ${unknown.join(', ')}; known: ${Object.keys(HOST_CAPABILITIES).join(', ')}; nothing runs` };
   }
   return { lacks, error: null };
 }
@@ -3518,7 +3506,7 @@ function reportTrainTestFailure(id, env, log) {
 }
 
 function trainFailureStatus(status, terminal, env) {
-  if (terminal && trainStaging(env) && renamedSetting(env, 'TRAIN_TERMINAL_EXIT') === '1') return TRAIN_TERMINAL_EXIT;
+  if (terminal && trainStaging(env) && env.WHIMWREN_TRAIN_TERMINAL_EXIT === '1') return TRAIN_TERMINAL_EXIT;
   return status && status !== TRAIN_TERMINAL_EXIT ? status : 1;
 }
 
@@ -3596,7 +3584,7 @@ export function buildResidue(before, after) {
 // The CI process or the already guarded worker executes the suite here.
 export function executeSuite(id, options) {
   const { env = process.env, log = console.log } = options;
-  const wait = renamedSetting(env, 'CI_TARGETED_WAIT_MS');
+  const wait = env.WHIMWREN_CI_TARGETED_WAIT_MS;
   if (!/^\d+$/.test(wait ?? '')) return executeSuiteCommands(id, options);
   const start = performance.now();
   log('run-files ' + id + ' 等槽 ' + wait + ' ms');
@@ -4201,7 +4189,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n> [--shard-plan <check>]] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --prepush-lint [--root <tree>] [--lint-modules <node_modules>] <file>... | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|whimwren-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n> [--shard-plan <check>]] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --prepush-lint [--root <tree>] [--lint-modules <node_modules>] <file>... | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
 const LOCAL_INTERRUPTED_EXIT = 130;
 
@@ -4233,7 +4221,12 @@ function gitToolchainRefusal(env) {
   return null;
 }
 
-async function main(argv, env = process.env) {
+const plannedCheck = (check) => (check === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : check);
+export const plannedArgv = (argv) => argv.map((arg, i) => (['--run', '--run-files'].includes(argv[i - 1]) ? plannedSuite(arg)
+  : ['--check', '--run-selected', '--shard-plan'].includes(argv[i - 1]) ? plannedCheck(arg) : arg));
+
+async function main(args, env = process.env) {
+  const argv = plannedArgv(args);
   try {
     markTestRun(argv, env);
   } catch (error) {
@@ -4412,7 +4405,7 @@ async function main(argv, env = process.env) {
     const rootIndex = argv.indexOf('--root');
     const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT;
     // A shard packs by the table the plan packed by (task 33670baf): the affected-plan job hands it over as
-    // WHIMWREN_SHARD_SECONDS_JSON (or the old CLUED_ name); empty or unusable, both ends use the checked-in table.
+    // WHIMWREN_SHARD_SECONDS_JSON; empty or unusable, both ends use the checked-in table.
     const jobEnv = await jobStart(env);
     const shardWithPlan = shard && shardPlanCheck ? { ...shard, check: shardPlanCheck } : shard;
     return runSuiteWithCandidate(target, { root, env: jobEnv, shard: shardWithPlan, ...(shard ? { shardSecondsFile: shardSecondsFileFromEnv(jobEnv) } : {}) });
@@ -4437,7 +4430,7 @@ async function main(argv, env = process.env) {
   summary(`### ${check}\n\n${selection.reason}.\n\nSuites (${platform}): ${selection.suites.map((id) => `\`${id}\``).join(', ') || 'none (not affected)'}\n`);
   if (selectedIndex < 0) return error ? 1 : 0;
   const jobEnv = selection.suites.length > 0 ? await jobStart(env) : env;
-  // The seconds this run packs by (block G1): WHIMWREN_SHARD_SECONDS_JSON (or the old CLUED_ name), the table the latest green staging run measured, as a
+  // The seconds this run packs by (block G1): WHIMWREN_SHARD_SECONDS_JSON, the table the latest green staging run measured, as a
   // file every shard of this run reads the same way; unusable or empty it is the checked-in table and says why, and not set it
   // is the checked-in table as before. A shard always runs (FABLE-hosted-win-shard-balance §1.3).
   const shardSecondsFile = shardSecondsFileFromEnv(env);

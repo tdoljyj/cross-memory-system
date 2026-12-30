@@ -2,7 +2,7 @@
 // removes legacy waiting requests, without opening another request or CI.
 import {appJwt,githubJson} from './whimwren-work-admission.mjs';
 export const EXECUTOR_PERMISSIONS=Object.freeze({contents:'write',pull_requests:'write'});
-export const optInSha=body=>/^\s*Clued-Auto-Merge:\s*([0-9a-f]{40})\s*$/im.exec(String(body??''))?.[1].toLowerCase()??null;
+export const optInSha=body=>/^\s*(?:Whimwren|Clued)-Auto-Merge:\s*([0-9a-f]{40})\s*$/im.exec(String(body??''))?.[1].toLowerCase()??null;
 // The admission App's bot account. Its login follows the App's name; its user id never changes.
 export const ADMISSION_BOT_USER_ID=337003645;
 export function managedAutoMerge(pr) {
@@ -28,15 +28,10 @@ export async function appRequest(fetchImpl, env, method, route, bearer, body) {
 
 // An installation token with the executor's permissions, or the reason there
 // is none (the App is not configured, or the installation lacks a permission).
-// Whimwren 改名 B4：作业环境变量先认 WHIMWREN_<名>（非空就用它），没有再认旧的 CLUED_<名>；可信基线上较早的入口只认旧名，
-// 所以工作流过渡期两个名字都设。
-export function renamedSetting(env, rest) {
-  return env[`WHIMWREN_${rest}`] || env[`CLUED_${rest}`];
-}
 export async function executorToken({ env, fetchImpl, now = () => Date.now() }) {
-  const appId = String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim();
-  const key = String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim();
-  if (!appId || !key) return { token: null, reason: "the clued-admission App is not configured (WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY)" };
+  const appId = String(env.WHIMWREN_ADMISSION_APP_ID ?? "").trim();
+  const key = String(env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
+  if (!appId || !key) return { token: null, reason: "the whimwren-admission App is not configured (WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY)" };
   const repository = env.GITHUB_REPOSITORY;
   const jwt = appJwt(appId, key, Math.floor(now() / 1000));
   const installation = await appRequest(fetchImpl, env, "GET", `/repos/${repository}/installation`, jwt);
@@ -47,12 +42,12 @@ export async function executorToken({ env, fetchImpl, now = () => Date.now() }) 
     { repositories: [repository.split("/")[1]], permissions: EXECUTOR_PERMISSIONS });
   if (minted.status === 201 && minted.body && minted.body.token) return { token: minted.body.token, reason: null };
   if (minted.status === 422 || minted.status === 403) {
-    return { token: null, reason: "the clued-admission App does not have Contents: write and Pull requests: write on this repository yet; the executor changed nothing (Owner Decision 5aa668e3)" };
+    return { token: null, reason: "the whimwren-admission App does not have Contents: write and Pull requests: write on this repository yet; the executor changed nothing (Owner Decision 5aa668e3)" };
   }
   return { token: null, reason: `GitHub API POST /app/installations/…/access_tokens returned ${minted.status}` };
 }
 
-// The newest clued-admission-verified check on the head posted for this pull
+// The newest whimwren-admission-verified check on the head posted for this pull
 // request (review MINOR-2): admitted, and its mode.
 
 const DISABLE='mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { pullRequest { number } } }';

@@ -9,7 +9,7 @@
 
 ## 背景
 
-合并位只有两种方式能推后到期时间：持有者续期，和 `clued_work_merge_slot_touch_v1`。常驻 CI 原来只在三处调用 touch：
+合并位只有两种方式能推后到期时间：持有者续期，和 `whimwren_work_merge_slot_touch_v1`。常驻 CI 原来只在三处调用 touch：
 
 - 第 10 段 `openFront` 的 touch running；
 - 车头批次第 1 段的 touch running；
