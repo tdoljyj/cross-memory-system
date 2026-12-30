@@ -2809,7 +2809,7 @@ async function callTool(
   }
   let rawResult: unknown;
   // Independent of the call itself, so it runs beside it; it never throws.
-  const reminders = startResponseReminders(request, env, args);
+  const reminders = startResponseReminders(request, env, name, args);
   try {
     // Agents get summary rows unless they ask for full text (Task f8e2fc28). The database and the REST route
     // keep full as their default, for programs that read content.
@@ -2967,12 +2967,12 @@ async function callAgentInboxSummary(request: Request, env: ContinuityEnv, input
   });
 }
 
-function startResponseReminders(request: Request, env: ContinuityEnv, args: unknown): Promise<Record<string, unknown> | null> | null {
+function startResponseReminders(request: Request, env: ContinuityEnv, name: string, args: unknown): Promise<Record<string, unknown> | null> | null {
   if (!responseRemindersEnabled(env)) return null;
   const token = bearerToken(request);
   if (!token) return null;
-  // No scope named: the database picks one this connection reads.
-  const scope = stringArg(args, "scope") ?? stringArg(args, "context_key");
+  // No scope named: the database picks one this connection reads. A search's scope is its mode, not a context.
+  const scope = (name === "whimwren_search_context" ? null : stringArg(args, "scope")) ?? stringArg(args, "context_key");
   const input = scope ? { scope } : {};
   return (async () => {
     const caller = await sha256(token);

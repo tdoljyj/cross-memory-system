@@ -11,7 +11,7 @@ const ctx = { waitUntil() {}, passThroughOnException() {} };
 const binding = (letter) => `whimwren_bnd_${letter.repeat(43)}`;
 const TASK = '11111111-1111-4111-8111-111111111111';
 
-async function call(worker, env, token, answer, reminders, args = { scope: 'global', task_id: TASK, write_set: ['a/b'], idempotency_key: 'reminder-1' }) {
+async function call(worker, env, token, answer, reminders, args = { scope: 'global', task_id: TASK, write_set: ['a/b'], idempotency_key: 'reminder-1' }, name = 'whimwren_work_claim') {
   const previous = globalThis.fetch, asked = [];
   globalThis.fetch = async (input, init = {}) => {
     const rpc = /\/rpc\/([^/?]+)$/.exec(String(input))?.[1], body = JSON.parse(init.body);
@@ -25,7 +25,7 @@ async function call(worker, env, token, answer, reminders, args = { scope: 'glob
   try {
     const response = await worker.fetch(new Request('https://whimwren.test/mcp', { method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_work_claim', arguments: args } }) }), env, ctx);
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }), env, ctx);
     const result = (await response.json()).result;
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return { asked, value: result.structuredContent, isError: result.isError };
@@ -65,4 +65,17 @@ test('key reminder: never fails a call, never repeats the key steps, and goes qu
   const quiet = { status: 'ok', active: false, key_reminder: false };
   assert.equal((await call(worker, on, binding('q'), refused, quiet)).asked.length, 1);
   assert.equal((await call(worker, on, binding('q'), refused, due)).asked.length, 0, 'asked again only after a minute');
+});
+
+test('key reminder: asks in the scope the call named; none named, or only a search mode, leaves it to the database', async () => {
+  const worker = await loadContinuityWorker(), search = { session_token: 'whimwren_ses_test', query: 'x' };
+  for (const [letter, name, args, input] of [
+    ['t', 'whimwren_work_claim', undefined, { scope: 'global' }],
+    ['u', 'whimwren_session_resume', {}, {}],
+    ['v', 'whimwren_search_context', { ...search, scope: 'all' }, {}],
+    ['w', 'whimwren_search_context', { ...search, scope: 'context', context_key: `project:${TASK}` }, { scope: `project:${TASK}` }],
+  ]) {
+    const { asked } = await call(worker, on, binding(letter), { status: 'ok' }, due, args, name);
+    assert.deepEqual(asked.map((entry) => entry.body.p_input), [input], `${name} ${letter}`);
+  }
 });
