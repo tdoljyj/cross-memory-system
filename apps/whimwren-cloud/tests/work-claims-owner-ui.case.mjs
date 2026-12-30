@@ -49,7 +49,8 @@ function fixture(compiled) {
   function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }
   function nodes(type) { const out = []; (function visit(n) { if (Array.isArray(n)) return n.forEach(visit);
     if (!n || typeof n !== 'object') return; if (n.type === type) out.push(n); visit(n.props?.children); })(root); return out; }
-  function text(n = root) { if (Array.isArray(n)) return n.map(text).join(''); if (n == null || typeof n === 'boolean') return '';
+  // An undefined child renders nothing, as in React; without ?? null it would mean the default, the whole page.
+  function text(n = root) { if (Array.isArray(n)) return n.map(child => text(child ?? null)).join(''); if (n == null || typeof n === 'boolean') return '';
     return typeof n === 'object' ? text(n.props?.children ?? null) : String(n); }
   async function settle() { for (let i = 0; i < 8; i++) await Promise.resolve(); render(); }
   function emit(e, s) { authCallback(e, s); render(); }
@@ -191,6 +192,33 @@ test('work claims page: refusals are explained', async t => {
   assert.ok(f.text().includes('这条认领已经结束或过期，不能交接。'));
 });
 
+test('work claims page: with key confirmation the old session stops only when the new one confirms', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  const until = '2026-10-05T20:30:00Z', shownUntil = '2026/10/06 04:30（北京时间）';
+  await listed(f, [row({ confirmed: true })]);
+  f.button('交给新会话').props.onClick();
+  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'whimwren_wch_x', view_digest: 'd'.repeat(64),
+    expires_at: '2026-10-05T20:00:00Z', confirmation_view: { task_title: 'C-3 refreeze' } }, error: null });
+  await f.settle();
+  assert.ok(f.text().includes('旧会话在新会话确认后停手；30 分钟内没人确认'));
+  assert.ok(!f.text().includes('撤销旧会话的执行准入'));
+  f.button('确认交接').props.onClick();
+  f.calls[2].resolve({ data: { status: 'committed', replayed: false, receipt_id: 'r-9', lease_key: KEY,
+    key_status: 'confirm_to_move', confirm_by: until, claim: row({ confirmed: true }) }, error: null });
+  await f.settle();
+  const shown = f.text(f.nodes('pre')[0]);
+  for (const expected of ['claim_id: ' + CLAIM, 'lease_key: ' + KEY, '任务现在还没转给你，最晚 ' + shownUntil + ' 前要确认', 'action 填 ack_key',
+    'holder_session_ref 和 holder_label', '就停下，告诉 Owner 没接上', '发给任何人或别的会话（含子代理）的消息']) assert.ok(shown.includes(expected), expected);
+  assert.ok(!shown.includes('progress_ref') && !shown.includes('fence'), 'no renewal is asked for');
+  assert.ok(f.text().includes('最晚 ' + shownUntil + ' 前没人确认，这次交接就作废'));
+  f.calls[3].resolve({ data: { status: 'ok', claims: [
+    row({ confirmed: true, pending_move: { mode: 'web', confirm_by: until } }),
+    row({ claim_id: OTHER, confirmed: false, confirm_by: until, handover_available: false })] }, error: null });
+  await f.settle();
+  assert.ok(f.text().includes('有效 · 交接：等新会话确认，最晚到 ' + shownUntil));
+  assert.ok(f.text().includes('有效 · 占位，待确认，最晚到 ' + shownUntil));
+});
+
 test('grants page links to the work claims page', t => {
   const f = fixture(GRANTS); t.after(() => f.unmount()); f.emit('INITIAL_SESSION', null);
   assert.ok(f.nodes('a').some(n => n.props.href === '/work-claims'));
@@ -244,4 +272,30 @@ test('work claims page: a late setting result from another account cannot change
   f.settingCalls[0].resolve({data:{status:'committed',enabled:false,version:1,available:true},error:null});await f.settle();
   assert.equal(f.nodes('input').find(n=>n.props.role==='switch').props.checked,true);
   assert.ok(f.text().includes('second-owner@example.test'));assert.ok(!f.text().includes('自由交接已关闭'));
+});
+
+test('work claims page: the new-decision setting is read on request, and block stays shut until it opens', async t => {
+  const f=fixture(PAGE);t.after(()=>f.unmount());await listed(f);
+  const before=f.calls.length,select=()=>f.nodes('select').find(n=>n.props['aria-label']==='Whimwren：新决定提醒');
+  assert.equal(f.calls.filter(c=>c.name.includes('decision_notice')).length,0,'nothing is asked on page load');
+  assert.equal(select(),undefined);
+  const project={context_key:'project:0597aa60-9b98-4da6-a4ab-63d7705b632f',name:'Whimwren',mode:'off',version:0};
+  const load=async block_available=>{f.button('查看和修改各项目的设置').props.onClick();
+    const call=f.calls.at(-1);assert.equal(call.name,'whimwren_decision_notice_setting_v1');
+    call.resolve({data:{status:'ok',block_available,projects:[project]},error:null});await f.settle();};
+  await load(false);
+  assert.equal(f.calls.length,before+1);assert.equal(select().props.value,'off');
+  const block=()=>f.nodes('option').find(n=>n.props.value==='block');
+  assert.equal(block().props.disabled,true);assert.ok(f.text().includes('“拦”还没开放'));
+  select().props.onChange({target:{value:'remind'}});f.render();
+  assert.equal(select().props.value,'off','no optimistic change');
+  assert.equal(f.calls.at(-1).name,'whimwren_decision_notice_setting_set_v1');
+  assert.deepEqual(plain(f.calls.at(-1).args),{p_input:{context_key:project.context_key,mode:'remind',base_version:0}});
+  f.calls.at(-1).resolve({data:{status:'committed',context_key:project.context_key,mode:'remind',version:1},error:null});await f.settle();
+  assert.equal(select().props.value,'remind');assert.ok(f.text().includes('Whimwren：新决定提醒已设为“只提醒”。'));
+  select().props.onChange({target:{value:'off'}});f.render();
+  assert.equal(f.calls.at(-1).args.p_input.base_version,1);
+  f.calls.at(-1).resolve({data:{status:'rejected',error_code:'decision_notice_setting_version_conflict'},error:null});await f.settle();
+  assert.equal(select(),undefined);assert.ok(f.text().includes('设置已在别处改变'));
+  await load(true);assert.equal(block().props.disabled,false);
 });
