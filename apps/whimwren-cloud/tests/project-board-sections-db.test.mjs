@@ -583,6 +583,7 @@ test('新看板：没有设置看板的项目也能读，六种状态加暂停�
   t.done = await addTask(project, 'done', { status: 'completed' });
   t.asked = await addTask(project, 'asked');
   t.lapsed = await addTask(project, 'lapsed');
+  t.unseen = await addTask(project, 'unseen');
   t.waits = await addTask(project, 'waits', { depends_on: [t.todo] });
   await fill();
   await addClaim(t.stale, { lifetime: '-1 hour' });
@@ -591,6 +592,9 @@ test('新看板：没有设置看板的项目也能读，六种状态加暂停�
   // An open pull request outlives the claim that opened it; a merged or closed one says nothing about new work.
   await addClaim(t.lapsed, { lifetime: '-1 hour' });
   await addPull(t.lapsed);
+  // 'unknown' says only that the CI has not seen the pull request yet.
+  await addClaim(t.unseen, { lifetime: '-1 hour' });
+  await addPull(t.unseen, 'unknown');
   await addPull(t.todo, 'merged');
   await addPull(t.claimed, 'closed');
   // Paused wins over a live claim.
@@ -606,10 +610,10 @@ test('新看板：没有设置看板的项目也能读，六种状态加暂停�
 
   const answer = await readBoard(project);
   assert.deepEqual(Object.fromEntries(answer.tasks.map(entry => [entry.title, entry.state])), {
-    todo: 'todo', stale: 'todo', claimed: 'in_progress', queued: 'merging', lapsed: 'merging', hand: 'waiting_owner', asked: 'waiting_owner',
-    stuck: 'waiting_dependency', measure: 'waiting_dependency', bell: 'waiting_dependency', waits: 'waiting_dependency',
+    todo: 'todo', stale: 'todo', claimed: 'in_progress', queued: 'merging', lapsed: 'merging', unseen: 'merging',
+    hand: 'waiting_owner', asked: 'waiting_owner', stuck: 'waiting_dependency', measure: 'waiting_dependency', bell: 'waiting_dependency', waits: 'waiting_dependency',
     paused: 'paused' });
-  assert.deepEqual(answer.counts, { todo: 2, in_progress: 1, merging: 2, waiting_owner: 2, waiting_dependency: 4, paused: 1,
+  assert.deepEqual(answer.counts, { todo: 2, in_progress: 1, merging: 3, waiting_owner: 2, waiting_dependency: 4, paused: 1,
     completed: 1 });
   assert.equal(answer.tasks.find(entry => entry.title === 'claimed').holder, '甲');
   assert.equal(answer.tasks.find(entry => entry.title === 'stale').holder, undefined);

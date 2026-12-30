@@ -76,7 +76,7 @@ begin
   ), pulls as (
     -- An open pull request belongs to the task, so it still counts after the claim that opened it has lapsed.
     select distinct p.task_id from whimwren_private.work_claim_pr_task_bindings_v1 p
-    where p.user_id=p_owner and p.status='active'
+    where p.user_id=p_owner and whimwren_private.work_claim_pr_binding_open_v1(p.status)
   ), asked as (
     select distinct q.task_id from whimwren_private.project_board_requests_v1(p_owner) q where q.task_id is not null
   ), needs as materialized (
