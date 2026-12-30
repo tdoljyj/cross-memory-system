@@ -118,7 +118,7 @@ begin
       -- A stop the task already carries, as switching back wrote it: it stays as it is, and only what follows is how
       -- far the work got. Read as one text, a task named in the progress would pass for a prerequisite.
       v_reason:=v_old->'type_fields'->case when v_now like '⏸%' then 'board_pause' else 'board_waiting' end;
-      v_held:=btrim(pg_catalog.regexp_replace(pg_catalog.replace(v_reason->>'note','|','／'),E'[\r\n]+',' ','g'));
+      v_held:=pg_catalog.regexp_replace(pg_catalog.replace(btrim(v_reason->>'note',E' \t\r\n'),'|','／'),E'[\r\n]+',' ','g');
       if v_now like '⏸%' then
         v_held:=case when v_held like '⏸%' then v_held else btrim('⏸️ '||v_held) end;
       elsif v_now like '🙋%' and v_reason->>'on'='owner' then
@@ -130,6 +130,10 @@ begin
       end if;
       if v_now=v_held or pg_catalog.starts_with(v_now,v_held||'；') then
         v_fields:=v_fields||jsonb_build_object(case when v_now like '⏸%' then 'board_pause' else 'board_waiting' end,v_reason);
+        -- The cell names the pause only: what else the task waits for is still there when the pause is lifted.
+        if v_now like '⏸%' then
+          v_fields:=v_fields||jsonb_build_object('board_waiting',v_old->'type_fields'->'board_waiting');
+        end if;
         if v_now<>v_held then
           v_fields:=v_fields||jsonb_build_object('board_progress',
             nullif(btrim(pg_catalog.substr(v_now,pg_catalog.length(v_held)+2)),''));
@@ -262,13 +266,13 @@ begin
     end if;
     v_old:=pg_catalog.regexp_replace(v_text,'^(⏸️?|🙋|⛔|📏|🔔)\s*','');
     if jsonb_typeof(t.fields->'board_pause')='object' then
-      v_text:=coalesce(t.fields->'board_pause'->>'note','');
+      v_text:=btrim(coalesce(t.fields->'board_pause'->>'note',''),E' \t\r\n');
       if v_text not like '⏸%' then v_text:=btrim('⏸️ '||v_text); end if;
     elsif t.fields->'board_waiting'->>'on'='owner' then
-      v_text:=coalesce(t.fields->'board_waiting'->>'note','');
+      v_text:=btrim(coalesce(t.fields->'board_waiting'->>'note',''),E' \t\r\n');
       if v_text not like '🙋%' then v_text:=btrim('🙋 '||v_text); end if;
     elsif t.fields->'board_waiting'->>'on'='external' then
-      v_text:=coalesce(t.fields->'board_waiting'->>'note','');
+      v_text:=btrim(coalesce(t.fields->'board_waiting'->>'note',''),E' \t\r\n');
       if not (v_text like any(array['⛔%','📏%','🔔%'])) then v_text:=btrim('⛔ '||v_text); end if;
     elsif v_holder ? t.id then
       v_text:='▶️ 占住：'||(v_holder->>t.id)||case when v_text<>'' then '；'||v_text else '' end;

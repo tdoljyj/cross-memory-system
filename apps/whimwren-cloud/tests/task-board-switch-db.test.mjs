@@ -343,6 +343,33 @@ test('只写了一个任务的行：切换期间被暂停或改成等待，退�
   assert.equal(await sectionBody(id, 'queue'), body);
 });
 
+test('暂停时另有外部等待，或等待原因首尾带空白：来回切换都留着，不会提前放出去', async () => {
+  const id = await project();
+  const open = await task(id, 'open');
+  const both = await task(id, 'both');
+  const spaced = await task(id, 'spaced');
+  await board(id, { queue: [row(1, '🔴', '甲', '做到第二步', short(both)),
+    row(2, '🔴', '乙', `接口见 ${short(open)}`, short(spaced)), row(3, '🔴', '丙', '', short(open))] });
+  await switched(id);
+  const given = { [both]: { board_pause: { note: '等年后' }, board_waiting: { on: 'external', note: '等对方' } },
+    [spaced]: { board_waiting: { on: 'external', note: ' 等回信\n' } } };
+  for (const [one, value] of Object.entries(given)) {
+    await admin.query('update public.whimwren_memories set type_fields=type_fields||$2::jsonb where id=$1',
+      [one, JSON.stringify(value)]);
+  }
+  await switched(id, 'to_old');
+  const body = await sectionBody(id, 'queue');
+  for (const text of ['⏸️ 等年后；做到第二步', `⛔ 等回信；接口见 ${short(open)}`]) assert.ok(body.includes(`| ${text} |`), body);
+  await switched(id);
+  for (const [one, value] of Object.entries(given)) {
+    const kept = (await admin.query('select type_fields,relations from public.whimwren_memories where id=$1', [one])).rows[0];
+    for (const [key, reason] of Object.entries(value)) assert.deepEqual(kept.type_fields[key], reason);
+    assert.deepEqual(kept.relations?.depends_on ?? [], []);
+  }
+  await switched(id, 'to_old');
+  assert.equal(await sectionBody(id, 'queue'), body);
+});
+
 test('旧格式的任务记录：照常切换，或者列进没读懂的行，不会整次报错', async () => {
   const id = await project();
   const legacy = await task(id, 'legacy');
