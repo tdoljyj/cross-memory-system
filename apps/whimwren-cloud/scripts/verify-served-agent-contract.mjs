@@ -8,6 +8,10 @@ import { AGENT_CONTRACT_PATH } from '../worker/served-paths.mjs';
 
 export { AGENT_CONTRACT_PATH };
 export const PRODUCTION_ORIGIN = 'https://whimwren.com';
+// The release step that runs this stops at 3 minutes. The last attempt starts
+// inside the window and takes at most two 10-second fetches after it.
+export const CONTRACT_PROPAGATION_WINDOW_MS = 120_000;
+const DEFAULT_RETRY_DELAY_MS = 10_000;
 const contractSource = new URL('../../../protocol/agent/agent-contract.md', import.meta.url);
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -36,8 +40,8 @@ export function verifyServedAgentContract({ contract, served, bootstrap }) {
   return errors;
 }
 
-async function fetchLive(url, accept) {
-  const response = await fetch(url, {
+async function fetchLive(url, accept, fetchImpl) {
+  const response = await fetchImpl(url, {
     method: 'GET', redirect: 'error', cache: 'no-store',
     signal: AbortSignal.timeout(10_000), headers: { accept },
   });
@@ -45,23 +49,54 @@ async function fetchLive(url, accept) {
   return response;
 }
 
+async function readServedAgentContract(commit, fetchImpl) {
+  // The query only bypasses caches between the runner and the Worker; the
+  // Worker routes on the path alone.
+  const served = await (await fetchLive(
+    `${PRODUCTION_ORIGIN}${AGENT_CONTRACT_PATH}?release=${commit}`, 'text/markdown', fetchImpl)).text();
+  const bootstrap = await (await fetchLive(
+    `${PRODUCTION_ORIGIN}/v1/continuity/bootstrap?release=${commit}`, 'application/json', fetchImpl)).json();
+  return { served, bootstrap };
+}
+
+// The previous version may still answer some requests shortly after a deploy,
+// even once /healthz has named the new commit. Only a readable answer that
+// differs from the repository is retried. Every attempt reads both resources
+// again and both must agree in the same attempt; an HTTP or parse failure, and
+// the last mismatch, still fail the release.
+export async function waitForServedAgentContract({ contract, commit }, {
+  windowMs = CONTRACT_PROPAGATION_WINDOW_MS, delayMs = DEFAULT_RETRY_DELAY_MS,
+  fetchImpl = globalThis.fetch, now = () => performance.now(),
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), log = () => {},
+} = {}) {
+  if (contractVersionOf(contract) === null) {
+    throw new Error('served_agent_contract_blocked:repository_contract_version_missing');
+  }
+  const deadline = now() + windowMs;
+  for (let attempt = 1; ; attempt += 1) {
+    const { served, bootstrap } = await readServedAgentContract(commit, fetchImpl);
+    const errors = verifyServedAgentContract({ contract, served, bootstrap });
+    if (!errors.length) return { served, attempts: attempt };
+    const reason = errors.join(',');
+    if (now() + delayMs > deadline) throw new Error(`served_agent_contract_blocked:${reason}`);
+    log(`served contract not yet current (attempt ${attempt}, served version ${contractVersionOf(served)}, `
+      + `bootstrap version ${bootstrap?.lifecycle?.contract?.version ?? null}): ${reason}`);
+    await sleep(delayMs);
+  }
+}
+
 async function main() {
   const commit = process.env.GITHUB_SHA ?? '';
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('source_commit_missing');
   const contract = (await readFile(contractSource, 'utf8')).replace(/\r\n/g, '\n');
-  // The query only bypasses caches between the runner and the Worker; the
-  // Worker routes on the path alone.
-  const served = await (await fetchLive(
-    `${PRODUCTION_ORIGIN}${AGENT_CONTRACT_PATH}?release=${commit}`, 'text/markdown')).text();
-  const bootstrap = await (await fetchLive(
-    `${PRODUCTION_ORIGIN}/v1/continuity/bootstrap?release=${commit}`, 'application/json')).json();
-  const errors = verifyServedAgentContract({ contract, served, bootstrap });
-  if (errors.length) throw new Error(`served_agent_contract_blocked:${errors.join(',')}`);
+  const { served, attempts } = await waitForServedAgentContract({ contract, commit },
+    { log: (line) => process.stderr.write(`${line}\n`) });
   const result = {
     status: 'passed', source_commit: commit,
     contract_version: contractVersionOf(contract),
     repository_contract_sha256: sha256(contract),
     served_sha256: sha256(served),
+    attempts,
     checked_at: new Date().toISOString(),
   };
   const evidenceIndex = process.argv.indexOf('--evidence-out');

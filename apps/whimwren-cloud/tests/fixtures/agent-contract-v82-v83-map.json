@@ -1,0 +1,29 @@
+{
+ "schema": "whimwren.agent-contract-lead-roles-successor/1",
+ "source_version": 82,
+ "target_version": 83,
+ "source_document_normalized_sha256": "f2d0a19949db4cf50b2323382ea815fdb386ee614c4a81d8c43a8c7e836583d8",
+ "target_document_normalized_sha256": "b4b3710e9a068ce9d3ae462227013bf7bb6876979f87762a8002b82d0f927966",
+ "edits": [
+  {
+   "id": "version",
+   "before": "Contract version: 82",
+   "after": "Contract version: 83"
+  },
+  {
+   "id": "section-1-rule-9",
+   "before": "`checkpoint_recommended` and `pending_event_count_recent` count only those of the last 24 hours.",
+   "after": "`checkpoint_recommended` and `pending_event_count_recent` count only those of the last 24 hours.\n9. Every Agent the Owner talks to directly is a lead: no appointment, seat, group or single head lead exists. A lead owns what the Owner gave it from registration to closeout. Roles of leads and members: Appendix A.1."
+  },
+  {
+   "id": "appendix-a1-roles",
+   "before": "Read this section before starting claimed work, declaring or widening resources, or making storage writes covered by a claim.",
+   "after": "Read this section before starting claimed work, declaring or widening resources, or making storage writes covered by a claim.\n\n- Roles. The Owner decides direction, trade-offs and Owner-only authorizations. A lead is any Agent in direct conversation with the Owner; it registers, claims, delegates, pushes, merges, closes and reports its work. A member is a subagent a lead started; it does the assigned part under the lead's claim and returns the result to that lead. A member does not claim, renew, release or take over work, push, open or merge a pull request, change Task status or ask the Owner. Any other subagent has the same limits and works under the claim of the session it serves.\n\n- Member edits. A member never receives the key. Before a member edits repository files, its lead makes sure the claim covers every path the member may change and runs the holder check of [Appendix A.4](#appendix-a4) on them itself. The member changes only those paths and returns to the lead when it needs another, a new file included. The lead checks again after each renewal or widening, and stops the member when the claim is lost or handed over. A write that needs the key or the claim itself, such as a claimed Whimwren storage path, is made by the lead from what the member returns.\n\n- Sessions without a lead. A scheduled task, an automation or a separate session that another session opened is not a member; once the Owner talks to it directly, it is a lead. Until then it claims and closes its own work under this Appendix, within the authorization it was given.\n\n- Leads are equals. Within work the Owner has already authorized: (1) the first valid claim holds the Task, except in a race under [Appendix A.8](#appendix-a8); (2) a Task the Owner names a lead for goes to that lead; when another lead holds it, use a handover, never seize it; (3) an unclaimed Task goes to whichever lead is free, in the order the service gives; (4) shared work has no dedicated role: any free lead takes it as an ordinary Task.\n\n- Being a lead grants no permission, scope or production authority."
+  },
+  {
+   "id": "appendix-a2-subagent",
+   "before": "A sub-session or subagent may claim only work it can finish, release, or hand over within its own lifetime; it must not claim",
+   "after": "A subagent does not claim: it works under the claim of the session that started it. A sub-session (a separate session that another session opened and the Owner does not talk to directly) may claim only work it can finish, release, or hand over within its own lifetime; it must not claim"
+  }
+ ]
+}
