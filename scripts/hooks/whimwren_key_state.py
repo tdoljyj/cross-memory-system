@@ -192,7 +192,8 @@ def absorb(state: dict, body: dict, given: dict, suffix: str, payload: dict, now
     mark = {"agent": payload.get("agent_id"), "call": payload.get("tool_use_id")}
     if body.get("key_status") == "confirm_to_move":
         # The claim is still its previous holder's, which may be this session too.
-        waiting[key] = {**{name: claim[name] for name in KEPT if name in claim}, "confirm_by": body.get("confirm_by"), **mark}
+        waiting[key] = {**{name: claim[name] for name in KEPT if name in claim}, "confirm_by": body.get("confirm_by"),
+                        "asked_as": given.get("holder_session_ref"), **mark}
         return
     replaced = given.get("claim_id")
     if suffix == "whimwren_work_takeover" and isinstance(replaced, str) and replaced.lower() != key:
@@ -232,9 +233,9 @@ def sync(state: dict, body: dict, given: dict, session: str, now: datetime) -> N
             continue
         if claim is None:
             waiting.pop(key)  # the claim has ended
-        elif moved(claim, entry) and not entry.get("dropped"):
+        elif moved(claim, entry) and claim.get("holder_session_ref") in {session, entry.get("asked_as")} - {None}:
             claims[key] = waiting.pop(key)  # made, and the answer to the confirmation was lost
-        elif "confirmed" in claim:
+        elif "confirmed" in claim or moved(claim, entry):
             # Kept, because an older guard may have written the claim down as this session's. A claim
             # view without the field says nothing about a move, so then confirm_by decides.
             entry["dropped"] = True

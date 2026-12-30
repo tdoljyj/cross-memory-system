@@ -825,6 +825,7 @@ def record_claim(payload: dict) -> None:
                                                  "lease_version", "status", "expires_at",
                                                  "write_set", "base_commit", "trigger_refs",
                                                  "execution_epoch", "execution_handover_pending")}
+        kept.update({key: claim[key] for key in ("confirmed", "confirm_by") if key in claim})
         if "trigger_refs" not in claim and isinstance(claims.get(claim["claim_id"]), dict):
             kept["trigger_refs"] = claims[claim["claim_id"]].get("trigger_refs")  # a response without them
         claims[claim["claim_id"]] = {**kept, "session_id": payload.get("session_id")}
@@ -869,9 +870,12 @@ def refresh_claims(payload: dict) -> None:
             changed = True
             continue
         updated = dict(claim)
-        for field in ("status", "expires_at", "fence", "lease_version", "hard_deadline_at", "trigger_refs"):
+        for field in ("status", "expires_at", "fence", "lease_version", "hard_deadline_at", "trigger_refs",
+                      "confirmed", "confirm_by"):
             if field in current:
                 updated[field] = current[field]
+        if "confirmed" not in current:
+            updated.pop("confirmed", None)
         if updated.get("status") not in LIVE_STATUSES:
             claims.pop(key)
             changed = True
@@ -1031,12 +1035,13 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
     return 2
 
 
-def own_claims(payload: dict, claims: dict[str, dict], now: datetime) -> dict[str, dict]:
+def own_claims(payload: dict, claims: dict[str, dict]) -> dict[str, dict]:
     """The shared claim file as this session may rely on it.
 
     Older copies of the guard write that file too: they put an unconfirmed move under the session
     that asked for it, and know nothing of a hold. This session's own file (whimwren_key_state.py)
-    says which of its claims are confirmed. Without a `confirmed` in any answer this changes nothing.
+    says which claims are its own and confirmed. Without a `confirmed` in any answer this changes
+    nothing; without that own file the shared entry's `confirmed` counts.
     """
     session = payload.get("session_id")
     if key_state is None or not isinstance(session, str) or not session:
@@ -1045,18 +1050,27 @@ def own_claims(payload: dict, claims: dict[str, dict], now: datetime) -> dict[st
     result = {}
     for key, claim in claims.items():
         own = state["claims"].get(str(key).lower())
-        if claim.get("session_id") != session:
-            if own and own.get("confirmed") is True and all(own.get(name) == claim.get(name) for name in ("fence", "lease_version")):
-                claim = {**claim, "session_id": session}  # another session asked for it, and it has not moved
-        elif own is None:
-            if str(key).lower() in state["waiting"]:
+        if claim.get("session_id") == session:
+            if own is None and str(key).lower() in state["waiting"]:
                 claim = {**claim, "session_id": None}  # still its previous holder's
-        elif own.get("confirmed") is False:
-            if own.get("agent") not in (None, payload.get("agent_id")):
-                continue  # another agent's hold: nothing to anyone else, also when it runs out
-            ends = own.get("confirm_by") or claim.get("expires_at")
-            claim = {**claim, "confirmed": False, "expires_at": ends}
+            told = claim if own is None else own
+            if told.get("confirmed") is False:
+                if told.get("agent") not in (None, payload.get("agent_id")):
+                    continue  # another agent's hold: nothing to anyone else, also when it runs out
+                claim = {**claim, "confirmed": False, "confirm_by": told.get("confirm_by"),
+                         "expires_at": told.get("confirm_by") or claim.get("expires_at")}
+            elif "confirmed" in claim:
+                claim = {**claim, "confirmed": True}
         result[key] = claim
+    names = {str(key).lower(): key for key in claims}
+    for key, own in state["claims"].items():
+        shared = result.get(names.get(key, key))
+        if own.get("confirmed") is not True or (shared or {}).get("session_id") == session:
+            continue
+        if shared and any(own.get(name) != shared.get(name) for name in ("fence", "lease_version")):
+            continue  # another session has it now
+        # Another session only asked for it, or an older guard dropped the entry: it has not moved.
+        result[names.get(key, key)] = {**(shared or {}), **own, "session_id": session}
     return result
 
 
@@ -1105,11 +1119,11 @@ def unconfirmed_block(payload: dict, kind: str, claims: dict[str, dict], now: da
     # A subagent's own hold is the subagent's to confirm; it must not stop the rest of the session.
     holds, moves = ({key: claim for key, claim in found.items() if claim.get("agent") in (None, payload.get("agent_id"))}
                     for found in (key_state.unconfirmed(state, now), key_state.waiting(state, now)))
+    mine = {str(key).lower(): claim for key, claim in claims.items() if claim.get("session_id") == session and is_live(claim, now)}
+    holds.update({key: claim for key, claim in mine.items() if claim.get("confirmed") is False})
     if not holds and not moves:
         return None
-    confirmed = [claim for claim in {**{str(key).lower(): claim for key, claim in claims.items()
-                                        if claim.get("session_id") == session}, **state["claims"]}.values()
-                 if claim.get("confirmed") is not False and is_live(claim, now)]
+    confirmed = [claim for claim in mine.values() if claim.get("confirmed") is not False]
     if kind == "edit":
         root = project_dir(payload).resolve()
         try:
@@ -1145,7 +1159,7 @@ def check_claim(payload: dict) -> int:
     if kind is None:
         return 0
     now = datetime.now(timezone.utc)
-    claims = own_claims(payload, load_claims(claim_file(project_dir(payload))), now)
+    claims = own_claims(payload, load_claims(claim_file(project_dir(payload))))
     if kind in ("edit", "publish") or dispatches(payload):
         blocked = unconfirmed_block(payload, kind, claims, now)
         if blocked:

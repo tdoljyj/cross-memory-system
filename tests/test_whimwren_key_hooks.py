@@ -218,8 +218,8 @@ class StateTest(Case):
 
     def test_a_resume_settles_a_waiting_move(self):
         def move() -> None:
-            self.call(TAKEOVER, {"claim_id": ONE}, answer(view(holder_session_ref="old"), lease_key=key("b"),
-                                                          key_status="confirm_to_move", confirm_by=at(minutes=5)))
+            self.call(TAKEOVER, {"claim_id": ONE, "holder_session_ref": "new"}, answer(
+                view(holder_session_ref="old"), lease_key=key("b"), key_status="confirm_to_move", confirm_by=at(minutes=5)))
 
         def resume(**changes) -> dict:
             self.call(RESUME, {}, {"context_key": SCOPE, "active_work_claims": [
@@ -233,6 +233,9 @@ class StateTest(Case):
         self.assertEqual(resume(confirmed=True, fence=2)["claims"], {})  # and a later holder is not this session
         self.call(RESUME, {}, {"context_key": SCOPE, "active_work_claims": []})
         self.assertEqual(key_state.load(SESSION), {"claims": {}, "waiting": {}})
+        move()
+        third = resume(fence=2, holder_session_ref="third")  # another session took it over
+        self.assertEqual((key_state.waiting(third, NOW), third["claims"]), ({}, {}))
         move()
         state = resume(fence=2, holder_session_ref="new")  # it was made, but the answer did not arrive
         self.assertEqual((list(state["claims"]), state["waiting"]), ([ONE], {}))
@@ -596,9 +599,25 @@ class UnconfirmedGuardTest(Case):
         self.post(RENEW, {"action": "ack_key", "claim_id": ONE}, answer(moving))
         older_guard("another-session")
         self.assertEqual({result.returncode for result in self.tried().values()}, {0})
+        (self.project / ".whimwren" / "work-claim.json").unlink()  # an older guard dropped it on a resume elsewhere
+        self.assertEqual({result.returncode for result in self.tried().values()}, {0})
+        moving["expires_at"] = "2020-01-01T00:00:00+00:00"  # it knows nothing of an extended lease either
+        older_guard("another-session")
+        self.assertEqual({result.returncode for result in self.tried().values()}, {0})
+        self.post(CLAIM, {}, answer(self.hold(TWO, write_set=["src/b.py"]), lease_key=key("c")))
+        self.assertEqual(self.tried()["push"].returncode, 0)
         moving["fence"] = 2
         older_guard("another-session")
+        self.assertIn("action=ack_key", self.tried()["push"].stderr)  # what moved away confirms nothing here
         self.assertEqual(self.tried()["edit"].returncode, 2)  # it did move
+
+    def test_a_hold_still_blocks_when_the_own_file_cannot_be_written(self):
+        (self.home / "tmp" / key_state.state_path(SESSION).parent.name).write_text("in the way", encoding="utf-8")
+        self.post(CLAIM, {}, answer(self.hold(), lease_key=key("a")))
+        self.assertIn("action=ack_key", self.tried()["edit"].stderr)
+        self.assertIn("action=ack_key", self.tried()["push"].stderr)
+        self.post(RENEW, {"action": "ack_key", "claim_id": ONE}, answer({**self.hold(), "confirmed": True}))
+        self.assertEqual({result.returncode for result in self.tried().values()}, {0})
 
     def test_a_subagent_waits_for_its_parents_confirmation(self):
         self.post(CLAIM, {}, answer(self.hold(), lease_key=key("a")))
