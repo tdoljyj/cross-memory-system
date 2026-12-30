@@ -624,6 +624,19 @@ test('resume folds in contract_version and the live claims; a failed claims read
     } finally { restore(); }
   }
 
+  // Where key confirmation is on, the claims say so, and the line says to check the key first.
+  for (const [confirmed, line] of [[true, / First check the key of each claim that is yours: whimwren_work_renew action=ack_key /],
+    [false, / A claim with confirmed: false is only held until confirm_by: /]]) {
+    const { restore } = mockFetch(({ rpc }) => Response.json(rpc === 'whimwren_work_claims_active_v1'
+      ? { ...claims, active_work_claims: [{ ...claims.active_work_claims[0], confirmed }] } : resume));
+    try {
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
+      const text = (await response.json()).result.structuredContent.active_work_claims_next_step;
+      assert.ok(text.startsWith(RESUME_NEXT_STEP));
+      assert.match(text.slice(RESUME_NEXT_STEP.length), line);
+    } finally { restore(); }
+  }
+
   // Flag off: contract identity remains present and only the restore RPC runs.
   {
     const { calls, restore } = mockFetch(handler);
@@ -756,7 +769,7 @@ test('a refusal the holder can act on says what to do; CI checks and lost race c
   t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
   const refused = (error_code, extra = {}) => ({ status: 'rejected', error_code, ...extra });
   for (const [code, next] of [
-    ['work_claim_lease_key_required', /^Pass the current lease_key .*replay your original .* call unchanged.*wait for the lease to end, then take over\. Do not ask the Owner\.$/],
+    ['work_claim_lease_key_required', /^Pass the current lease_key .*If it is truly gone, follow lost key in contract Appendix A\.2\. Do not ask the Owner\.$/],
     ['work_claim_lease_key_invalid', /^Check for a copy error\./], ['work_claim_expired', /^This claim has ended/], ['work_claim_not_active', /^This claim has ended/],
     ['work_claim_no_progress', /not in used_progress_refs/], ['work_claim_renewal_budget_exhausted', /^The lease cannot be extended/],
     ['work_claim_hard_deadline', /^The lease cannot be extended/], ['work_claim_not_holder', /^Not yours: leave it alone\. Yours after a reconnect/],
@@ -795,6 +808,68 @@ test('a refusal the holder can act on says what to do; CI checks and lost race c
     ['whimwren_work_renew', renewArgs, refused('work_claim_not_active', { claim: { copy_index: 2 } })],
     ['whimwren_work_renew', renewArgs, refused('work_claim_expired', { next_step: 'from the database' })],
   ]) assert.deepEqual(await answered(tool, args, answer), answer, `${tool} ${answer.error_code}`);
+});
+
+test('a hold and a move say what is not done yet; the confirmation says what the claim is', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const by = NOW_MS + 5 * 60_000, renew = { action: 'ack_key', claim_id: renewArgs.claim_id, lease_key: KEY };
+  const rule = (await answered('whimwren_work_claim', claimArgs, committed())).next_steps[0];
+  const held = committed({ confirmed: false, confirm_by: iso(by) });
+  for (const tool of ['whimwren_work_claim', 'whimwren_work_takeover']) {
+    const { next_steps: steps, ...rest } = await answered(tool, tool === 'whimwren_work_claim' ? claimArgs : { ...claimArgs, claim_id: renewArgs.claim_id }, held);
+    assert.deepEqual(rest, held);
+    assert.equal(steps.length, 2);
+    assert.ok(steps[0].startsWith(`Not claimed yet: this Task is only held for you until ${clock(by)}. Confirm now: whimwren_work_renew action=ack_key`), steps[0]);
+    assert.equal(steps[1], rule);
+    assert.ok(!steps.join(' ').includes(KEY));
+  }
+  const move = committed({ confirmed: true }, { key_status: 'confirm_to_move', confirm_by: iso(by) });
+  let steps = (await answered('whimwren_work_renew', renewArgs, move)).next_steps;
+  assert.equal(steps.length, 2);
+  assert.ok(steps[0].startsWith(`Not moved yet: this new key works only for confirming, until ${clock(by)}.`), steps[0]);
+  assert.match(steps[0], /the previous key and holder stay valid.*authorize your current commit again\.$/);
+  const { lease_key: _key, ...ack } = committed({ confirmed: true }, { first_confirm: true });
+  steps = (await answered('whimwren_work_renew', renew, ack)).next_steps;
+  assert.equal(steps.length, 5);
+  assert.match(steps[0], /^Claimed\. After every compaction or resume, before anything else, send the same ack_key again .*A lost key cannot be reissued\.$/);
+  assert.match(steps[1], /^This lease is renewable\..*the compaction summary always must\.$/);
+  assert.match(steps[3], /^Before pushing each commit: .*so open the pull request right after; no renewal is needed until/);
+  assert.match((await answered('whimwren_work_renew', renew, { ...ack, transferred: true })).next_steps[3], /^Earlier authorizations no longer count: authorize your current commit again\./);
+  assert.deepEqual((await answered('whimwren_work_renew', renew, { ...ack, first_confirm: false })).next_steps, ['Key is current.']);
+  assert.match((await answered('whimwren_work_renew', renew, { ...ack, first_confirm: false, on_previous_connection: true })).next_steps[0], /^Key is current, but the claim is still on your previous connection\./);
+  // A release says the key is void; a claim still draining keeps it, and with the switch off the answer is as it was.
+  const releaseArgs = { claim_id: renewArgs.claim_id, fence: 1, outcome: 'completed' };
+  const freed = { status: 'committed', claim: { ...ack.claim, status: 'RELEASED' } };
+  assert.deepEqual((await answered('whimwren_work_release', releaseArgs, freed)).next_steps,
+    ["Released. This claim's key is void: remove it from your compaction summary."]);
+  for (const claim of [{ ...freed.claim, status: 'DRAINING' }, { ...freed.claim, confirmed: undefined }]) {
+    assert.equal('next_steps' in await answered('whimwren_work_release', releaseArgs, { ...freed, claim }), false);
+  }
+  // A replay never carries a key; it says which case it is.
+  const { lease_key: _held, ...heldAgain } = { ...held, key_status: 'not_repeated', replayed: true };
+  assert.match((await answered('whimwren_work_claim', claimArgs, heldAgain)).next_steps[0], /^This claim exists but is not confirmed, and its key is not sent twice\./);
+  assert.match((await answered('whimwren_work_claim', claimArgs, { ...ack, first_confirm: undefined, key_status: 'not_repeated' })).next_steps[0], /^The key was given once and is not repeated\./);
+});
+
+test('refusals of unconfirmed claims say who can act and when', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const refused = (error_code, extra = {}) => ({ status: 'rejected', error_code, ...extra });
+  for (const [code, next] of [['work_claim_unconfirmed', /^Confirm first: whimwren_work_renew action=ack_key/],
+    ['work_claim_unconfirmed_cooldown', /^Your last 3 holds on this Task were never confirmed\./],
+    ['work_claim_move_scope_changed', /^Move the claim first:/], ['work_claim_handover_text_already_delivered', /^The handover text was shown once/]]) {
+    const guided = await answered('whimwren_work_renew', renewArgs, refused(code));
+    assert.match(guided.next_step, next, code);
+    assert.equal(guided.next_step_detail.code, code);
+  }
+  const by = iso(NOW_MS + 5 * 60_000), hold = { claim_id: renewArgs.claim_id, confirmed: false, confirm_by: by };
+  const one = await answered('whimwren_work_claim', claimArgs, refused('work_claim_conflict', { conflicts: [hold] }));
+  assert.match(one.next_step, /^Another claim is holding this until confirm_by and is not confirmed yet\. Do not message its holder or the Owner\./);
+  const mixed = refused('work_claim_conflict', { conflicts: [hold, { claim_id: renewArgs.claim_id }] });
+  assert.equal((await answered('whimwren_work_claim', claimArgs, mixed)).next_step, undefined, 'a real claim among them: there is a holder to ask');
+  for (const code of ['work_claim_expired', 'work_claim_not_active', 'work_claim_idempotency_spent']) {
+    assert.match((await answered('whimwren_work_renew', renewArgs, refused(code, { claim: { confirmed: false } }))).next_step,
+      /^The hold ended without a confirmation, so nothing was claimed\./, code);
+  }
 });
 
 test('the numbers in the tool texts are the ones the database profile enforces', async () => {
