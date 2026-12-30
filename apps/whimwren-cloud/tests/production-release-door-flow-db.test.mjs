@@ -314,7 +314,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         r = c.migrate([good, broken]);
         assert.notEqual(r.status, 0, r.out);
         assert.equal(await c.ledger(), 3, 'the good file committed; the broken one rolled back');
-        assert.deepEqual(await c.halt(), { contract: 'clued.migrate-halt.v1', file: broken, md5: md5(brokenText), source_commit: SHA, run_id: '4242' });
+        assert.deepEqual(await c.halt(), { contract: 'whimwren.migrate-halt.v1', file: broken, md5: md5(brokenText), source_commit: SHA, run_id: '4242' });
         assert.match(r.out, /ERROR: +migration_sql_failed: .*no_such_on_main_table/);
 
         // No grant: the run fails without a halt, so a later grant goes through on the next run.
@@ -329,7 +329,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
       // after it ran. Anything else (the door's configuration, a transient server condition) is not the file's fault:
       // a halt there could only be let go by changing a text that has nothing wrong with it.
       await t.test('migrate on main: only the file\'s own failure halts; a door configuration error or a transient error does not', async () => {
-        const haltOf = (file, text) => ({ contract: 'clued.migrate-halt.v1', file, md5: md5(text), source_commit: SHA, run_id: '4242' });
+        const haltOf = (file, text) => ({ contract: 'whimwren.migrate-halt.v1', file, md5: md5(text), source_commit: SHA, run_id: '4242' });
         const good = '20990107000000_halt_good.sql', goodText = 'create table halt_good(x int);\n';
 
         // The door refuses the first file's consumption for its own configuration (no registered identity): the file

@@ -460,11 +460,11 @@ jobs:
           umask 077
           backup_tmp=$(mktemp -d "$RUNNER_TEMP/whimwren-production-backup-XXXXXX")
           # verify-production-backup-scope.mjs writes this dump file and accepts only this container name.
-          dump_path="$backup_tmp/clued-production-pre-migration.dump"
+          dump_path="$backup_tmp/whimwren-production-pre-migration.dump"
           encrypted_path="$evidence_dir/whimwren-production-pre-migration.dump.enc"
           verified_path="$backup_tmp/whimwren-production-pre-migration.dump.verified"
           scope_proof="$backup_tmp/scope-proof.json"
-          backup_container="clued-production-backup-$(basename "$backup_tmp")"
+          backup_container="whimwren-production-backup-$(basename "$backup_tmp")"
           cleanup_plaintext() {
             original_status=$?
             cleanup_status=0
@@ -698,7 +698,7 @@ jobs:
               # until its text changes (Task 7ed7aa16, addendum §1.2). Only these two marks halt; a missing grant, the
               # door's configuration, a transient server condition or a lost connection do not.
               if [ "$status" = 1 ] && grep -Eq 'ERROR: +(migration_sql_failed|release_door_probe_failed)' "$err"; then
-                node -e 'process.stdout.write(JSON.stringify({contract:"clued.migrate-halt.v1",file:process.argv[1],md5:process.argv[2],source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID})+"\n")' "$name" "$expected" \
+                node -e 'process.stdout.write(JSON.stringify({contract:"whimwren.migrate-halt.v1",file:process.argv[1],md5:process.argv[2],source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID})+"\n")' "$name" "$expected" \
                   > "$evidence_dir/migrate-halt.json"
                 echo "::error title=迁移判停::$name 的 SQL 执行失败（md5 $expected）。main 上的自动迁移在这个文件的正文改变之前不再尝试它。"
               fi
@@ -1275,7 +1275,7 @@ jobs:
             psql "$database_url" -v ON_ERROR_STOP=1 -X -q -tA -c 'begin read only' -f supabase/production-schema/applied.sql -c 'commit' \
             > "$out/applied.rows" \
             || { echo "::warning::Could not read the applied production history; the drill test project is not brought up to date by this run"; exit 1; }
-          node -e 'const fs = require("node:fs"); const [from, to] = process.argv.slice(1); const applied = JSON.parse(fs.readFileSync(from, "utf8")); if (!Array.isArray(applied) || applied.length === 0) throw new Error("the applied production history is empty"); fs.writeFileSync(to, JSON.stringify({ contract: "clued.production-applied.v1", source_commit: process.env.GITHUB_SHA, run_id: process.env.GITHUB_RUN_ID, applied }) + "\n"); console.log("Applied production history: " + applied.length + " rows through " + applied.at(-1).version + "_" + applied.at(-1).name);' \
+          node -e 'const fs = require("node:fs"); const [from, to] = process.argv.slice(1); const applied = JSON.parse(fs.readFileSync(from, "utf8")); if (!Array.isArray(applied) || applied.length === 0) throw new Error("the applied production history is empty"); fs.writeFileSync(to, JSON.stringify({ contract: "whimwren.production-applied.v1", source_commit: process.env.GITHUB_SHA, run_id: process.env.GITHUB_RUN_ID, applied }) + "\n"); console.log("Applied production history: " + applied.length + " rows through " + applied.at(-1).version + "_" + applied.at(-1).name);' \
             "$out/applied.rows" "$out/production-applied.json"
           rm -f "$out/applied.rows"
       - name: Publish the applied production history

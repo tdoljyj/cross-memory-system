@@ -17,12 +17,12 @@ const checkModule = await import('../drill/drill-server-check.mjs').catch(() => 
 import { DRILL_SERVER, SYNCED, firstInstallAssets, ps, psCode, q, tmp } from './drill-vm-fixtures.mjs';
 
 const windows = process.platform === 'win32';
-const RESULT = 'clued.drill-test-sync.result/1';
+const RESULT = 'whimwren.drill-test-sync.result/1';
 const DB_USER = 'postgres.uscrdifznmlvczcekqpw';
 // made for each run: a fixture, never a stored value (printable ASCII, as the host accepts)
 const DB_PASSWORD = `fixture-${crypto.randomBytes(12).toString('hex')}`;
 const dbPs = (user = DB_USER, password = DB_PASSWORD) => `(New-Object System.Management.Automation.PSCredential ${q(user)}, (ConvertTo-SecureString ${q(password)} -AsPlainText -Force))`;
-const appliedText = (run, over = {}) => JSON.stringify({ contract: 'clued.production-applied.v1', source_commit: 'c'.repeat(40), run_id: String(run),
+const appliedText = (run, over = {}) => JSON.stringify({ contract: 'whimwren.production-applied.v1', source_commit: 'c'.repeat(40), run_id: String(run),
   applied: [{ version: '20260101000000', name: 'first', statements_md5: '0'.repeat(32) }, { version: '20261124140000', name: 'context_archive_structure_v1', statements_md5: '1'.repeat(32) }], ...over }) + '\n';
 
 // ---------------------------------------------------------------- the production list (drill-server-check.mjs --production-list)

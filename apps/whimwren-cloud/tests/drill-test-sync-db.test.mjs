@@ -154,7 +154,7 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
     const hostCall = async (list) => {
       const seen = [];
       const stand = { user: `postgres.${DRILL_TEST_REF}`, query: (...args) => admin.query(...args), end: async () => {} };
-      const result = runSync(['--applied', await file('applied.json', { contract: 'clued.production-applied.v1', applied: list }), '--kit', kitFile, '--server', serverFile],
+      const result = runSync(['--applied', await file('applied.json', { contract: 'whimwren.production-applied.v1', applied: list }), '--kit', kitFile, '--server', serverFile],
         { stdin: async () => 'a password', tool: async () => null, connect: async (pg, config) => { seen.push(config); return stand; } });
       return { result, seen };
     };
@@ -544,7 +544,7 @@ test('the host\'s call: password from standard input only, pooler host from dril
     }
 
     // --- The call. Each refusal that needs no password comes before the password is read. ---
-    const appliedFile = await file('applied.json', { contract: 'clued.production-applied.v1', applied });
+    const appliedFile = await file('applied.json', { contract: 'whimwren.production-applied.v1', applied });
     const serverFile = await file('server.json', { ...server, poolerHost: host });
     const kitFile = await file('kit.json', { record: { scope } });
     const base = ['--applied', appliedFile, '--kit', kitFile, '--server', serverFile];

@@ -1,7 +1,7 @@
 export const PRODUCTION_HEALTH_URL = 'https://whimwren.com/healthz';
 // whimwren-continuity is what the Worker reports; the old name is what a version deployed before the rename still
 // serves, read here until that version can no longer be the one being replaced or rolled back to.
-export const HEALTH_SERVICES = Object.freeze(['whimwren-continuity', 'clued-continuity']);
+export const HEALTH_SERVICES = Object.freeze(['whimwren-continuity']);
 export const PROPAGATION_WINDOW_MS = 120_000;
 const DEFAULT_RETRY_DELAY_MS = 10_000;
 

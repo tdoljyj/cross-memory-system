@@ -514,7 +514,7 @@ const V = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-2222
 const NEW = ['44444444-1111-4111-8111-111111111111', '55555555-2222-4222-8222-222222222222', '66666666-3333-4333-8333-333333333333'];
 const RECORD_PATH = '.github/workflows/whimwren-cloud-production-release.yml';
 const CALLER_PATH = '.github/workflows/whimwren-migrate-on-main.yml';
-const recordOf = (runId, attempt = 1) => ({ contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: C,
+const recordOf = (runId, attempt = 1) => ({ contract: 'whimwren.production-worker-versions.v1', mode: 'release', source_commit: C,
   recorded_at: '2026-12-11T00:00:00.000Z', run_id: String(runId), run_attempt: String(attempt),
   workers: workerVersions.WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })),
   edge: { 'whimwren-cloud': { source_commit: B }, 'whimwren-connect': { source_commit: B, revision: 'r' } }, config_identical: true });

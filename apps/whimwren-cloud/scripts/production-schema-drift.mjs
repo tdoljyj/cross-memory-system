@@ -89,7 +89,7 @@ export const PLATFORM_IMAGE_GRANTS_SQL = 'grant select on sequence cron.job_jobi
 // How the release workflow's migrate mode runs a file (whimwren-cloud-production-release.yml):
 // one plpgsql EXECUTE inside its own transaction, so transaction control or a
 // trailing SELECT ... INTO fails here as it would there.
-export const MIGRATE_MODE_SQL = `do $apply$ begin execute current_setting('clued.migration_text'); end $apply$`;
+export const MIGRATE_MODE_SQL = `do $apply$ begin execute current_setting('whimwren.migration_text'); end $apply$`;
 
 const freePort = () => new Promise((resolve, reject) => {
   const server = net.createServer();
@@ -137,7 +137,7 @@ async function applyPlain(client, step) {
 async function applyMigrateMode(client, step) {
   try {
     await client.query('begin');
-    await client.query("select set_config('clued.migration_text', $1, true)", [step.text]);
+    await client.query("select set_config('whimwren.migration_text', $1, true)", [step.text]);
     await client.query(MIGRATE_MODE_SQL);
     await client.query('commit');
   } catch (error) {
@@ -476,7 +476,7 @@ export function buildSnapshot({ catalog, applied, catalogSql, capturedAt, previo
   if (!Array.isArray(catalogValue?.objects) || !Array.isArray(appliedValue)) throw new Error('import_input_invalid');
   return {
     contract: SNAPSHOT_CONTRACT,
-    database_project: 'clued-prod',
+    database_project: 'whimwren-prod',
     captured_at: capturedAt,
     catalog_sql_sha256: createHash('sha256').update(catalogSql).digest('hex'),
     schemas: catalogValue.schemas,

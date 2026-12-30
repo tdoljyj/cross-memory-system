@@ -269,14 +269,14 @@ test('source output is new-file-only and never overwrites a prior evidence file 
 test('source Git subprocess receives no credentials or inherited Git helper configuration', () => {
   let calls = 0;
   assert.equal(readSourceGit(['rev-parse', 'HEAD'], { environment: { PATH: process.env.PATH,
-    WHIMWREN_ATTESTATION_DATABASE_URL: 'SECRET-DB', CLUED_ATTESTATION_DATABASE_URL: 'SECRET-DB-OLD', CLOUDFLARE_API_TOKEN: 'SECRET-CF',
+    WHIMWREN_ATTESTATION_DATABASE_URL: 'SECRET-DB', CLOUDFLARE_API_TOKEN: 'SECRET-CF',
     GIT_CONFIG_PARAMETERS: 'evil', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor',
     GIT_CONFIG_VALUE_0: 'evil', HOME: '/unsafe/global/config' }, spawn: (binary, args, options) => {
     calls += 1; assert.equal(binary, 'git');
     assert.ok(args.includes('core.fsmonitor=false')); assert.ok(args.some(arg => arg.startsWith('core.hooksPath=')));
     assert.ok(args.includes('credential.helper='));
     assert.equal(options.env.GIT_CONFIG_NOSYSTEM, '1'); assert.equal(options.env.GIT_TERMINAL_PROMPT, '0');
-    for (const key of ['WHIMWREN_ATTESTATION_DATABASE_URL', 'CLUED_ATTESTATION_DATABASE_URL', 'CLOUDFLARE_API_TOKEN', 'GIT_CONFIG_PARAMETERS',
+    for (const key of ['WHIMWREN_ATTESTATION_DATABASE_URL', 'CLOUDFLARE_API_TOKEN', 'GIT_CONFIG_PARAMETERS',
       'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'HOME']) assert.equal(options.env[key], undefined);
     assert.doesNotMatch(JSON.stringify(options), /SECRET|evil/);
     return { status: 0, stdout: releaseSha + '\n' };

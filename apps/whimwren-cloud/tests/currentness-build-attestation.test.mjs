@@ -35,8 +35,7 @@ test('live attestation fails closed on missing, mismatched or invalid production
 });
 
 test('post-deploy wait retries only a commit mismatch and fails closed otherwise', async () => {
-  // Before the rename is deployed, the version still being served answers with the old service name.
-  const old = { status: 'ok', service: 'clued-continuity', source_commit: 'b'.repeat(40) };
+  const old = { status: 'ok', service: 'whimwren-continuity', source_commit: 'b'.repeat(40) };
   const fresh = { status: 'ok', service: 'whimwren-continuity', source_commit: sha };
   const sleeps = [];
   const sleep = async (ms) => { sleeps.push(ms); };

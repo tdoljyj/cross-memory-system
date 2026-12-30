@@ -78,7 +78,7 @@ function syncWorld() {
   fs.writeFileSync(path.join(from, 'fleet-node-1.2.3.first-install-kit.json'),
     JSON.stringify({ record: { scope: 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f', repository: 'tdoljyj/cross-memory-system' } }));
   const applied = path.join(root, 'production-applied.json');
-  fs.writeFileSync(applied, JSON.stringify({ contract: 'clued.production-applied.v1', source_commit: 'c'.repeat(40), run_id: '9001',
+  fs.writeFileSync(applied, JSON.stringify({ contract: 'whimwren.production-applied.v1', source_commit: 'c'.repeat(40), run_id: '9001',
     applied: [{ version: '20260101000000', name: 'first', statements_md5: '0'.repeat(32) }, { version: '20261124140000', name: 'context_archive_structure_v1', statements_md5: '1'.repeat(32) }] }) + '\n');
   const credFile = path.join(root, 'server-database.clixml');
   const credential = `(New-Object System.Management.Automation.PSCredential ${q(DB_USER)}, (ConvertTo-SecureString ${q(DB_PASSWORD)} -AsPlainText -Force))`;

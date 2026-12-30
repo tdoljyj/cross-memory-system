@@ -87,7 +87,7 @@ function fakeActions({ runId, run, record, jobs = [] }) {
 }
 
 const GH_ENV = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', GITHUB_RUN_ID: '999', GITHUB_SHA: HEAD };
-const predecessorRecord = (runId) => ({ contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: HEAD,
+const predecessorRecord = (runId) => ({ contract: 'whimwren.production-worker-versions.v1', mode: 'release', source_commit: HEAD,
   recorded_at: '2026-12-17T00:00:00.000Z', run_id: String(runId), run_attempt: '1',
   workers: PREDECESSOR_WORKERS.map((name, i) => ({ name, version_id: V[i] })),
   edge: { 'clued-cloud': { source_commit: EDGE }, 'clued-connect': { source_commit: EDGE, revision: 'r1' } }, config_identical: false });
@@ -95,7 +95,7 @@ const predecessorRecord = (runId) => ({ contract: 'clued.production-worker-versi
 // mode deploy, no predecessor field, edge keys clued-cloud and clued-connect, both serving 1e3045ba.
 const PREDECESSOR_COMMIT = '1e3045ba827f03dd00c8ef2e38ef62f5078da2bc';
 const REAL_PREDECESSOR_RECORD = Object.freeze({
-  contract: 'clued.production-worker-versions.v1', mode: 'deploy', source_commit: PREDECESSOR_COMMIT,
+  contract: 'whimwren.production-worker-versions.v1', mode: 'deploy', source_commit: PREDECESSOR_COMMIT,
   recorded_at: '2026-12-17T11:06:00.000Z', run_id: '49964848757', run_attempt: '1',
   workers: [
     { name: 'clued-storage-pdf', version_id: '870f2b09-0000-4000-8000-000000000001' },
@@ -376,12 +376,12 @@ test('B5a-B2 3b: record stops before the grant when whimwren-cloud lacks a mappe
 
 // ---- 4. rollback: the predecessor first, then the versions ------------------------------------------
 
-const rollbackRecord = (predecessor) => ({ contract: 'clued.production-worker-versions.v1', mode: 'deploy', source_commit: HEAD,
+const rollbackRecord = (predecessor) => ({ contract: 'whimwren.production-worker-versions.v1', mode: 'deploy', source_commit: HEAD,
   recorded_at: '2026-12-17T00:00:00.000Z', run_id: '1', run_attempt: '1',
   workers: WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })),
   edge: { 'whimwren-cloud': { source_commit: EDGE }, 'whimwren-connect': { source_commit: EDGE, revision: 'r1' } },
   config_identical: true, ...(predecessor ? { predecessor } : {}) });
-const predecessorHoldings = { contract: 'clued.worker-domain-cutover.v1', read_at: '2026-12-17T00:00:00.000Z', scripts: {
+const predecessorHoldings = { contract: 'whimwren.worker-domain-cutover.v1', read_at: '2026-12-17T00:00:00.000Z', scripts: {
   'clued-cloud': { present: true, cron: ['*/10 * * * *'], domains: [{ hostname: 'clued.pixelgrav.com', zone_id: 'z1' }] },
   'clued-connect': { present: true, cron: [], domains: [], routes: [{ id: 'r1', zone_id: 'z1', pattern: 'clued.pixelgrav.com/connect*' }] },
   'clued-storage-pdf': { present: false, cron: [], domains: [], routes: [] } } };
@@ -410,7 +410,7 @@ test('B5a-B2 4: a rollback with a predecessor restores domains, routes and cron 
   const restorePredecessorImpl = async ({ predecessor }) => {
     restored.push(predecessorState(predecessor));
     production.order.push('restorePredecessor');
-    return { contract: 'clued.worker-domain-cutover.v1', command: 'restore-predecessor', ok: true, restored: { domains: ['clued.pixelgrav.com'] } };
+    return { contract: 'whimwren.worker-domain-cutover.v1', command: 'restore-predecessor', ok: true, restored: { domains: ['clued.pixelgrav.com'] } };
   };
   const result = await rollbackVersions({ recorded: rollbackRecord(predecessorHoldings), wrangler: production.wrangler,
     wait: async () => {}, env: { GITHUB_SHA: HEAD, GITHUB_RUN_ID: '5' }, readEdges: READ_EDGES, windowMs: 0, sleep: async () => {},
@@ -471,7 +471,7 @@ test('B5a-B2 4b: a rollback with no restore stub really restores the predecessor
 
 // ---- 5. take-predecessor-routes and stop-predecessor-cron -------------------------------------------
 
-const routeRecord = (routes) => ({ contract: 'clued.worker-domain-cutover.v1', read_at: '2026-12-17T00:00:00.000Z', scripts: {
+const routeRecord = (routes) => ({ contract: 'whimwren.worker-domain-cutover.v1', read_at: '2026-12-17T00:00:00.000Z', scripts: {
   'clued-cloud': { present: false, cron: [], domains: [] },
   'clued-connect': { present: true, cron: [], domains: [], routes },
   'clued-storage-pdf': { present: false, cron: [], domains: [], routes: [] } } });
@@ -520,7 +520,7 @@ test('B5a-B2 5: take-predecessor-routes moves only the predecessor routes; third
 
 test('B5a-B2 5b: stop-predecessor-cron empties the predecessor schedules and reads them back; twice is the same', async () => {
   const cloud = fakeCloudflare({ schedules: { 'clued-cloud': ['*/10 * * * *'], 'clued-connect': [] } });
-  const record = { contract: 'clued.worker-domain-cutover.v1', read_at: '2026-12-17T00:00:00.000Z', scripts: {
+  const record = { contract: 'whimwren.worker-domain-cutover.v1', read_at: '2026-12-17T00:00:00.000Z', scripts: {
     'clued-cloud': { present: true, cron: ['*/10 * * * *'], domains: [] },
     'clued-connect': { present: true, cron: [], domains: [], routes: [] },
     'clued-storage-pdf': { present: false, cron: [], domains: [], routes: [] } } };

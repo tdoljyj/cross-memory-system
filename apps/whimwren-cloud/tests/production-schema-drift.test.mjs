@@ -352,7 +352,7 @@ function repository() {
     '20261102000000_applied_late.sql': sql('applied_late'),
   };
   const ledger = {
-    contract: 'clued.production-migration-ledger.v1', database_project: 'clued-prod', exported_at: 'x',
+    contract: 'whimwren.production-migration-ledger.v1', database_project: 'whimwren-prod', exported_at: 'x',
     history_through: '20260902120000', row_count: 2,
     rows: [
       { version: '20260901120000', name: 'one', statements_md5: md5(sql('one').replace(/\n/g, '\r\n')),

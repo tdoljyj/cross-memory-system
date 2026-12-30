@@ -203,7 +203,7 @@ test('release CLI checks projection state before and after deployment', async (t
     production_history_version: version, production_history_name: name, production_statement_suffix: '',
   });
   await json(path.join(ledger, 'production-history.json'), {
-    contract: 'clued.production-migration-ledger.v1', history_through: version, row_count: 1,
+    contract: 'whimwren.production-migration-ledger.v1', history_through: version, row_count: 1,
     rows: [{ version, name, source: 'migrations/' + filename, transform: 'identical',
       statements_md5: createHash('md5').update(sql).digest('hex') }],
   });
@@ -1296,7 +1296,7 @@ function runStepScript(step, env, cwd = undefined) {
 
 // Task 57445713: a recorded worker-versions.json as the record step writes it (release-worker-versions.mjs record).
 const RECORDED_VERSIONS = {
-  contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: 'c'.repeat(40), recorded_at: '2026-12-11T00:00:00.000Z',
+  contract: 'whimwren.production-worker-versions.v1', mode: 'release', source_commit: 'c'.repeat(40), recorded_at: '2026-12-11T00:00:00.000Z',
   workers: [{ name: 'whimwren-storage-pdf', version_id: '11111111-1111-4111-8111-111111111111' },
     { name: 'whimwren-cloud', version_id: '22222222-2222-4222-8222-222222222222' },
     { name: 'whimwren-connect', version_id: '33333333-3333-4333-8333-333333333333' }],
@@ -3366,7 +3366,7 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
 
     const haltFile = path.join(directory, 'halt.json');
     const first = fs.readFileSync(path.join(app, 'supabase/migrations', pending[0]));
-    fs.writeFileSync(haltFile, JSON.stringify({ contract: 'clued.migrate-halt.v1', file: pending[0],
+    fs.writeFileSync(haltFile, JSON.stringify({ contract: 'whimwren.migrate-halt.v1', file: pending[0],
       md5: createHash('md5').update(first).digest('hex'), source_commit: 'a'.repeat(40), run_id: '777' }));
     const halted = run({ FAKE_HALT: slash(haltFile) });
     assert.notEqual(halted.status, 0, halted.out);
@@ -3415,7 +3415,7 @@ test('the plan step reads the halt record only from an unexpired artifact of a m
 test('a migration whose SQL fails leaves the halt record as whimwren-migrate-halt for the next plan', () => {
   const apply = releaseSteps.find((s) => s.name === 'Apply the named migrations');
   assert.match(apply.text, /migrate-halt\.json/);
-  assert.match(apply.text, /clued\.migrate-halt\.v1/);
+  assert.match(apply.text, /whimwren\.migrate-halt\.v1/);
   // The halt goes by two positive marks (addendum §1.2): the file's own SQL failed, or the door did not answer after
   // it ran. No list of the errors that are not the file's: an error nobody listed must not halt.
   assert.match(apply.text, /\n +if \[ "\$status" = 1 \] && grep -Eq 'ERROR: \+\(migration_sql_failed\|release_door_probe_failed\)' "\$err"; then\r?\n/);

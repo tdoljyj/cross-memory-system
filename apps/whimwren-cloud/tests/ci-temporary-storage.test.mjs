@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { configureTemporaryStorage } from "../../../.github/actions/ci-temporary-storage/setup.mjs";
 import { checkApplicationWorkflows, checkRepositoryWorkflows, checkoutSources, PLATFORM_TEMP_ENVIRONMENT, repositoryTemporaryStorageFindings, sourceFingerprint, stepFingerprint, temporaryStorageFindings } from "../../../.github/actions/ci-temporary-storage/check-workflows.mjs";
 import { createRequire } from "node:module";
-import { runBackupTool, createVerifiedBackup, backupFailureDiagnostic, sqlstateCollector, verifyArchiveScope, backupSchemas, backupInventorySql, validateInventory, backupToolErrorExcerpt } from "../scripts/verify-production-backup-scope.mjs";
+import { runBackupTool, createVerifiedBackup, backupFailureDiagnostic, sqlstateCollector, verifyArchiveScope, BACKUP_SCHEMAS, backupInventorySql, validateInventory, backupToolErrorExcerpt } from "../scripts/verify-production-backup-scope.mjs";
 
 const cli = fileURLToPath(new URL("../../../.github/actions/ci-temporary-storage/setup.mjs", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -288,7 +288,7 @@ function mockBackupProducer(bin) {
   // scope coverage are separately tested with real PostgreSQL client tools.
   mockCommand(bin, "node", `if [ "$1" = scripts/verify-production-backup-scope.mjs ]; then
   [ "$MOCK_FAILURE" != scope ] || exit 43
-  printf '%s\\n' '{"verified":true,"scope":["public","clued_private","clued_watchdog","supabase_migrations.schema_migrations"],"inventory_sha256":"fixture-digest","table_data_entries":4}' > "$3/scope-proof.json"
+  printf '%s\\n' '{"verified":true,"scope":["public","whimwren_private","whimwren_watchdog","supabase_migrations.schema_migrations"],"inventory_sha256":"fixture-digest","table_data_entries":4}' > "$3/scope-proof.json"
 elif [[ "${'$'}{2:-}" == *'new URL'* ]]; then
   printf '%s' 'postgresql://fixture:fixture@invalid.test/db'
 else
@@ -301,7 +301,7 @@ fi`);
 fi
 if [ "$1" = container ] && [ "$2" = ls ]; then printf fixture-container; exit 0; fi
 while [ "$#" -gt 0 ]; do if [ "$1" = -v ]; then shift; backup="${'$'}{1%:/backup}"; fi; shift; done
-printf "fixture-only backup data\\n" > "$backup/clued-production-pre-migration.dump"
+printf "fixture-only backup data\\n" > "$backup/whimwren-production-pre-migration.dump"
 if [ "$MOCK_FAILURE" = container-start ]; then touch "$MOCK_READY"; sleep 30; fi`);
 }
 
@@ -350,7 +350,7 @@ test("both backup stdout readers preserve identifiers and function bodies across
     import { EventEmitter } from 'node:events';
     import { PassThrough, Writable } from 'node:stream';
     const helper = await import(${JSON.stringify(moduleUrl)});
-    const expected = JSON.stringify({routine:'clued_private.原生辅助函数(integer)',definition:"SELECT '返回中文'; -- 原生函数体"});
+    const expected = JSON.stringify({routine:'whimwren_private.原生辅助函数(integer)',definition:"SELECT '返回中文'; -- 原生函数体"});
     async function fragments(child, text) {
       const bytes=Buffer.from(text), cuts=[0,bytes.indexOf(Buffer.from('原'))+1,bytes.indexOf(Buffer.from('返'))+1,bytes.length];
       for(let i=1;i<cuts.length;i++) {
@@ -379,7 +379,7 @@ test("both backup stdout readers preserve identifiers and function bodies across
     };
     syncBuiltinESMExports();
     const output=await helper.runBackupTool('fixture-unicode',[]);
-    const session=new helper.SnapshotSession('clued-production-backup-synthetic-utf8');
+    const session=new helper.SnapshotSession('whimwren-production-backup-synthetic-utf8');
     const snapshot=await session.query('SELECT synthetic_unicode');
     await session.close();
     process.stdout.write(JSON.stringify({tool:output===expected,snapshot:snapshot===expected}));
@@ -405,7 +405,7 @@ test("SQLSTATE collection accepts only bounded exact severity lines and never ca
 });
 
 function archiveFixture() {
-  const schemas=["public","clued_private","clued_watchdog","supabase_migrations"];
+  const schemas=["public","whimwren_private","whimwren_watchdog","supabase_migrations"];
   const objects=schemas.map((schema,index)=>({catalog:2615,oid:10+index,schema,kind:"SCHEMA",name:schema,
     parent_oid:0,row_type_oid:0,required:true,extension_member:false}));
   objects.push({catalog:1259,oid:100,schema:"supabase_migrations",kind:"TABLE",name:"schema_migrations",
@@ -420,20 +420,16 @@ function archiveFixture() {
     "21; 0 100 TABLE DATA supabase_migrations schema_migrations postgres");
   return {inventory,lines};
 }
-test("backup schema selection follows the expand rename: old names before it, whimwren names after it", () => {
-  assert.deepEqual(backupSchemas(["clued_private", "clued_watchdog"]),
-    ["public", "clued_private", "clued_watchdog", "supabase_migrations"]);
-  assert.deepEqual(backupSchemas(["clued_private", "clued_watchdog", "whimwren_private", "whimwren_watchdog"]),
-    ["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"]);
-  // the renamed selection yields an inventory whose four schemas validate under that selection, not the old one
+test("the backup covers exactly the four application schemas", () => {
+  assert.deepEqual([...BACKUP_SCHEMAS], ["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"]);
   const objects = ["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"].map((schema, index) => ({ catalog: 2615, oid: 10 + index, schema, kind: "SCHEMA", name: schema, parent_oid: 0, row_type_oid: 0, required: true, extension_member: false }));
   objects.push({ catalog: 1259, oid: 100, schema: "supabase_migrations", kind: "TABLE", name: "schema_migrations", parent_oid: 0, row_type_oid: 110, relation_kind: "r", required: true, extension_member: false },
     { catalog: 1247, oid: 110, schema: "supabase_migrations", kind: "TYPE", name: "schema_migrations", parent_oid: 100, row_type_oid: 111, required: false, extension_member: false },
     { catalog: 1247, oid: 111, schema: "supabase_migrations", kind: "TYPE", name: "_schema_migrations", parent_oid: 110, row_type_oid: 0, required: false, extension_member: false });
   const inventory = { objects, data: [{ oid: 100, schema: "supabase_migrations", kind: "TABLE DATA" }] };
-  assert.doesNotThrow(() => validateInventory(structuredClone(inventory), ["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"]));
-  assert.throws(() => validateInventory(structuredClone(inventory)), /Missing required schema|exceeds selected scope/);
-  assert.match(backupInventorySql(["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"]), /'whimwren_private'/);
+  assert.doesNotThrow(() => validateInventory(structuredClone(inventory)));
+  assert.throws(() => validateInventory(structuredClone(inventory), ["public", "supabase_migrations"]), /Missing required schema|exceeds selected scope/);
+  assert.match(backupInventorySql(), /'whimwren_private'/);
 });
 
 test("archive refusals identify the exact fixed predicate without publishing private TOC tags", () => {
@@ -480,7 +476,7 @@ test("inline default evidence binds the exact table, column and complete express
   for(const sql of [ddl('false'),ddl('true NOT IN (true)'),ddl('true AND false'),
     'CREATE TABLE public.default_probe (value boolean);',
     '/* '+ddl('true')+' */',"SELECT '"+ddl('true')+"';",'SELECT $$'+ddl('true')+'$$;',
-    ddl('true').replace('public.default_probe','clued_private.default_probe'),
+    ddl('true').replace('public.default_probe','whimwren_private.default_probe'),
     ddl('true').replace('value boolean','other boolean'),
     ddl('true').slice(0,-2),ddl('true').replace('DEFAULT true','CHECK (true)')]){
     assert.throws(()=>verifyArchiveScope(inventory,toc,sql),error=>backupFailureDiagnostic(error).reason_code==='TOC_DEFAULT_MISSING');
@@ -555,7 +551,7 @@ test("snapshot shutdown has finite waits, shares its result and never treats for
       child.kill=signal=>{child.signals.push(signal);if(scenario==='throw')throw new Error('private_kill_canary');
         if(scenario==='forced')queueMicrotask(()=>child.emit('close',0,null));return false;};return child;};
     syncBuiltinESMExports();
-    const oldSession=new helper.SnapshotSession('clued-production-backup-synthetic-old',{graceMs:20,termMs:20,killMs:20});
+    const oldSession=new helper.SnapshotSession('whimwren-production-backup-synthetic-old',{graceMs:20,termMs:20,killMs:20});
     const oldChild=child;
     const oldClose=async()=>{await new Promise(resolve=>{const timer=setTimeout(()=>oldChild.kill('SIGTERM'),20);
       oldChild.once('close',()=>{clearTimeout(timer);resolve();});oldChild.stdin.end('\\\\q\\n');});};
@@ -564,7 +560,7 @@ test("snapshot shutdown has finite waits, shares its result and never treats for
     oldChild.emit('close',0,null);await pending; // Do not leave the reference test pending.
     const verdicts=[];
     for(scenario of ['never','throw','forced','normal','delayed']){
-      const session=new helper.SnapshotSession('clued-production-backup-synthetic-current',{graceMs:100,termMs:20,killMs:20});
+      const session=new helper.SnapshotSession('whimwren-production-backup-synthetic-current',{graceMs:100,termMs:20,killMs:20});
       const active=child,started=performance.now();
       if(scenario==='delayed'){active.exitCode=0;active.emit('exit',0,null);setTimeout(()=>active.emit('close',0,null),40);}
       const first=session.close();assert.equal(session.close(),first);
@@ -610,7 +606,7 @@ test("refused backup CLI exits nonzero with inherited pipes so owned producer cl
       writeFileSync(preload,"const ordinary=setTimeout;globalThis.setTimeout=(f,n,...a)=>ordinary(f,n===60000?500:n===5000||n===2000?30:n,...a);\n");
       let actual;
       try {
-        actual=spawnSync(process.execPath,["--import",pathToFileURL(preload).href,file,"clued-production-backup-synthetic-pipe",scratch],{encoding:"utf8",timeout:2000,env:{...process.env,
+        actual=spawnSync(process.execPath,["--import",pathToFileURL(preload).href,file,"whimwren-production-backup-synthetic-pipe",scratch],{encoding:"utf8",timeout:2000,env:{...process.env,
           PATH:bin+path.delimiter+process.env.PATH,TEST_NODE_BINARY:process.execPath,MOCK_DOCKER_DRIVER:driver,MOCK_DESCENDANT:marker}});
       } finally {
         if(existsSync(marker)){const pid=Number(readFileSync(marker,"utf8"));assert.ok(Number.isSafeInteger(pid)&&pid>1);
@@ -650,7 +646,7 @@ test("backup cleanup retains verified evidence and refuses a producer it cannot 
       assert.match(child.stderr, /Could not prove this job's backup producer stopped/);
       const retained = readdirSync(root);
       assert.equal(retained.length, 1);
-      assert.ok(existsSync(path.join(root, retained[0], "clued-production-pre-migration.dump")), "unproven cleanup was misreported");
+      assert.ok(existsSync(path.join(root, retained[0], "whimwren-production-pre-migration.dump")), "unproven cleanup was misreported");
     } else assert.deepEqual(readdirSync(root), [], failure + ": plaintext scratch survived");
     const evidence = path.join(cwd, ".sites-runtime/release-evidence");
     assert.ok(!existsSync(path.join(evidence, "whimwren-production-pre-migration.dump")));
