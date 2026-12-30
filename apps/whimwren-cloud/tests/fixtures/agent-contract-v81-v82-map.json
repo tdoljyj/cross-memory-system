@@ -1,0 +1,19 @@
+{
+ "schema": "whimwren.agent-contract-task-board-successor/1",
+ "source_version": 81,
+ "target_version": 82,
+ "source_document_normalized_sha256": "48f44c1172288fef10c35cf00dae86a2cbf46785f981efeb65a24a767b71e7e7",
+ "target_document_normalized_sha256": "f2d0a19949db4cf50b2323382ea815fdb386ee614c4a81d8c43a8c7e836583d8",
+ "edits": [
+  {
+   "id": "version",
+   "before": "Contract version: 81",
+   "after": "Contract version: 82"
+  },
+  {
+   "id": "section-3-rule-11",
+   "before": "10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in `execution_bucket` and the Task text, not in `priority`.",
+   "after": "10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in `execution_bucket` and the Task text, not in `priority`.\n11. The Owner can switch a project from its text board to the task board, and back, on the board page; no Agent connection can. While a project is switched its text board stays read-only: do not reopen it or write progress into it. Take work with `whimwren_work_next` (send `task_id` for a task already chosen) before you claim it, and keep each Task's state in `board_level` (P0 to P3), `board_lane` (queue, later or tool), `board_pause`, `board_waiting` and `board_progress`; set or clear `board_pause` only on the Owner's words. `work_next_not_open` means the project has not switched: work from the board as before. A board level is not a priority: never copy it into `priority` (rule 10)."
+  }
+ ]
+}
