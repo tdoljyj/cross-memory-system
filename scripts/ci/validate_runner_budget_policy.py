@@ -463,7 +463,7 @@ LONG_TERM_HOSTED_JOBS = {
     # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 whimwren-release 环境、
     # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
     "whimwren-cloud-release-recover.yml": {
-        "control_sha256": "7df1d4c85b69747a5e633f5af492f67a8d15db174ab9ccab2a5465157997456b",
+        "control_sha256": "86bf5d4b03e90aef752b1706da236a8d6e31ba469c0dc5a196f8c290ce4e4983",
         "jobs": {
             "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
             "recover": "6981f3ff88314609aacae9b095e346279414fa2bba2985bbcf79ae44747b700f",
