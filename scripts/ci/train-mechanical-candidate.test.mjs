@@ -140,9 +140,18 @@ test('the result of the candidate job is only data: anything outside the lists i
     { path: file, mode: '100644', content_base64: Buffer.from(content).toString('base64') }] });
   assert.equal(verdict('src/code.txt', 'injected\n').reason, 'outside_lists');
   assert.equal(verdict(PLUGIN_JSON, pluginJson('1.0.3').replace('"end": true', '"end": false')).reason, 'outside_lists');
+  assert.equal(verdict(PLUGIN_JSON, pluginJson('0.0.1')).reason, 'version_marker_mismatch');
+  assert.equal(verdict(MANIFEST, manifest('999.0.0', '2.0.0')).reason, 'version_invalid');
+  assert.equal(verdict(MANIFEST, manifest('1.0.3', '2.0.7')).reason, 'version_invalid');
+  assert.equal(verdict('gen/.gitattributes', '* filter=x\n').reason, 'protected_file_differs');
+  assert.equal(verdict('gen/Versions.txt', 'x').reason, 'result_invalid');
+  assert.equal(verdict('gen\\x', 'x').reason, 'result_invalid');
   assert.equal(verdict('.github/workflows/w.yml', 'on: pull_request\n').reason, 'outside_lists');
   assert.equal(verdict(MANIFEST, manifest('1.0.3', '1.9.0')).reason, 'version_lowered');
-  assert.equal(verdict(MANIFEST, manifest('1.0.2', '2.0.0')).reason, 'version_not_raised');
+  const entry = (file, content) => ({ path: file, mode: '100644', content_base64: Buffer.from(content).toString('base64') });
+  assert.equal(verifyCandidate(repo.root, { previous: main, head, entries: [
+    ...built.entries.filter(e => e.path !== MANIFEST && e.path !== PLUGIN_JSON),
+    entry(MANIFEST, manifest('1.0.2', '2.0.0')), entry(PLUGIN_JSON, pluginJson('1.0.2'))] }).reason, 'version_not_raised');
   assert.equal(verdict('../x', 'x').reason, 'result_invalid');
   assert.equal(verdict('gen/.git/config', 'x').reason, 'result_invalid');
 });
@@ -166,6 +175,54 @@ test('another component raised to the same number goes back to its author', t =>
   const main = repo.commit(repo.base, { [MANIFEST]: manifest('1.0.1', '2.0.1'), 'tool/a.txt': 'main\n', 'gen/versions.txt': 'a\n' });
   const head = repo.commit(repo.base, { [MANIFEST]: manifest('1.0.1', '2.0.2'), 'tool/b.txt': 'mine\n', 'gen/versions.txt': 'b\n' });
   assert.equal(process_(repo, main, head).reason, 'component_version_collision');
+});
+
+test('a pull request that changes the release scripts is not built', t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2');
+  for (const file of ['scripts/release.mjs', 'scripts/helper.mjs']) {
+    const head = repo.pr('two', '1.0.2', { [file]: `${RELEASE}// changed\n` });
+    const result = process_(repo, main, head);
+    assert.deepEqual([result.reason, result.files], ['release_chain_changed', [file]]);
+  }
+});
+
+test('a protected file the pull request did not change cannot be written by the run', t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2');
+  const built = buildCandidate(repo.root, { previous: main, head, python: node });
+  const widened = repo.commit(main, { 'config/whimwren-mechanical-files.json':
+    repo.show(main, 'config/whimwren-mechanical-files.json').replace('"gen/**"', '"gen/**","scripts/ci/pins.json"') });
+  const result = verifyCandidate(repo.root, { previous: widened, head, entries: [...built.entries,
+    { path: 'scripts/ci/pins.json', mode: '100644', content_base64: Buffer.from('{}').toString('base64') }] });
+  assert.deepEqual([result.reason, result.files], ['protected_file_differs', ['scripts/ci/pins.json']]);
+});
+
+test('both sides raising another component to one number goes back to the author', t => {
+  const repo = repository(t);
+  const main = repo.commit(repo.base, { [MANIFEST]: manifest('1.0.1', '2.0.1'), 'tool/a.txt': 'main\n', 'gen/versions.txt': 'a\n' });
+  const head = repo.commit(repo.base, { [MANIFEST]: manifest('1.0.1', '2.0.1'), 'tool/b.txt': 'mine\n', 'gen/versions.txt': 'b\n' });
+  assert.equal(process_(repo, main, head).reason, 'component_version_collision');
+});
+
+test('a bad input refuses the pull request instead of throwing', t => {
+  const repo = repository(t);
+  const head = repo.pr('two', '1.0.1-rc');
+  const gone = 'f'.repeat(40);
+  assert.equal(verifyCandidate(repo.root, { previous: gone, head, entries: [] }).reason, 'internal_error');
+  assert.equal(needsNumber(repo.root, { previous: repo.pr('one', '1.0.2'), head }), false);
+});
+
+test('a plugin copy that is not its source is refused', t => {
+  const repo = repository(t);
+  const copy = 'plugin/hooks/h.py';
+  const listed = repo.commit(repo.base, { [copy]: 'a\n', 'scripts/hooks/h.py': 'a\n', 'config/whimwren-mechanical-files.json':
+    repo.show(repo.base, 'config/whimwren-mechanical-files.json').replace('"gen/**"', `"gen/**","${copy}"`) });
+  const main = repo.commit(listed, {}), head = repo.commit(listed, { 'plugin/two.txt': 'two\n' });
+  const entry = (file, content) => ({ path: file, mode: '100644', content_base64: Buffer.from(content).toString('base64') });
+  const result = verifyCandidate(repo.root, { previous: main, head, entries: [entry('plugin/two.txt', 'two\n'),
+    entry(copy, 'other\n'), entry(MANIFEST, manifest('1.0.2', '2.0.0')), entry(PLUGIN_JSON, pluginJson('1.0.2'))] });
+  assert.deepEqual([result.reason, result.files], ['copy_differs', [copy]]);
 });
 
 test('versions compare by number', () => {

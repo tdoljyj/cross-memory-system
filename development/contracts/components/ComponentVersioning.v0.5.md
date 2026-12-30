@@ -17,21 +17,25 @@ new pull request head appears, so claims, admission and Grants on that head keep
 
 - Every conflicted path is in `config/whimwren-mechanical-files.json`: `mechanical_paths`, or a `marker_paths` file
   whose hand-written lines merge cleanly once version markers and digests are ignored.
+- The pull request changes no script the release command names and nothing loaded from beside one, so the build runs
+  `main`'s code only.
 - The step is rebuilt in a job with no secrets and no write permission: the previous step commit is merged into the
   pull request head, and the `main_release_command` recorded at the previous step commit runs there with
   `origin/main` set to that commit. Members of one batch therefore take numbers in queue order.
 - The train tick takes the result as data and checks it with `main`'s code
   (`scripts/ci/train-mechanical-candidate.mjs`, `verify`): it differs from the plain merge only inside the lists and, in
-  marker files, only in marker and digest lines; no component version goes down; changed plugin files have a higher
-  number than the previous step.
-- Protected files the pull request changes keep exactly the bytes of its head.
+  marker files, only in marker and digest lines; every conflicted file was regenerated; no component version goes down
+  and only the plugin takes a new one, the next patch; version markers agree with the manifest; plugin copies equal their
+  sources; changed plugin files have a higher number than the previous step.
+- No protected file differs from the plain merge.
 - It happened at most `max_attempts_per_pr` times for this pull request, counted over all its heads.
 
 The step commit the train then creates has the previous step and the pull request head as parents. It is tested and
 fast-forwarded like any other step: what lands is what was tested.
 
 Anything else returns the whole pull request to its author, as before: a code conflict, a failing release command or
-check, a protected file that would differ, a number collision of a component other than the plugin, or the limit.
+check, a changed release script, a protected file that would differ, a number collision of a component other than the
+plugin, or the limit.
 
 ## 3. Rollout
 

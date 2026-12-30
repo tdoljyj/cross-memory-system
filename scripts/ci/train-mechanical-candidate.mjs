@@ -13,7 +13,6 @@ import { POLICY, parseMechanicalPolicy, isMechanicalPath, isMarkerPath, markerPa
 import { POLICY_PATH as ADMISSION, loadPolicy, layerOf } from './merge-admission-policy.mjs';
 
 const MANIFEST = 'config/whimwren-components.json';
-const GENERATORS = 'scripts/ci/component-version-integration.py';
 const SHA = /^[0-9a-f]{40}$/;
 const MODES = ['100644', '100755'];
 const MAX_ENTRIES = 3000, MAX_BYTES = 8 * 1024 * 1024, MAX_TOTAL = 32 * 1024 * 1024;
@@ -72,6 +71,9 @@ const released = map => [...map.values()].filter(c => c.main_release_command);
 
 // The plugin changed by this PR would reach main under the number main already has (or a lower one).
 export function needsNumber(root, { previous, head }) {
+  try { return collides(root, { previous, head }); } catch { return false; }
+}
+function collides(root, { previous, head }) {
   const base = text(root, ['merge-base', previous, head]);
   const before = treeMap(root, previous), merged = plainMerge(root, previous, head);
   if (merged.conflicted.length) return false;
@@ -111,7 +113,7 @@ function resultTree(root, dir, previous, entries) {
   const seen = new Set(), lines = [];
   for (const e of entries) {
     if (typeof e?.path !== 'string' || seen.has(e.path) || e.path.includes('\0') || e.path.startsWith('/')
-      || e.path.split('/').some(s => !s || s === '.' || s === '..' || s.toLowerCase() === '.git')) refuse('result_invalid');
+      || e.path.includes('\\') || e.path.split('/').some(s => !s || s === '.' || s === '..' || s.toLowerCase() === '.git')) refuse('result_invalid');
     seen.add(e.path);
     if (e.deleted === true) { lines.push(`0 ${'0'.repeat(40)}\t${e.path}`); continue; }
     if (!MODES.includes(e.mode) || typeof e.content_base64 !== 'string') refuse('result_invalid', [e.path]);
@@ -124,6 +126,18 @@ function resultTree(root, dir, previous, entries) {
   // Removals first, so a file may replace a directory of the same name.
   git(root, ['update-index', '-z', '--index-info'], { env, input: lines.sort((a, b) => Number(!a.startsWith('0 ')) - Number(!b.startsWith('0 '))).map(l => `${l}\0`).join('') });
   return git(root, ['write-tree'], { env }).stdout.toString().trim();
+}
+
+// The build runs scripts. It stays main's code only if the pull request changed neither a script the release command
+// names nor anything Python or Node would load from beside it.
+function releaseChain(command, file) {
+  return [...command.matchAll(/[\w./-]+\.(?:py|mjs|js)\b/g)].some(([script]) => {
+    const dir = `${path.posix.dirname(script)}/`;
+    if (file === script) return true;
+    if (!file.startsWith(dir)) return false;
+    const rest = file.slice(dir.length);
+    return script.endsWith('.py') ? /^[^/]+\.(py|pyc|pyd|so)$|^[^/]+\/__init__\.[^/]+$/.test(rest) : /^[^/]+\.(mjs|cjs|js|json)$|^[^/]+\/package\.json$/.test(rest);
+  });
 }
 
 // Why the pull request is not finished by the train, before anything of it runs. Returns what both sides need.
@@ -141,6 +155,9 @@ function inspect(root, dir, { previous, head }) {
   if (outside.length) refuse('code_conflict', outside);
   // A marker file is clean once the generated lines are ignored, on all three sides.
   const expected = new Map();
+  const commands = released(components(root, maps.previous)).map(c => c.main_release_command);
+  const chain = differing(maps.base, maps.head).filter(p => commands.some(c => releaseChain(c, p)));
+  if (chain.length) refuse('release_chain_changed', chain);
   for (const file of merged.conflicted.filter(p => isMarkerPath(policy, p))) {
     const [o, b, t] = [maps.previous, maps.base, maps.head].map(m => mask(file, blob(root, m.get(file)), patterns(file)));
     const clean = o === null || b === null || t === null ? null : merge3(dir, o, b, t);
@@ -149,12 +166,40 @@ function inspect(root, dir, { previous, head }) {
   }
   const all = Object.fromEntries(['base', 'previous', 'head'].map(k => [k, components(root, maps[k])]));
   for (const [id, c] of all.previous) {
+    // Both sides moved (or added) it, to the same number or not: two contents would share or skip a number.
     const b = all.base.get(id)?.version, h = all.head.get(id)?.version;
-    if (!c.main_release_command && b !== undefined && h !== undefined && h !== b && c.version !== b && h !== c.version)
+    if (!c.main_release_command && h !== undefined && h !== b && c.version !== b)
       refuse('component_version_collision', [MANIFEST]);
   }
   return { maps, policy, patterns, merged, expected, all };
 }
+
+const nextPatch = v => v.replace(/\d+$/, n => String(Number(n) + 1));
+
+// Every declared version marker says what the manifest says.
+function markersAgree(root, map, list) {
+  const esc = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const c of list.values()) {
+    const m = c.version_marker;
+    if (!m) continue;
+    const file = (c.root ?? '.') === '.' ? m.file : `${c.root}/${m.file}`;
+    const [head, tail] = m.pattern.split('{version}');
+    const re = new RegExp(`^${esc(head)}([0-9][0-9.]*)${esc(tail ?? '')}[ \\t]*$`);
+    const found = (blob(root, map.get(file)) ?? '').split(/\r?\n/).map(line => re.exec(line)?.[1]).filter(Boolean);
+    if (!found.length || found.some(v => v !== c.version)) refuse('version_marker_mismatch', [file]);
+  }
+}
+
+// Plugin copies are byte copies of their sources (scripts/build_claude_code_plugin.py COPIES).
+function copySource(component, file) {
+  const rest = file.slice(component.root.length + 1);
+  if (rest.startsWith('skills/')) return rest;
+  return rest.startsWith('hooks/') ? `scripts/${rest}` : null;
+}
+
+// Anything unexpected is a refusal of this pull request, never a crash of the whole train run.
+const refusal = error => error instanceof Refused ? { ok: false, reason: error.reason, files: error.files }
+  : { ok: false, reason: 'internal_error', files: [] };
 
 // -> { ok: true, tree, pluginVersion, files } or { ok: false, reason, files }. `entries` is relative to `previous`.
 export function verifyCandidate(root, { previous, head, entries }) {
@@ -176,17 +221,32 @@ export function verifyCandidate(root, { previous, head, entries }) {
       const want = expected.get(file) ?? blob(root, plain);
       if (!markerOnlyDiff(want, blob(root, after), patterns(file), file)) refuse('outside_lists', [file]);
     }
-    // Protected files the PR changes keep exactly the bytes the Owner granted on its head.
-    const own = differing(maps.base, maps.head);
+    // A protected file is whatever plain git makes of it: the Owner's Grant covers nothing the release run wrote.
     const admission = loadPolicy(blob(root, maps.previous.get(ADMISSION)) ?? '').policy;
-    const changed = own.filter(p => (!admission || layerOf([p], admission) === 'protected') && !same(result.get(p), maps.head.get(p)));
+    const changed = touched.filter(p => !admission || layerOf([p], admission) === 'protected');
     if (changed.length) refuse('protected_file_differs', changed);
+    // A conflicted file still holding the merge's own bytes was not regenerated.
+    const stale = merged.conflicted.filter(p => same(result.get(p), maps.plain.get(p)));
+    if (stale.length) refuse('not_regenerated', stale);
+    const folded = new Map();
+    for (const p of result.keys()) folded.set(p.toLowerCase(), (folded.get(p.toLowerCase()) ?? 0) + 1);
+    const twins = touched.filter(p => folded.get(p.toLowerCase()) > 1);
+    if (twins.length) refuse('result_invalid', twins);
     const now = components(root, result);
     let pluginVersion = null;
     for (const [id, c] of now) {
-      for (const side of [all.previous, all.head]) {
-        const v = side.get(id)?.version;
-        if (v !== undefined && compareVersions(c.version, v) < 0) refuse('version_lowered', [MANIFEST]);
+      const sides = [all.previous, all.head].map(side => side.get(id)?.version).filter(v => v !== undefined);
+      if (sides.some(v => compareVersions(c.version, v) < 0)) refuse('version_lowered', [MANIFEST]);
+      // Only the released component takes a new number here, and only the next one.
+      const main = all.previous.get(id);
+      if (!sides.includes(c.version) && !(main?.main_release_command && c.version === nextPatch(main.version)))
+        refuse('version_invalid', [MANIFEST]);
+    }
+    markersAgree(root, result, now);
+    for (const c of released(all.previous)) {
+      for (const file of touched.filter(p => underRoot(c, p))) {
+        const source = copySource(c, file);
+        if (source && isMechanicalPath(policy, file) && result.get(file)?.oid !== result.get(source)?.oid) refuse('copy_differs', [file]);
       }
     }
     for (const c of released(all.previous)) {
@@ -199,14 +259,15 @@ export function verifyCandidate(root, { previous, head, entries }) {
     }
     return { ok: true, tree, pluginVersion, files: touched };
   } catch (error) {
-    if (!(error instanceof Refused)) throw error;
-    return { ok: false, reason: error.reason, files: error.files };
+    return refusal(error);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 // Nothing but what a shell and the generators need: no token of the job reaches the candidate's scripts.
-const KEEP = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'SystemRoot', 'SYSTEMROOT', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'APPDATA', 'LOCALAPPDATA'];
-const cleanEnv = () => Object.fromEntries(KEEP.filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]));
+const KEEP = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'LANG'];
+const HOMES = ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'];
+const cleanEnv = home => Object.fromEntries([...KEEP.filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]),
+  ...HOMES.map(k => [k, home])]);
 
 function run(cwd, command, env) {
   const done = spawnSync(command, { cwd, env, shell: true, encoding: 'utf8', timeout: 10 * 60_000, maxBuffer: MAX_TOTAL });
@@ -223,7 +284,7 @@ export function buildCandidate(root, { previous, head, python = 'python3' }) {
   try {
     const { maps, policy, merged, all } = inspect(root, dir, { previous, head });
     git(root, ['clone', '--quiet', '--shared', '--no-checkout', path.resolve(root), tree]);
-    const env = { ...cleanEnv(), GIT_AUTHOR_NAME: 'train-mechanical', GIT_AUTHOR_EMAIL: 'train-mechanical@invalid',
+    const env = { ...cleanEnv(dir), GIT_AUTHOR_NAME: 'train-mechanical', GIT_AUTHOR_EMAIL: 'train-mechanical@invalid',
       GIT_COMMITTER_NAME: 'train-mechanical', GIT_COMMITTER_EMAIL: 'train-mechanical@invalid' };
     git(tree, ['config', 'core.autocrlf', 'false']);
     git(tree, ['checkout', '--quiet', '--detach', head]);
@@ -244,11 +305,12 @@ export function buildCandidate(root, { previous, head, python = 'python3' }) {
         const done = spawnSync('git', ['merge-file', '-p', '-q', '--theirs', ...files], { maxBuffer: MAX_TOTAL });
         if (done.status !== 0) refuse('code_conflict', [file]);
         fs.writeFileSync(path.join(tree, file), done.stdout);
-      } else if (maps.head.has(file) || maps.previous.has(file)) {
+      } else if (maps.plain.has(file)) {
+        // The conflicted bytes stay until the release command overwrites them; verify refuses them otherwise.
         fs.mkdirSync(path.dirname(path.join(tree, file)), { recursive: true });
-        fs.writeFileSync(path.join(tree, file), git(root, ['cat-file', 'blob', (maps.head.get(file) ?? maps.previous.get(file)).oid]).stdout);
-      }
-      git(tree, ['add', '--', file]);
+        fs.writeFileSync(path.join(tree, file), git(root, ['cat-file', 'blob', maps.plain.get(file).oid]).stdout);
+      } else fs.rmSync(path.join(tree, file), { force: true });
+      git(tree, ['add', '-A', '--', file]);
     }
     git(tree, ['commit', '--quiet', '--no-verify', '-m', 'mechanical merge'], { env });
     const commit = () => {
@@ -258,13 +320,8 @@ export function buildCandidate(root, { previous, head, python = 'python3' }) {
     const [component] = released(all.previous);
     if (!component) refuse('release_command_missing', [MANIFEST]);
     const command = component.main_release_command.replace(/\bpython3\b/g, python);
-    // A conflicted generated file outside the release command's own outputs needs the generators too.
     run(tree, command, env);
     commit();
-    if (maps.previous.has(GENERATORS) && merged.conflicted.some(p => isMechanicalPath(policy, p) && !/\/worker\/generated\//.test(p) && !underRoot(component, p))) {
-      run(tree, `${python} ${GENERATORS} --base ${previous} --expect-head ${text(tree, ['rev-parse', 'HEAD'])} --write`, env);
-      commit();
-    }
     const after = treeMap(tree, 'HEAD');
     const entries = differing(maps.previous, after).map(file => {
       const entry = after.get(file);
@@ -273,8 +330,7 @@ export function buildCandidate(root, { previous, head, python = 'python3' }) {
     });
     return { ok: true, previous, head, entries };
   } catch (error) {
-    if (!(error instanceof Refused)) throw error;
-    return { ok: false, previous, head, reason: error.reason, files: error.files };
+    return { previous, head, ...refusal(error) };
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
@@ -285,9 +341,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let out;
   if (mode === 'build') out = buildCandidate(root, input);
   else if (mode === 'verify') {
-    const candidate = JSON.parse(fs.readFileSync(arg('candidate'), 'utf8'));
-    out = candidate.ok ? verifyCandidate(root, { ...input, entries: candidate.entries })
-      : { ok: false, reason: candidate.reason, files: candidate.files };
+    let candidate = null;
+    try {
+      if (fs.statSync(arg('candidate')).size <= 2 * MAX_TOTAL) candidate = JSON.parse(fs.readFileSync(arg('candidate'), 'utf8'));
+    } catch { /* unreadable is refused below */ }
+    out = candidate?.ok ? verifyCandidate(root, { ...input, entries: candidate.entries })
+      : { ok: false, reason: String(candidate?.reason ?? 'result_invalid'), files: [] };
   } else {
     console.error('usage: train-mechanical-candidate.mjs build|verify --previous SHA --head SHA [--root DIR] [--out FILE] [--candidate FILE]');
     process.exit(2);
