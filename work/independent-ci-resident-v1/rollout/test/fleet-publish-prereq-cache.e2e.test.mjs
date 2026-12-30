@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isTimestampVersion } from '../../src/selfcheck.mjs';
 import { PREREQ_CACHE_ROOT } from '../fleet/candidate-preflight.mjs';
-import { rehearsalWorld } from './fleet-rehearsal-world.mjs';
+import { pinnedPrereqUrls, rehearsalWorld } from './fleet-rehearsal-world.mjs';
 
 // Embedded PostgreSQL runs only on the Windows self-hosted nodes (Linux lacks libicuuc.so.60 for initdb); the selector is taken from main, so the file skips itself.
 const SKIP = process.platform !== 'win32' && '嵌入式 Postgres 仅在 Windows 自托管节点可跑';
@@ -43,4 +43,10 @@ test('T4 prereq cache root override: the guarded prereq step uses the env root, 
   const used = await fs.readdir(cacheRoot).catch(() => null);
   assert.ok(used && used.some(name => /^[0-9a-f]{64}$/.test(name)), `the override root ${cacheRoot} holds nothing: the guarded step did not use it`);
   assert.ok(used.every(name => /^[0-9a-f]{64}$/.test(name)), `unexpected entries under the override root: ${used.join(', ')}`);
+  // every pinned file was asked for once and refused by the world itself (404, not tried again): a host the world's certificate leaves out
+  // fails its handshake instead, and the step waits 15 seconds for each of its files (task 6248452e)
+  const asked = world.endpoints.requests.filter(r => r.status === 404).map(r => `${r.host}${r.path}`);
+  const wrong = (await pinnedPrereqUrls()).map(url => `${url.hostname}${url.pathname}`).map(file => ({ file, times: asked.filter(a => a === file).length }))
+    .filter(({ times }) => times !== 1);
+  assert.deepEqual(wrong, [], 'each pinned prereq URL must be refused by the world exactly once');
 });
