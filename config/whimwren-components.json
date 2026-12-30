@@ -1,6 +1,6 @@
 {
   "schema": "whimwren.components/1",
-  "about": "Every self-developed Whimwren component and its version. Content-bound: scripts/whimwren_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/whimwren-continuity and clued_session_resume; scripts/hooks/whimwren_version_check.py compares them with this machine. Task 6dfd7560.",
+  "about": "Every self-developed Whimwren component and its version. Content-bound: scripts/whimwren_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/whimwren-continuity and whimwren_session_resume; scripts/hooks/whimwren_version_check.py compares them with this machine. Task 6dfd7560.",
   "components": [
     {
       "id": "product",
@@ -100,7 +100,7 @@
     {
       "id": "hook.work-claim-guard",
       "kind": "hook",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "description": "Claude Code work-claim hooks.",
       "root": "scripts/hooks",
       "files": [
