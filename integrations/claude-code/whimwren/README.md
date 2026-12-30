@@ -38,7 +38,10 @@ After an update on `main`, run `/plugin marketplace update whimwren-private` and
 | After `/clear` or compaction | Fetches the rules again, in full. |
 | A subagent starts | Gives it the rules. |
 | The agent writes a local memory file (`~/.claude/.../memory/`, `CLAUDE.md`, `~/.codex/AGENTS.md`) | Refuses a rule that would stay only on this machine; lines that point at a record, or say `不是规矩：<reason>`, pass. Offline, the write passes and is noted as owed. |
-| The agent edits, publishes or spends in a project that uses work claims | The work-claim guard checks the recorded claim and its write set before the tool runs, records claim changes after Whimwren work tools, and states the claim rule at session start. In every other project it does nothing. |
+| The agent edits, publishes or spends in a project that uses work claims | The work-claim guard checks the recorded claim and its write set before the tool runs, records claim changes after Whimwren work tools, and states the claim rule at session start. A claim the service marks as not confirmed yet covers nothing: edits, publishing and handing out work under it are refused until its key is confirmed. In every other project it blocks nothing and says nothing about claiming. |
+| A session holds a Whimwren claim | Reminds it, without ever showing the key: before a compaction, to copy the lease key into the summary; when a subagent starts, whose claim it is; once per lease, 30 minutes before it ends. |
+| After compaction, while the session holds a claim | Gives this session its own lease key back from its own transcript and asks it to confirm the key first. The key is not written to any other file; Claude Code adds one more copy to that same transcript and, with `--output-format stream-json`, to the output of the program that started it. A fork or a subagent gets none. Where the key would go elsewhere, or that cannot be ruled out (debug mode, a remote session, a transcript others can read or that is synced), it only reminds. |
+| Whimwren lists new Owner decisions, in a project that uses work claims | Repeats the unanswered ones once, again after compaction, and to subagents. It never blocks. |
 | The agent is about to stop | Blocks once for an unsettled rule, or for an Owner decision, merged PR or Whimwren write with no record or checkpoint after it. |
 
 The local scripts need Python 3.8+ (and `sh`, which on Windows comes with Git for Windows).
@@ -57,6 +60,9 @@ Set an environment variable to `off` (for example under `env` in `~/.claude/sett
 | `WHIMWREN_RULES_MEMORY_GUARD` | The local memory file check. |
 | `WHIMWREN_RULES_STOP` | The unsettled-rule check at stop. |
 | `WHIMWREN_CAPTURE_GUARD` | The whole Stop hook. |
+| `WHIMWREN_KEY_REMINDER` | The lease key reminders. |
+| `WHIMWREN_KEY_RESTORE` | Giving the lease key back after compaction; the reminder stays. |
+| `WHIMWREN_DECISION_REMINDER` | Repeating new Owner decisions. |
 
 **The work-claim guard has no environment variable.** It acts only in a project that uses work
 claims, and there it cannot be switched off by a setting. For now that means a folder whose git
