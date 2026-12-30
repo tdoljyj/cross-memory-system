@@ -16,7 +16,8 @@ the stop once, with a reason, when it finds:
   so project-scope writes need a checkpoint in that project's context; profile
   writes need none, §5.5);
 * a human message that looks like an Owner decision with no committed Whimwren
-  write after it (every such message, not only the last one);
+  write after it (every such message, not only the last one); such a finding is
+  a one-shot reminder on stdout and never blocks the stop;
 * an answered question (AskUserQuestion) with no committed Whimwren write after
   it: Owner decisions are asked as such questions, so every answer counts as
   a decision, whatever its wording;
@@ -41,6 +42,7 @@ Each finding is reported at most once per session per state (no write, write
 not committed, write not about it), with state kept in the temp directory, so
 the hook never loops. Set WHIMWREN_CAPTURE_GUARD=off to disable.
 Exit 0 allows the stop; exit 2 with a stderr reason blocks it.
+Decision findings never block: they print a one-shot reminder on stdout and allow the stop.
 """
 from __future__ import annotations
 
@@ -53,7 +55,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.0.8"
+__version__ = "1.0.9"
 
 WRITE_TOOLS = (
     "whimwren_record_mutate",
@@ -702,15 +704,25 @@ def run() -> int:
     off = any(os.environ.get(name, "").lower() == "off" for name in ("WHIMWREN_RULES", "WHIMWREN_RULES_STOP"))
     if broken and not off and "rules-check" not in reported:
         note = f"Whimwren：长期规矩的收工核对没有运行（{broken}），其余收工检查照常。"
-    if not new and not owed:
+    decisions = [finding for finding in new if finding.key.startswith("decision:")]
+    blocking = [finding for finding in new if not finding.key.startswith("decision:")]
+    said = reported | {finding.key for finding in decisions}
+    if decisions:
+        reminder = "⚡ Whimwren 捕捉提醒：" + "；".join(finding.message for finding in decisions)
+        reminder += " 这些只是提醒，不阻断停止；可以现在处理，也可以忽略。"
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        print(json.dumps({"systemMessage": reminder}, ensure_ascii=False))
+    if not blocking and not owed:
+        if decisions or note:
+            save_reported(path, said | ({"rules-check"} if note else set()))
         if note:
-            save_reported(path, reported | {"rules-check"})
             if hasattr(sys.stdout, "reconfigure"):
                 sys.stdout.reconfigure(encoding="utf-8")
             print(json.dumps({"systemMessage": note}, ensure_ascii=False))
         return 0
-    if new or note:
-        save_reported(path, reported | {finding.key for finding in new} | ({"rules-check"} if note else set()))
+    if blocking or decisions or note:
+        save_reported(path, said | {finding.key for finding in blocking} | ({"rules-check"} if note else set()))
     if owed:
         try:
             rules.mark_reported(payload, [finding.key for finding in owed])
@@ -720,7 +732,7 @@ def run() -> int:
         sys.stderr.reconfigure(encoding="utf-8")
     print(
         "Whimwren capture guard (protocol/agent/agent-contract.md §3 and §5):\n"
-        + "\n".join([finding.message for finding in new + owed] + ([note] if note else []))
+        + "\n".join([finding.message for finding in blocking + owed] + ([note] if note else []))
         + "\nHandle these now, or say in your reply why they need no record or that Whimwren is "
         "unavailable. Each item is reported once in each state.",
         file=sys.stderr,
