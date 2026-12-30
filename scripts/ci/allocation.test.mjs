@@ -157,7 +157,7 @@ test('缺陷 216 暂存上每个必需名只由 whimwren-required-tests* 的汇�
     return /^  push:\n(?:    .*\n)*?    branches: .*clued-train\/staging\b/m.test(on);
   }).sort();
   assert.deepEqual(onStaging, ['whimwren-required-tests-windows.yml', 'whimwren-required-tests.yml']);
-  const expected = { 'whimwren-required-tests.yml': { 'whimwren-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
+  const expected = { 'whimwren-required-tests.yml': { 'whimwren-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7,8]' },
     'whimwren-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7,8]' } };
   for (const [file, heavy] of Object.entries(expected)) {
     const text = readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
