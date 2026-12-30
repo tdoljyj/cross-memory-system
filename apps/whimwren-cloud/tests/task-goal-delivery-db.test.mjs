@@ -65,7 +65,7 @@ async function applyProductionWrappedMigration(admin, name, bytes) {
 
 test('Task goal/file completion uses exact M1 admission, persisted Storage proof and Native acceptance',
   { timeout: 300000 }, async (suite) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-task-goal-delivery-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-task-goal-delivery-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

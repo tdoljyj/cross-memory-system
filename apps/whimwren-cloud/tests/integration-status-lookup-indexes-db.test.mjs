@@ -33,7 +33,7 @@ function nodes(plan) {
 
 test('Integration status: scaled latest evidence preserves results and uses binding indexes',
   { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-status-indexes-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-integration-status-indexes-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

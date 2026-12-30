@@ -178,7 +178,7 @@ test('fail closed: skipped tests, parent containers, uncovered parts, unknown ID
 test('end to end over the Worker suite: the evidence document and its commit checks', { timeout: 300_000 }, async () => {
   const head = spawnSync('git', ['-c', `safe.directory=${REPO_ROOT}`, 'rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' })
     .stdout.trim();
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-gate-evidence-test-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-gate-evidence-test-'));
   const run = async (prHead, name) => {
     const out = path.join(directory, name);
     const previous = process.env.WHIMWREN_EVIDENCE_PR_HEAD_SHA;

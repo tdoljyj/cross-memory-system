@@ -245,7 +245,7 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         await build({entryPoints:[path.join(root,'worker/continuity.ts')],outfile:modulePath,bundle:true,platform:'node',format:'esm'}); stop();
         const {handleContinuityRequest:handle}=await import(pathToFileURL(modulePath));
         for (const pathname of ['/v1/contexts', '/v1/contexts/owner']) {
-          const response=await handle(new Request(`https://clued.example${pathname}`,{method:'POST',headers:{authorization:'Bearer retired-context','content-type':'application/json'},body:JSON.stringify({op:'record_list'})}),
+          const response=await handle(new Request(`https://whimwren.example${pathname}`,{method:'POST',headers:{authorization:'Bearer retired-context','content-type':'application/json'},body:JSON.stringify({op:'record_list'})}),
             {CONTEXT_OWNERSHIP_V11:'true',SUPABASE_URL:'https://postgres.test',SUPABASE_PUBLISHABLE_KEY:'test-key'});
           check(response===null,`${pathname} remains retired even with historical flag`);
         }

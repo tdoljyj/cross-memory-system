@@ -318,7 +318,7 @@ test("dry-run is explicitly historical mapping with zero network and filesystem 
 });
 
 test("retired execute rejects before validation, project resolution, network or output writes", async () => {
-  const targets = await mkdtemp(path.join(os.tmpdir(), "clued-umb-execute-retired-"));
+  const targets = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-execute-retired-"));
   let networkCalls = 0;
   await assert.rejects(importUserMemoryBundle({ bundleDirectory: path.join(targets, "does-not-exist"), execute: true,
     accessToken: "synthetic-test-token", verify: false,
@@ -329,7 +329,7 @@ test("retired execute rejects before validation, project resolution, network or 
 });
 
 test("CLI --execute is retired even with --no-verify and never creates output files", async () => {
-  const targets = await mkdtemp(path.join(os.tmpdir(), "clued-umb-cli-retired-"));
+  const targets = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-cli-retired-"));
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/user-memory-bundle-import.mjs', import.meta.url)),
     '--execute', '--no-verify', '--bundle', path.join(targets, 'missing'),
     '--receipt', path.join(targets, 'receipt.json'), '--target-mirror', path.join(targets, 'mirrors')], { encoding: 'utf8' });
