@@ -432,6 +432,8 @@
   "apps/whimwren-cloud/tests/work-claims-release-pr-open-db.test.mjs": 5,
   "apps/whimwren-cloud/tests/work-claims-resource-kinds-db.test.mjs": 5,
   "apps/whimwren-cloud/tests/work-claims-transport.test.mjs": 1,
+  "apps/whimwren-cloud/tests/work-next-db.test.mjs": 7,
+  "apps/whimwren-cloud/tests/work-next-tool.test.mjs": 1,
   "apps/whimwren-cloud/tests/work-verify-shared-observation-db.test.mjs": 8,
   "apps/whimwren-cloud/tests/worker-gateway-db.test.mjs": 5,
   "apps/whimwren-cloud/tests/worker-gateway-request-context-db.test.mjs": 4,

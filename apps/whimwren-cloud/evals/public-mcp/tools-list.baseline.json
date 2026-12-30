@@ -4064,6 +4064,93 @@
         ],
         "whimwren/scopeEnforcement": "server-side"
       }
+    },
+    {
+      "name": "whimwren_work_next",
+      "title": "Take the next task",
+      "description": "Take the next task of one project and hold it for this session, so that no other agent is given it. Send project_id, session_ref (your host session ID) and a new idempotency_key for each new request; repeating a key with the same arguments returns the same answer. outcome assigned: task (kind new, resume, fix_pr = take over its open pull request, or close_out = its pull request is merged, verify and close it), why, occupancy, rules (short index of the project's standing rules) and next_step. You must confirm within 300 seconds or the task goes back to todo: call again with a new idempotency_key and ack_occupancy_id = occupancy.id, or claim the task with whimwren_work_claim in the same session. A confirmed occupancy lasts 2 hours and is renewed whenever you call this tool or whimwren_board_read with the same session_ref. outcome unconfirmed: you already hold a task you have not confirmed; it is returned again. outcome none: nothing_todo or session_limit (3 tasks in progress per session). outcome lapsed: the occupancy of that idempotency_key has ended; ask again with a new key. To give a task back, send release_occupancy_id (no other options). task_id takes a named task; add owner_named only when the Owner named that task for this session and another session holds it without a claim. A refusal has status rejected and error_code, for example work_next_not_open: the project has not switched to the new board, so take work from the board as before. Required Whimwren scope: context:write.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Canonical project ID."
+          },
+          "session_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Host session ID; use the same one with whimwren_work_claim."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 160,
+            "description": "New for each new request."
+          },
+          "holder_label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Name shown on the board for who holds the task."
+          },
+          "holder_client": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Host application."
+          },
+          "holder_session_title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Title of this session."
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Take this task instead of the next one."
+          },
+          "owner_named": {
+            "type": "boolean",
+            "description": "The Owner named task_id for this session. Needs task_id."
+          },
+          "ack_occupancy_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Confirm the occupancy you were given."
+          },
+          "release_occupancy_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Give this occupancy back. Cannot be combined with task_id, owner_named or ack_occupancy_id."
+          }
+        },
+        "required": [
+          "project_id",
+          "session_ref",
+          "idempotency_key"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "whimwren/requiredScopes": [
+          "context:write"
+        ],
+        "whimwren/scopeEnforcement": "server-side"
+      }
     }
   ]
 }
