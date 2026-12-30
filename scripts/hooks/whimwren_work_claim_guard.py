@@ -33,6 +33,11 @@ events, chosen by the payload's hook_event_name:
   PR bodies and commit messages are explanatory, not authority; Native resolves
   the PR's Task and exact-head authorization after discovery.
   A first PR need not already have its future PR binding.
+  A claim whose answer says confirmed: false is only a hold until whimwren_work_renew
+  action=ack_key: editing under it, publishing and dispatching are blocked every
+  time, unless a confirmed claim of this session covers them. An answer without
+  that field changes nothing. A lease of this session that ends within 30 minutes
+  is mentioned once, on any of these calls.
   Structured repository edits are checked on every attempt for local resource
   coverage, including both ends of a supplied apply_patch move. Missing coverage
   produces the system-generated union for the original holder renewal; an
@@ -83,7 +88,14 @@ _edit_spec = importlib.util.spec_from_file_location("whimwren_holder_edit_resour
 _edit_resources = importlib.util.module_from_spec(_edit_spec)
 _edit_spec.loader.exec_module(_edit_resources)
 
-__version__ = "1.2.1"
+# What this session knows about its own claims (never a key). Without it the guard keeps its older checks.
+try:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import whimwren_key_state as key_state
+except ImportError:
+    key_state = None
+
+__version__ = "1.3.0"
 
 CLAIM_FILE = Path(".whimwren") / "work-claim.json"
 # Local state directories that are not repository files.
@@ -801,6 +813,8 @@ def record_claim(payload: dict) -> None:
     claim = body.get("claim") if isinstance(body, dict) and body.get("status") == "committed" else None
     if not isinstance(claim, dict) or not isinstance(claim.get("claim_id"), str):
         return
+    if body.get("key_status") == "confirm_to_move":
+        return  # not moved yet: the view is still the previous holder's
     path = project_dir(payload) / CLAIM_FILE
     claims = load_claims(claim_file(project_dir(payload)))
     replaced = (payload.get("tool_input") or {}).get("claim_id")
@@ -1040,9 +1054,67 @@ def expired_block(payload: dict, claims: dict[str, dict], now: datetime) -> str 
             "then authorize your current commit. If it was extended elsewhere, call whimwren_session_resume once.")
 
 
+def dispatches(payload: dict) -> bool:
+    """Whether this call hands work to a subagent, a workflow or another session."""
+    name = str(payload.get("tool_name", ""))
+    return name in ("Agent", "Workflow") or tool_suffix(name) == "create_session"
+
+
+def covers(claim: dict, targets) -> bool:
+    try:
+        return set(_edit_resources.required_write_set(claim.get("write_set"), targets)) == set(claim["write_set"])
+    except (_edit_resources.WriteSetError, KeyError, TypeError):
+        return False
+
+
+def unconfirmed_block(payload: dict, kind: str, claims: dict[str, dict], now: datetime) -> str | None:
+    """The blocked message while this session has only a hold, or a move to it, that nobody confirmed."""
+    session = payload.get("session_id")
+    if key_state is None or not isinstance(session, str) or not session:
+        return None
+    state = key_state.load(session)
+    holds, moves = key_state.unconfirmed(state, now), key_state.waiting(state, now)
+    if not holds and not moves:
+        return None
+    confirmed = [claim for key, claim in {**{str(key).lower(): claim for key, claim in claims.items()
+                                             if claim.get("session_id") == session}, **state["claims"]}.items()
+                 if key not in holds and is_live(claim, now)]
+    if kind == "edit":
+        root = project_dir(payload).resolve()
+        try:
+            targets = _edit_resources.derive_edit_targets(payload.get("tool_name", ""), payload.get("tool_input"),
+                                                         root=root, cwd=payload.get("cwd") or root)
+        except _edit_resources.WriteSetError:
+            return None  # the coverage check reports it
+        if any(covers(claim, targets) for claim in confirmed):
+            return None
+        pending = {key: claim for key, claim in {**moves, **holds}.items() if covers(claim, targets)}
+    else:
+        pending = {} if confirmed else {**moves, **holds}
+    if not pending:
+        return None
+    key, claim = next(iter(pending.items()))
+    return (f"Blocked: claim {key} is not yours until you confirm its key. Confirm first: whimwren_work_renew "
+            f"action=ack_key with claim_id and lease_key, before {key_state.clock(claim.get('confirm_by'))}. "
+            "If the key never reached you, claim the Task again after that time.")
+
+
+def expiry_note(payload: dict) -> str | None:
+    """PreToolUse: a lease of this session that ends soon, said once per lease."""
+    try:
+        return key_state.near_expiry(str(payload.get("session_id") or "")) if key_state else None
+    except Exception:  # a reminder must never stop a tool call
+        return None
+
+
 def check_claim(payload: dict) -> int:
     kind = guarded_kind(payload)
     now = datetime.now(timezone.utc)
+    if kind in ("edit", "publish") or dispatches(payload) and kind is not None:
+        blocked = unconfirmed_block(payload, kind, load_claims(claim_file(project_dir(payload))), now)
+        if blocked:
+            print(blocked, file=sys.stderr)
+            return 2
     if kind == "edit":
         claims = load_claims(claim_file(project_dir(payload)))
         blocked = expired_block(payload, claims, now)
@@ -1053,7 +1125,7 @@ def check_claim(payload: dict) -> int:
     if kind is None:
         return 0
     claims = load_claims(claim_file(project_dir(payload)))
-    if kind == "publish":
+    if kind == "publish" or dispatches(payload):
         blocked = expired_block(payload, claims, now)
         if blocked:
             print(blocked, file=sys.stderr)
@@ -1387,13 +1459,22 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
     event = payload.get("hook_event_name")
-    if event == "PreToolUse" and guarded_kind(payload) is None:
-        return 0
+    if event == "PreToolUse":
+        guarded = guarded_kind(payload) is not None and uses_claims(payload) and not (
+            plugin_copy() and project_copy_runs(payload))
+        result = check_claim(payload) if guarded else 0
+        note = expiry_note(payload) if result == 0 else None
+        if note:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
+        return result
     if not uses_claims(payload) or (plugin_copy() and project_copy_runs(payload)):
         return 0
-    if event == "PreToolUse":
-        return check_claim(payload)
     if event == "PostToolUse":
+        if key_state is not None:
+            try:
+                key_state.record(payload)
+            except Exception:  # the shared claim file below still gets the claim
+                pass
         record_claim(payload)
         refresh_claims(payload)
         reminders = [value for value in (inbox_reminder(payload), runtime_reminder(payload)) if value]
