@@ -188,7 +188,8 @@ export function withCoordinationHint(result: unknown): unknown {
     !Array.isArray(body.conflicts)) return result;
   const holders = body.conflicts.flatMap((conflict) => {
     const c = plainObject(conflict);
-    if (!c || typeof c.claim_id !== "string") return [];
+    // A hold nobody confirmed yet ends by itself at confirm_by: nobody to write to.
+    if (!c || typeof c.claim_id !== "string" || c.confirmed === false) return [];
     return [{
       claim_id: c.claim_id,
       task_id: c.task_id ?? null,

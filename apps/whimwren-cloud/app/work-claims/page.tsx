@@ -18,7 +18,8 @@ import "../confirm/owner.css";
 // tokens are refused by the database.
 type Json = Record<string, unknown>;
 type Issued = { claim_id: string; confirmation_token: string; view_digest: string; expires_at: string; view: Json };
-type Handed = { claim: Json; lease_key: string; receipt_id: string };
+// confirm_by is set when the claim only moves once the new session confirms the key.
+type Handed = { claim: Json; lease_key: string; receipt_id: string; confirm_by?: string };
 type HandoverSetting = { enabled: boolean; version: number; available: boolean };
 type PendingHandover = { delivery_id: string; receipt_id: string };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -36,7 +37,8 @@ const MESSAGES: Record<string, string> = {
   confirmation_view_stale: "认领在两步之间被改过（范围或持有者变了），请重新点“交给新会话”。",
   work_claim_handover_setting_version_conflict: "设置已在别处改变，请刷新后再操作。",
   work_claim_handover_not_ready: "自动交接正在完成上线核验，暂时不可用。",
-  work_claim_handover_text_already_delivered: "交接文字已交付过，无法再次显示。",
+  work_claim_handover_text_already_delivered: "交接文字只显示一次，无法再次显示。如果还没交给新会话，请再点一次“交给新会话”，之前那段会作废。",
+  work_claim_unconfirmed: "这条认领还没确认收到钥匙，暂时不能交接。没确认的话，到时间会自动作废。",
   work_claim_handover_stale: "这次交接已被新的交接取代，请刷新认领。",
   work_claim_lease_key_required: "这条认领需要当前钥匙，请带上最新的 lease_key。",
   work_claim_lease_key_invalid: "这把钥匙不是这条认领当前的钥匙（换过钥匙后旧钥匙会立即失效）。",
@@ -89,10 +91,33 @@ function pullUrl(ref: unknown) {
   const match = /^([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})#([0-9]{1,10})$/.exec(text(ref));
   return match ? "https://github.com/" + match[1] + "/" + match[2] + "/pull/" + match[3] : null;
 }
+// The key rule, word for word as the Owner settled it (plan v0.5 §2.1).
+const KEY_RULE = "钥匙（lease_key）要写在只有你这个会话能看到的地方，就是你自己的上下文和压缩摘要。每次压缩，必须把当前钥匙一字不差写进摘要，不写就会丢。"
+  + "别处一律不写：文件（含本地文件）、记忆、提交、PR、记录、日志、发给任何人或别的会话（含子代理）的消息。要用时，只填给要求出示它的 Whimwren 工具。"
+  + "钥匙是证明任务归你的，别人或别的会话看到就没有意义了。";
+// What a claim waits for: its own first confirmation, or that of the session it is moving to.
+function waiting(claim: Json) {
+  if (claim.confirmed === false) return "占位，待确认，最晚到 " + beijing(claim.confirm_by) + "，没确认就自动作废";
+  const move = object(claim.pending_move) ? claim.pending_move : null;
+  if (!move) return "";
+  return (move.mode === "reconnect" ? "换连接" : "交接") + "：等新会话确认，最晚到 " + beijing(move.confirm_by)
+    + "；确认之前，现在的会话照常有效";
+}
 // Only a claude.ai Code session link from the server is followed.
 const sessionUrl = (value: unknown) => /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{8,64}$/.test(text(value)) ? text(value) : null;
 
-function handoverText(claim: Json, key: string, receiptId: string) {
+function handoverText({ claim, lease_key: key, receipt_id: receiptId, confirm_by: confirmBy }: Handed) {
+  if (confirmBy) return [
+    "请接手这份 Whimwren 工作认领（Owner 在 Whimwren 网页上交给你的；钥匙只给你，不要外传）。",
+    "任务：" + text(claim.task_title) + "（" + text(claim.task_id) + "）",
+    "scope: " + text(claim.context_key),
+    "claim_id: " + text(claim.claim_id),
+    "lease_key: " + key,
+    "任务现在还没转给你，最晚 " + beijing(confirmBy) + " 前要确认。马上调用 whimwren_work_renew：action 填 ack_key，带上 scope、claim_id、lease_key，再带上你的 holder_session_ref 和 holder_label。"
+      + "成功后任务才归你，租期 2 小时，不用再续期一次；推送前重新授权当前提交。确认的返回没收到，就原样再确认一次。",
+    "过了时间或被拒绝，就停下，告诉 Owner 没接上，不要动手。",
+    KEY_RULE,
+  ].join("\n");
   return [
     "请接手这份 Whimwren 工作认领（Owner 在 Whimwren 网页上交给你的；钥匙只给你，不要外传）。",
     "任务：" + text(claim.task_title) + "（" + text(claim.task_id) + "）",
@@ -252,13 +277,14 @@ export default function WorkClaimsPage() {
       if (typeof value.lease_key !== "string" || !object(value.claim) || typeof value.receipt_id !== "string") {
         setNotice("这次交接已经完成过，钥匙只显示一次。如果还没交给新会话，请再点一次“交给新会话”。");
       } else {
-        setHanded({ claim: value.claim, lease_key: value.lease_key, receipt_id: value.receipt_id });
+        setHanded({ claim: value.claim, lease_key: value.lease_key, receipt_id: value.receipt_id,
+          confirm_by: value.key_status === "confirm_to_move" ? text(value.confirm_by) : undefined });
       }
       void load();
     } catch (failure) {
       if (epoch.current !== generation) return;
       setError(failure instanceof RequestFailure && !failure.uncertain ? failure.message
-        : "交接结果尚未确认。请刷新列表：如果这条认领的编号（fence）已经变了，说明已交接，钥匙无法再显示，请再交接一次。");
+        : "交接结果尚未确认。请刷新列表：如果这条认领的编号（fence）已经变了，或状态写着“等新会话确认”，说明交接文字已经生成，无法再显示，请再交接一次。");
     } finally { if (epoch.current === generation) setWorking(false); }
   }
 
@@ -289,15 +315,18 @@ export default function WorkClaimsPage() {
       </section>}
       {handed && <section aria-label="交接文字" role="status"><h2>交接文字（只显示这一次）</h2>
         <p>把下面整段贴给新会话。离开或刷新本页后不会再显示；交给错了就再交接一次，这段会作废。</p>
-        <pre>{handoverText(handed.claim, handed.lease_key, handed.receipt_id)}</pre>
-        <button type="button" onClick={() => void copy(handoverText(handed.claim, handed.lease_key, handed.receipt_id))}>复制交接文字</button>
+        {handed.confirm_by && <p>旧会话在新会话确认后停手。最晚 {beijing(handed.confirm_by)} 前没人确认，这次交接就作废，任务还归旧会话。</p>}
+        <pre>{handoverText(handed)}</pre>
+        <button type="button" onClick={() => void copy(handoverText(handed))}>复制交接文字</button>
         <button type="button" onClick={() => setHanded(null)}>我已交给新会话，关闭</button>
       </section>}
       {issued && <section aria-label="交接预览"><h2>确认交给新会话</h2>
         <p>任务：{text(issued.view.task_title)}（{shortId(issued.view.task_id)}）</p>
         <p>现在的持有者：{text(issued.view.holder_name)}{text(issued.view.holder_vendor) && "（" + text(issued.view.holder_vendor) + "）"}
           {text(issued.view.holder_label) && " · 自报：" + text(issued.view.holder_label)}</p>
-        <p>交接会更换钥匙并撤销旧会话的执行准入。服务确认旧准入已撤销后，才会交付新钥匙；钥匙只显示一次。认领编号保持不变。</p>
+        {claims?.some(claim => claim.claim_id === issued.claim_id && typeof claim.confirmed === "boolean")
+          ? <p>点确认后会给出交接文字和新钥匙，只显示一次。旧会话在新会话确认后停手；30 分钟内没人确认，这次交接作废，任务还归旧会话。</p>
+          : <p>交接会更换钥匙并撤销旧会话的执行准入。服务确认旧准入已撤销后，才会交付新钥匙；钥匙只显示一次。认领编号保持不变。</p>}
         <p>预览有效期至 {new Date(issued.expires_at).toLocaleTimeString()}。</p>
         <button type="button" disabled={working} onClick={() => void confirm()}>确认交接</button>
         <button type="button" disabled={working} onClick={() => setIssued(null)}>取消</button>
@@ -348,7 +377,7 @@ function claimRow(claim: Json, now: number, onHandover: (() => void) | null, wor
       <dt>任务</dt><dd>{text(claim.task_title) || "（无标题）"} {task ? <Link href={task}><code>{text(claim.task_id)}</code></Link> : <code>{text(claim.task_id)}</code>} · {text(claim.context_key)}</dd>
       <dt>认领</dt><dd><code>{text(claim.claim_id)}</code> · fence {String(claim.fence)}{claim.lease_key_required === true && " · 已交接过，续租必须带钥匙"}{claim.key_unconfirmed === true && " · 钥匙未确认：新会话还没回执 ack，可能没收到钥匙"}</dd>
       <dt>状态</dt><dd>{claim.execution_handover_pending === true ? "交接处理中" : STATES[state] ?? state}{state === "RELEASED" && text(claim.released_outcome) && "（" + (OUTCOMES[text(claim.released_outcome)] ?? text(claim.released_outcome)) + "）"}
-        {!live && text(claim.ended_at) && " · 结束于 " + beijing(claim.ended_at)}</dd>
+        {live && waiting(claim) && " · " + waiting(claim)}{!live && text(claim.ended_at) && " · 结束于 " + beijing(claim.ended_at)}</dd>
       {!live && <>
         <dt>释放来源</dt><dd>{releaseSources[text(claim.released_by)] ?? (text(claim.released_by) || "未记录（历史认领）")}</dd>
         <dt>释放证据</dt><dd>{text(claim.released_evidence_ref) ? <code>{text(claim.released_evidence_ref)}</code> : "未记录"}</dd>

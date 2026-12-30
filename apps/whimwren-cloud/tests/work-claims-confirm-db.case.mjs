@@ -307,9 +307,9 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       rejected(await ack('c', h.claim.claim_id, viaC.lease_key), 'work_claim_not_holder');
       rejected(await ack('c', h.claim.claim_id, again.lease_key), 'work_claim_handover_receiver_invalid');
       // The pending key does nothing but confirm; the old one still works, for its holder.
-      rejected(await renew('b', h.claim, { lease_key: again.lease_key }), 'work_claim_not_holder');
+      rejected(await renew('b', h.claim, { lease_key: again.lease_key }), 'work_claim_unconfirmed');
       assert.equal((await authorize('b', h.claim, again.lease_key)).status, 'rejected');
-      rejected(await release('b', h.claim, { lease_key: again.lease_key }), 'work_claim_not_holder');
+      rejected(await release('b', h.claim, { lease_key: again.lease_key }), 'work_claim_unconfirmed');
       const renewed = committed(await renew('a', h.claim, { lease_key: h.key, write_set: [`${h.input.write_set[0]}`] }));
       committed(await authorize('a', renewed.claim, h.key));
       // An old key from the new connection is current, but nothing has moved.

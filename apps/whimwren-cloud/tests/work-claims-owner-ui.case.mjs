@@ -191,6 +191,33 @@ test('work claims page: refusals are explained', async t => {
   assert.ok(f.text().includes('这条认领已经结束或过期，不能交接。'));
 });
 
+test('work claims page: with key confirmation the old session stops only when the new one confirms', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  const until = '2026-10-05T20:30:00Z', shownUntil = '2026/10/06 04:30（北京时间）';
+  await listed(f, [row({ confirmed: true })]);
+  f.button('交给新会话').props.onClick();
+  f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'whimwren_wch_x', view_digest: 'd'.repeat(64),
+    expires_at: '2026-10-05T20:00:00Z', confirmation_view: { task_title: 'C-3 refreeze' } }, error: null });
+  await f.settle();
+  assert.ok(f.text().includes('旧会话在新会话确认后停手；30 分钟内没人确认'));
+  assert.ok(!f.text().includes('撤销旧会话的执行准入'));
+  f.button('确认交接').props.onClick();
+  f.calls[2].resolve({ data: { status: 'committed', replayed: false, receipt_id: 'r-9', lease_key: KEY,
+    key_status: 'confirm_to_move', confirm_by: until, claim: row({ confirmed: true }) }, error: null });
+  await f.settle();
+  const shown = f.text(f.nodes('pre')[0]);
+  for (const expected of ['claim_id: ' + CLAIM, 'lease_key: ' + KEY, '任务现在还没转给你，最晚 ' + shownUntil + ' 前要确认', 'action 填 ack_key',
+    'holder_session_ref 和 holder_label', '就停下，告诉 Owner 没接上', '发给任何人或别的会话（含子代理）的消息']) assert.ok(shown.includes(expected), expected);
+  assert.ok(!shown.includes('progress_ref') && !shown.includes('fence'), 'no renewal is asked for');
+  assert.ok(f.text().includes('最晚 ' + shownUntil + ' 前没人确认，这次交接就作废'));
+  f.calls[3].resolve({ data: { status: 'ok', claims: [
+    row({ confirmed: true, pending_move: { mode: 'web', confirm_by: until } }),
+    row({ claim_id: OTHER, confirmed: false, confirm_by: until, handover_available: false })] }, error: null });
+  await f.settle();
+  assert.ok(f.text().includes('有效 · 交接：等新会话确认，最晚到 ' + shownUntil));
+  assert.ok(f.text().includes('有效 · 占位，待确认，最晚到 ' + shownUntil));
+});
+
 test('grants page links to the work claims page', t => {
   const f = fixture(GRANTS); t.after(() => f.unmount()); f.emit('INITIAL_SESSION', null);
   assert.ok(f.nodes('a').some(n => n.props.href === '/work-claims'));

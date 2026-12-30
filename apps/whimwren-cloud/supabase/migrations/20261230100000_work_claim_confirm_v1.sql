@@ -70,6 +70,14 @@ language sql immutable set search_path='' as $$
   select c.confirm_by is not null and c.confirmed_at is null
 $$;
 
+-- Is this the key of a move that still waits for its confirmation?
+create function whimwren_private.work_claim_pending_key_v1(p_claim uuid,p_key text) returns boolean
+language sql stable security definer set search_path='' as $$
+  select coalesce(p_key,'')<>'' and exists(select 1 from whimwren_private.work_claim_pending_moves_v1 m
+    where m.claim_id=p_claim and m.expires_at>pg_catalog.clock_timestamp()
+      and m.key_hash=whimwren_private.work_claim_lease_key_hash_v1(p_key))
+$$;
+
 -- What a claim view adds. Nothing at all while the switch is off for its holder.
 create function whimwren_private.work_claim_confirm_view_v1(c whimwren_private.work_claims_v1) returns jsonb
 language sql stable security definer set search_path='' as $$
@@ -445,6 +453,15 @@ $r$  if r#>>'{handover,receipt_kind}'='WORK_CLAIM_MOVE_PENDING' then
 $a$    when c.status <> 'ACTIVE' or c.expires_at <= clock_timestamp() then 'work_claim_not_active'$a$,
 $r$    when c.status <> 'ACTIVE' or c.expires_at <= clock_timestamp() then 'work_claim_not_active'
     when whimwren_private.work_claim_hold_v1(c) then 'work_claim_unconfirmed'$r$),
+    -- A pending key used for anything but its confirmation says so.
+    (105,'whimwren_private','work_claim_execution_key_error_v1',
+$a$    when c.holder_binding_id is distinct from p_binding then 'work_claim_not_holder'$a$,
+$r$    when whimwren_private.work_claim_pending_key_v1(c.claim_id,p_key) then 'work_claim_unconfirmed'
+    when c.holder_binding_id is distinct from p_binding then 'work_claim_not_holder'$r$),
+    (106,'whimwren_private','work_claim_lease_access_v1',
+$a$    else whimwren_private.work_claim_lease_access_before_execution_v1(c,p_binding_id,p_input) end$a$,
+$r$    when whimwren_private.work_claim_pending_key_v1(c.claim_id,p_input->>'lease_key') then 'work_claim_unconfirmed'
+    else whimwren_private.work_claim_lease_access_before_execution_v1(c,p_binding_id,p_input) end$r$),
     (101,'whimwren_private','work_claim_gate_v1',
 $a$    elsif c.status<>'ACTIVE' or c.expires_at<=clock_timestamp() then code:='work_claim_not_active'; end if;$a$,
 $r$    elsif c.status<>'ACTIVE' or c.expires_at<=clock_timestamp() then code:='work_claim_not_active';
@@ -535,6 +552,8 @@ end $patch$;
 revoke all on function whimwren_private.work_claim_confirm_on_v1(uuid)
   from public, anon, authenticated, service_role, clued_worker_gateway;
 revoke all on function whimwren_private.work_claim_hold_v1(whimwren_private.work_claims_v1)
+  from public, anon, authenticated, service_role, clued_worker_gateway;
+revoke all on function whimwren_private.work_claim_pending_key_v1(uuid,text)
   from public, anon, authenticated, service_role, clued_worker_gateway;
 revoke all on function whimwren_private.work_claim_confirm_view_v1(whimwren_private.work_claims_v1)
   from public, anon, authenticated, service_role, clued_worker_gateway;
