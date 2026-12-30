@@ -294,6 +294,9 @@ const probes = {
       and ${bodyContains('statement_timestamp()-whimwren_private.fleet_evidence_max_age_v1()')})
     and exists (select 1 from pg_proc p where p.oid = to_regprocedure('whimwren_private.fleet_selfcheck_inline_v1(uuid,uuid,timestamptz)')
       and ${bodyContains('clock_timestamp()-whimwren_private.fleet_evidence_max_age_v1()')})`,
+  // 节点档案名（Whimwren 改名 B8，20261224236000）：下一条迁移把旧函数体存进它建的备份表，所以先登记它。探针看档案检查认新名。
+  nodeProfileId: `exists (select 1 from pg_proc p where p.oid = to_regprocedure('whimwren_private.ci_profile_v1(jsonb)')
+    and ${bodyContains("whimwren.ci-node-profile/1")})`,
   // 独立 CI 的合约名（Whimwren 改名 B8，20261225020000）：节点和发布端现在只写 whimwren.independent-ci.*。没应用的库只认旧名，
   // 心跳事实不落表、发布身份和作业合约被拒，所以登记为必需。探针看心跳、发布身份、列车命令和上一版封存回填四处都认新名。
   ciContractIds: `${[
