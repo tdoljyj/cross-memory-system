@@ -455,7 +455,12 @@ export const SUITE_APP_DEPENDENCIES = {
   'fleet-publish-chain': 'apps/whimwren-cloud',
 };
 export const APP_DEPS_MARKER = 'WHIMWREN_CI_APP_DEPS';
-export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
+// A pull request's plan is made by main's copy of this file and run by the pull request's own. The two spell the application's
+// suite differently on the pull request that renames it: a plan's old name is the suite it was renamed to. Drop this once main
+// has the new name.
+const SUITE_BEFORE_RENAME = Object.freeze({ 'clued-cloud': 'whimwren-cloud' });
+export const plannedSuite = (id) => (Object.hasOwn(SUITE_BEFORE_RENAME, id) ? SUITE_BEFORE_RENAME[id] : id);
+export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[plannedSuite(id)]).filter(Boolean))].sort();
 // A command that needs files of an application's dependencies (paths under the checkout) and finds one missing. With the
 // marker the job said it installed them, so that is a failure; without it this run did not provide them, and the command
 // says so and checks nothing. null when nothing is missing.
@@ -4216,7 +4221,10 @@ function gitToolchainRefusal(env) {
   return null;
 }
 
-async function main(argv, env = process.env) {
+export const plannedArgv = (argv) => argv.map((arg, i) => (['--run', '--run-files'].includes(argv[i - 1]) ? plannedSuite(arg) : arg));
+
+async function main(args, env = process.env) {
+  const argv = plannedArgv(args);
   try {
     markTestRun(argv, env);
   } catch (error) {

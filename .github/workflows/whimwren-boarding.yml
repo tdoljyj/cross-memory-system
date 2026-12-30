@@ -642,10 +642,10 @@ jobs:
           set -euo pipefail
           export PLAN_JSON="$PLAN" PART_JSON="$PART"
           node --input-type=module -e '
-            const { appDependencies } = await import(process.cwd() + "/scripts/ci/ci-required-selection.mjs");
+            const { appDependencies, plannedSuite } = await import(process.cwd() + "/scripts/ci/ci-required-selection.mjs");
             const part = Number(process.env.PART_JSON);
             const plan = JSON.parse(process.env.PLAN_JSON).filter((entry) => Number(entry.part) === part);
-            const suites = plan.map((entry) => entry.suite);
+            const suites = plan.map((entry) => plannedSuite(entry.suite));
             console.log("app_deps=" + JSON.stringify(appDependencies(suites)));
             console.log("whimwren_cloud=" + (suites.includes("whimwren-cloud") || suites.includes("production-schema") ? "true" : "false"));
           ' >> "$GITHUB_OUTPUT"

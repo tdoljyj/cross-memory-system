@@ -98,7 +98,7 @@ public static class RunnerSlotPureTests {
     account["TEMP"] = @"C:\Users\whimwren-runner\AppData\Local\Temp";
     RunnerSlotLaunch s = RunnerSlotCore.ParseLaunch(Spec(d => { }), Slots);
     SortedDictionary<string, string> env = RunnerSlotCore.RunnerEnvironment(account, s.Environment);
-    Same(string.Join(",", new[] { "ACTIONS_RUNNER_HOOK_JOB_STARTED", "ACTIONS_RUNNER_INPUT_JITCONFIG", "WHIMWREN_RUNNER_HOOK_ENFORCE", "npm_config_cache", "Path", "RUNNER_TOOL_CACHE", "TEMP", "TMP", "USERPROFILE" }),
+    Same(string.Join(",", new[] { "ACTIONS_RUNNER_HOOK_JOB_STARTED", "ACTIONS_RUNNER_INPUT_JITCONFIG", "npm_config_cache", "Path", "RUNNER_TOOL_CACHE", "TEMP", "TMP", "USERPROFILE", "WHIMWREN_RUNNER_HOOK_ENFORCE" }),
       string.Join(",", new List<string>(env.Keys).ToArray()), "runner environment keys");
     Same(s.Environment["TEMP"], env["TEMP"], "TEMP from the spec");
     Same(s.Environment["npm_config_cache"], env["npm_config_cache"], "npm cache from the spec");

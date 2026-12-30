@@ -576,3 +576,11 @@ test('b954fe78 d: findUnregisteredRepoScans names a whole-repository scanning te
   fixtureBase(root);
   assert.deepEqual(selection.findUnregisteredRepoScans(root), ['scripts/ci/new-walk.test.mjs', 'scripts/ci/new-wide.test.mjs']);
 });
+
+test('a plan made before the application suite was renamed runs the renamed suite; no other argument changes', () => {
+  assert.deepEqual(selection.plannedArgv(['--run', 'clued-cloud', '--root', '.', '--shard', '1/2']), ['--run', 'whimwren-cloud', '--root', '.', '--shard', '1/2']);
+  assert.deepEqual(selection.plannedArgv(['--run-files', 'clued-cloud', 'clued-cloud']), ['--run-files', 'whimwren-cloud', 'clued-cloud']);
+  assert.deepEqual(selection.plannedArgv(['--run', 'selection', '--root', 'clued-cloud']), ['--run', 'selection', '--root', 'clued-cloud']);
+  assert.deepEqual(['clued-cloud', 'whimwren-cloud', 'selection'].map(selection.plannedSuite), ['whimwren-cloud', 'whimwren-cloud', 'selection']);
+  assert.deepEqual(selection.appDependencies(['clued-cloud']), selection.appDependencies(['whimwren-cloud']));
+});

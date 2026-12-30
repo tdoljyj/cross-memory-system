@@ -450,7 +450,7 @@ LONG_TERM_HOSTED_JOBS = {
             "affected-plan": "5d41b35bd3f6893f2ab7c24088a4027380feb9ea7705944d46790b6bffe62b75",
             # Task 1829cb40: affected-part and affected-part-windows bound with timeout-minutes 90 (Prepare declared Git step 10)
             # (was affected-part 807add13…, affected-part-windows 9759997c…; control and the other jobs keep their bytes).
-            "affected-part": "574e1dfee6e4bff3683bac04b32ed1c6b780729948b473ea08c93610b772d8d3",
+            "affected-part": "b0fdf5bb10c85305a44893e3401923cc167b1838121d00f57b38dd64dee9fe75",
             "affected-part-windows": "cd0e85454938c7bd03b1845e30f84a66744468b6742dbd7cc3876b6b18418b95",
             "affected-tests": "9d9fbd0c30af4af0808332f4ba7b8be50b6e3e1080602081132e7692f6c63cd8"
         }
