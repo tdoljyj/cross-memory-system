@@ -48,7 +48,7 @@ declare
   v_tasks jsonb; v_kinds jsonb;
   l record; t record; c record;
   v_short text; v_ids uuid[]; v_row integer;
-  v_now text; v_fields jsonb; v_old jsonb; v_depends jsonb; v_new_depends jsonb; v_external boolean;
+  v_now text; v_held text; v_reason jsonb; v_fields jsonb; v_old jsonb; v_depends jsonb; v_new_depends jsonb; v_external boolean;
   v_all boolean; v_unmet boolean; v_answer jsonb;
   v_updated integer:=0; v_added integer:=0;
 begin
@@ -115,7 +115,26 @@ begin
         'board_lane',case v_winner->t.id::text->>'section_key' when 'queue' then 'queue' when 'later' then 'later'
           else 'tool' end,
         'board_progress',nullif(pg_catalog.regexp_replace(v_now,'^▶️ 占住：[^；]*(；|$)',''),''));
+      -- A stop the task already carries, as switching back wrote it: it stays as it is, and only what follows is how
+      -- far the work got. Read as one text, a task named in the progress would pass for a prerequisite.
+      v_reason:=v_old->'type_fields'->case when v_now like '⏸%' then 'board_pause' else 'board_waiting' end;
+      v_held:=btrim(pg_catalog.regexp_replace(pg_catalog.replace(v_reason->>'note','|','／'),E'[\r\n]+',' ','g'));
       if v_now like '⏸%' then
+        v_held:=case when v_held like '⏸%' then v_held else btrim('⏸️ '||v_held) end;
+      elsif v_now like '🙋%' and v_reason->>'on'='owner' then
+        v_held:=case when v_held like '🙋%' then v_held else btrim('🙋 '||v_held) end;
+      elsif v_now like any(array['⛔%','📏%','🔔%']) and v_reason->>'on'='external' then
+        v_held:=case when v_held like any(array['⛔%','📏%','🔔%']) then v_held else btrim('⛔ '||v_held) end;
+      else
+        v_held:=null;
+      end if;
+      if v_now=v_held or pg_catalog.starts_with(v_now,v_held||'；') then
+        v_fields:=v_fields||jsonb_build_object(case when v_now like '⏸%' then 'board_pause' else 'board_waiting' end,v_reason);
+        if v_now<>v_held then
+          v_fields:=v_fields||jsonb_build_object('board_progress',
+            nullif(btrim(pg_catalog.substr(v_now,pg_catalog.length(v_held)+2)),''));
+        end if;
+      elsif v_now like '⏸%' then
         v_fields:=v_fields||jsonb_build_object('board_pause',jsonb_build_object('note',v_now));
       elsif v_now like '🙋%' then
         v_fields:=v_fields||jsonb_build_object('board_waiting',jsonb_build_object('on','owner','note',v_now));
@@ -250,7 +269,7 @@ begin
       if v_text not like '🙋%' then v_text:=btrim('🙋 '||v_text); end if;
     elsif t.fields->'board_waiting'->>'on'='external' then
       v_text:=coalesce(t.fields->'board_waiting'->>'note','');
-      if v_text not like any(array['⛔%','📏%','🔔%']) then v_text:=btrim('⛔ '||v_text); end if;
+      if not (v_text like any(array['⛔%','📏%','🔔%'])) then v_text:=btrim('⛔ '||v_text); end if;
     elsif v_holder ? t.id then
       v_text:='▶️ 占住：'||(v_holder->>t.id)||case when v_text<>'' then '；'||v_text else '' end;
     end if;

@@ -311,11 +311,12 @@ test('一行写了几个任务：切换期间其中一个被暂停或改了级�
 
 test('只写了一个任务的行：切换期间被暂停或改成等待，退回后原进度还在，来回切换不重复', async () => {
   const id = await project();
-  const names = ['paused', 'asked', 'external', 'already'];
+  const names = ['paused', 'asked', 'external', 'already', 'dated'];
   const t = {};
   for (const name of names) t[name] = await task(id, name);
   await board(id, { queue: [row(1, '🔴', '甲', '做到第二步', short(t.paused)), row(2, '🔴', '乙', '做到第三步', short(t.asked)),
-    row(3, '🔴', '丙', '做到第四步', short(t.external)), row(4, '🔴', '丁', '⏸️ 早就停了', short(t.already))] });
+    row(3, '🔴', '丙', `做到第四步，接口见 ${short(t.paused)}`, short(t.external)),
+    row(4, '🔴', '丁', '⏸️ 早就停了', short(t.already)), row(5, '🔴', '戊', '📏 01-05 再看', short(t.dated))] });
   await switched(id);
   for (const [name, value] of [['paused', { board_pause: { note: '等年后' } }],
     ['asked', { board_waiting: { on: 'owner', note: '选一个' } }],
@@ -325,12 +326,19 @@ test('只写了一个任务的行：切换期间被暂停或改成等待，退�
   }
   await switched(id, 'to_old');
   const body = await sectionBody(id, 'queue');
-  for (const text of ['⏸️ 等年后；做到第二步', '🙋 选一个；做到第三步', '⛔ 等对方；做到第四步', '⏸️ 早就停了']) {
+  for (const text of ['⏸️ 等年后；做到第二步', '🙋 选一个；做到第三步', `⛔ 等对方；做到第四步，接口见 ${short(t.paused)}`, '⏸️ 早就停了',
+    '📏 01-05 再看']) {
     assert.ok(body.includes(`| ${text} |`), body);
   }
   await switched(id);
   const now = await states(id);
-  assert.deepEqual(names.map(name => now[t[name]].state), ['paused', 'waiting_owner', 'waiting_dependency', 'paused']);
+  assert.deepEqual(names.map(name => now[t[name]].state), ['paused', 'waiting_owner', 'waiting_dependency', 'paused',
+    'waiting_dependency']);
+  // The task named in the progress is no prerequisite: finishing it must not hand out work that waits on someone else.
+  const external = (await admin.query('select type_fields,relations from public.whimwren_memories where id=$1',
+    [t.external])).rows[0];
+  assert.deepEqual(external.type_fields.board_waiting, { on: 'external', note: '等对方' });
+  assert.deepEqual(external.relations?.depends_on ?? [], []);
   await switched(id, 'to_old');
   assert.equal(await sectionBody(id, 'queue'), body);
 });
