@@ -1520,6 +1520,32 @@
    "reason": "钩子先读 WHIMWREN_* 并兜底旧 CLUED_* 环境变量；旧名兼容按 B8 收尾删除"
   },
   {
+   "id": "b4-install-work-claim-guard-env-fallbacks",
+   "action": "rename",
+   "batch": "B4",
+   "status": "coexisting",
+   "files": [
+    "integrations/claude-code/whimwren/hooks/whimwren_work_claim_guard.py"
+   ],
+   "token": "(?:CLUED_|CLUED_HOOK_PYTHON|CLUED_CAPTURE_GUARD|CLUED_WORK_CLAIM|CLUED_SUPABASE_URL|CLUED_SUPABASE_PUBLISHABLE_KEY|CLUED_CONTEXT_READ_TOKEN|CLUED_WORK_CLAIM_GUARD|CLUED_MODEL_SOURCE_TEST_TEMP_ROOT|CLUED_MODEL_SOURCE_TEST_|CLUED_VERSION_CHECK|CLUED_ORIGIN)",
+   "switch": "需重装",
+   "cutover": "插件副本是 scripts/hooks/whimwren_work_claim_guard.py 的机械拷贝（build_claude_code_plugin.py 校验字节一致），CLUED_* 兜底与源码同生同删：源码按 b4-hook-env-fallbacks 在 B4 窗口删兜底后，重建插件副本并升版本，用户重装后彻底生效；本行须排在 b6-install（done，integrations/**）之前，否则副本旧名被 done 行命中",
+   "reason": "认领写集守卫进插件后，副本带入源码的 CLUED_* 旧环境变量兜底读取"
+  },
+  {
+   "id": "b8-install-work-claim-guard-legacy-state-dir",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "integrations/claude-code/whimwren/hooks/whimwren_work_claim_guard.py"
+   ],
+   "token": "(?:\\.clued|\\.clued/work-claim\\.json)",
+   "switch": "需重装",
+   "cutover": "插件副本是 scripts/hooks/whimwren_work_claim_guard.py 的机械拷贝，.clued 旧状态目录兜底与源码同生同删：源码按 b8-local-clued-state-dir 在 B8 删旧兼容后，重建插件副本并升版本，用户重装后彻底生效；本行须排在 b6-install（done，integrations/**）之前，否则副本旧名被 done 行命中",
+   "reason": "认领写集守卫进插件后，副本带入源码的旧本地状态目录 .clued 与旧 claim 文件路径兼容读取"
+  },
+  {
    "id": "b6-install",
    "action": "rename",
    "batch": "B6",
@@ -1532,7 +1558,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文与安装包旧名已清；钩子旧 CLUED_* 环境变量兼容归 b8-install-legacy-env，Codex 别名键与测试字面量保留；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
+   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文与安装包旧名已清；钩子旧 CLUED_* 环境变量兼容归 b8-install-legacy-env，认领写集守卫插件副本的旧名归 b4-install-work-claim-guard-env-fallbacks 与 b8-install-work-claim-guard-legacy-state-dir（两行排在本行之前），Codex 别名键与测试字面量保留；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
    "reason": "安装侧配置，含连接页下发的 Claude 插件包（包里技能路径跟插件名一起在 B6 改）"
   },
   {
