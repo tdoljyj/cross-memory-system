@@ -101,9 +101,9 @@ const rpc = (method, params, bearer = token) => new Request(origin + "/mcp", { m
 const call = async (env, name, args) => (await (await worker.fetch(rpc("tools/call", { name: publicName(name), arguments: args }), env)).json()).result;
 const begin = (env, bytes, extra = {}) => call(env, "clued_storage_upload_begin", { connection_id: CONNECTION, destination_path: ROOT + "/photo.png",
   mime_type: "image/png", size: bytes.length, content_sha256: sha256Hex(bytes), ...extra });
-// The token travels in a header, never in the URL; this helper sends the legacy X-Clued-Upload-Token, which PUT still accepts.
+// The token travels in a header, never in the URL.
 const put = (out, bytes, headers = {}, url = out.upload_url) => worker.fetch(new Request(url, { method: "PUT", body: bytes,
-  headers: { "content-type": "image/png", "content-length": String(bytes.length), "x-clued-upload-token": out.upload_token, ...headers } }), put.env);
+  headers: { "content-type": "image/png", "content-length": String(bytes.length), "x-whimwren-upload-token": out.upload_token, ...headers } }), put.env);
 
 async function withDatabase(fn) {
   const before = globalThis.fetch, db = database();
@@ -117,7 +117,7 @@ test("discovery: upload_begin and binary submit variants exist only with every b
     const tools = (await (await worker.fetch(rpc("tools/list", {}), env)).json()).result.tools;
     assert.equal(tools.some(t => t.name === "whimwren_storage_upload_begin"), expected);
     assert.equal(tools.find(t => t.name === "whimwren_storage_submit").inputSchema.properties.mutation.oneOf.length, expected ? 13 : 9);
-    if (!expected) assert.equal((await worker.fetch(new Request(origin + "/storage/staging/" + randomUUID(), { method: "PUT", body: "x", headers: { "x-clued-upload-token": "x" } }), env)).status, 404);
+    if (!expected) assert.equal((await worker.fetch(new Request(origin + "/storage/staging/" + randomUUID(), { method: "PUT", body: "x", headers: { "x-whimwren-upload-token": "x" } }), env)).status, 404);
   }
 });
 
@@ -156,13 +156,13 @@ test("signature is the only credential; declared headers are checked before the 
   const tampered = tokenValue.slice(0, -1) + (tokenValue.at(-1) === "A" ? "Q" : "A");
   const before = db.calls.length;
   for (const [url, headers, status, code] of [
-    [base, { "x-clued-upload-token": tampered }, 403, "upload_url_invalid"],
+    [base, { "x-whimwren-upload-token": tampered }, 403, "upload_url_invalid"],
     [base.replace(out.staging_id, randomUUID()), {}, 403, "upload_url_invalid"],
     // The token in the query string (the old form) is refused, with or without the header.
-    [base + "?t=" + tokenValue, { "x-clued-upload-token": "" }, 403, "upload_url_invalid"],
+    [base + "?t=" + tokenValue, { "x-whimwren-upload-token": "" }, 403, "upload_url_invalid"],
     [base + "?t=" + tokenValue, {}, 403, "upload_url_invalid"],
     [base + "?extra=1", {}, 403, "upload_url_invalid"],
-    [base, { "x-clued-upload-token": "" }, 403, "upload_url_invalid"],
+    [base, { "x-whimwren-upload-token": "" }, 403, "upload_url_invalid"],
     [base, { authorization: "Bearer " + token }, 403, "upload_url_invalid"],
     [base, { "content-type": "image/jpeg" }, 400, "storage_job_input_invalid"],
   ]) {
@@ -170,7 +170,7 @@ test("signature is the only credential; declared headers are checked before the 
     assert.equal(response.status, status, url + " " + JSON.stringify(headers)); assert.equal((await response.json()).error, code);
   }
   const shortLength = await worker.fetch(new Request(out.upload_url, { method: "PUT", body: bytes.subarray(1),
-    headers: { "content-type": "image/png", "content-length": String(bytes.length - 1), "x-clued-upload-token": tokenValue } }), env);
+    headers: { "content-type": "image/png", "content-length": String(bytes.length - 1), "x-whimwren-upload-token": tokenValue } }), env);
   assert.equal(shortLength.status, 400);
   assert.equal(db.calls.length, before, "no RPC and no single-use claim for a refused request");
   assert.equal((await put(out, bytes)).status, 200, "the URL still works after client mistakes");
@@ -252,7 +252,7 @@ test("missing R2 binding or keys fail closed", async () => withDatabase(async db
     const env = { ...baseEnv(), [missing]: undefined };
     const result = await begin(env, pngBytes());
     assert.equal(result.structuredContent.error, "storage_upload_unavailable", missing);
-    const response = await worker.fetch(new Request(origin + "/storage/staging/" + randomUUID(), { method: "PUT", body: "x", headers: { "x-clued-upload-token": "a.b" } }), env);
+    const response = await worker.fetch(new Request(origin + "/storage/staging/" + randomUUID(), { method: "PUT", body: "x", headers: { "x-whimwren-upload-token": "a.b" } }), env);
     assert.equal(response.status, 503, missing);
   }
   assert.equal(db.calls.length, 0);
@@ -322,42 +322,25 @@ test("a transition the database refuses (row already swept as stalled) deletes t
   }
 }));
 
-test("B8-C dual names: the upload token header accepts the new name and the old one, the new name wins, and the client is told the new name", async () => withDatabase(async db => {
+test("the upload token header has one name: the old name is ignored and never burns the URL", async () => withDatabase(async db => {
   const env = baseEnv();
   const upload = (out, bytes, headers) => worker.fetch(new Request(out.upload_url, { method: "PUT", body: bytes,
     headers: { "content-type": "image/png", "content-length": String(bytes.length), ...headers } }), env);
   const bytes = pngBytes(2048);
-  // New name alone works (a client that upgraded sends only x-whimwren-upload-token).
-  const fresh = (await begin(env, bytes)).structuredContent;
-  assert.equal(fresh.required_headers["X-Whimwren-Upload-Token"], fresh.upload_token, "required_headers names the new header");
-  assert.equal(Object.keys(fresh.required_headers).some(k => /clued/i.test(k)), false);
-  const byNew = await upload(fresh, bytes, { "x-whimwren-upload-token": fresh.upload_token });
-  assert.equal(byNew.status, 200, await byNew.clone().text());
-  assert.equal((await byNew.json()).state, "ready");
-  // Old name alone still works (an un-upgraded client).
-  const legacy = (await begin(env, bytes)).structuredContent;
-  const byOld = await upload(legacy, bytes, { "x-clued-upload-token": legacy.upload_token });
-  assert.equal(byOld.status, 200, await byOld.clone().text());
-  assert.equal((await byOld.json()).state, "ready");
-  // Both given with the same value: one token, accepted.
-  const both = (await begin(env, bytes)).structuredContent;
-  const bothSame = await upload(both, bytes, { "x-whimwren-upload-token": both.upload_token, "x-clued-upload-token": both.upload_token });
-  assert.equal(bothSame.status, 200, await bothSame.clone().text());
-  // Both given with different values (either name first): refused like any invalid token header, never one
-  // of the two picked silently, and the refusal does not burn the URL.
-  const strict = (await begin(env, bytes)).structuredContent;
-  const tampered = strict.upload_token.slice(0, -1) + (strict.upload_token.at(-1) === "A" ? "Q" : "A");
-  for (const headers of [
-    { "x-whimwren-upload-token": strict.upload_token, "x-clued-upload-token": tampered },
-    { "x-whimwren-upload-token": tampered, "x-clued-upload-token": strict.upload_token },
-  ]) {
-    const refused = await upload(strict, bytes, headers);
+  const out = (await begin(env, bytes)).structuredContent;
+  assert.equal(out.required_headers["X-Whimwren-Upload-Token"], out.upload_token, "required_headers names the header");
+  assert.equal(Object.keys(out.required_headers).some(k => /clued/i.test(k)), false);
+  const tampered = out.upload_token.slice(0, -1) + (out.upload_token.at(-1) === "A" ? "Q" : "A");
+  for (const headers of [{ "x-clued-upload-token": out.upload_token },
+    { "x-whimwren-upload-token": tampered, "x-clued-upload-token": out.upload_token }]) {
+    const refused = await upload(out, bytes, headers);
     assert.equal(refused.status, 403, JSON.stringify(Object.keys(headers)));
     assert.equal((await refused.json()).error, "upload_url_invalid");
   }
-  assert.equal(db.rows.get(strict.staging_id).state, "issued", "no claim taken for a refused request");
-  const retry = await upload(strict, bytes, { "x-whimwren-upload-token": strict.upload_token });
-  assert.equal(retry.status, 200, await retry.clone().text());
+  assert.equal(db.rows.get(out.staging_id).state, "issued", "no claim taken for a refused request");
+  const accepted = await upload(out, bytes, { "x-whimwren-upload-token": out.upload_token, "x-clued-upload-token": tampered });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  assert.equal((await accepted.json()).state, "ready");
 }));
 
 test("large uploads stream in pieces; the sweep deletes objects the database lists", async () => withDatabase(async db => {
@@ -370,7 +353,7 @@ test("large uploads stream in pieces; the sweep deletes objects the database lis
     const size = 1000 + (offset % 70001); controller.enqueue(bytes.slice(offset, offset + size)); offset += size;
   } });
   const response = await worker.fetch(new Request(out.upload_url, { method: "PUT", body, duplex: "half",
-    headers: { "content-type": "image/png", "content-length": String(bytes.length), "x-clued-upload-token": out.upload_token } }), env);
+    headers: { "content-type": "image/png", "content-length": String(bytes.length), "x-whimwren-upload-token": out.upload_token } }), env);
   assert.equal(response.status, 200, await response.clone().text());
   db.rows.get(out.staging_id).state = "consumed";
   const swept = await worker.runStorageStagingScheduled(env);

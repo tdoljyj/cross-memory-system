@@ -3,9 +3,7 @@
  * - `whimwren_storage_upload_begin` (MCP, create_file level) reserves the upload budget and returns a
  *   single-use, 10-minute signed PUT URL plus its token. The token is HMAC-SHA256 under its own key
  *   (WHIMWREN_STORAGE_STAGING_URL_KEY) over owner, connection, Binding, staging_id, sha256, size, MIME
- *   and expiry. It travels in the `X-Whimwren-Upload-Token` request header (489152fa B8-C: the PUT
- *   endpoint also still accepts the legacy `X-Clued-Upload-Token`; both names with different values are refused like
- *   any invalid token header, and required_headers names the new header), never in the URL, so
+ *   and expiry. It travels in the `X-Whimwren-Upload-Token` request header, never in the URL, so
  *   request-URL logging cannot record it. The PUT endpoint accepts only that signature, never a
  *   Binding bearer, and nothing here logs a header.
  * - The staged object is AES-256-GCM in 64 KiB chunks under a per-object key
@@ -40,19 +38,9 @@ export const STAGING_CHUNK = 64 * 1024;
 export const STAGING_WINDOW_CHUNKS = 4;
 /** Decrypted windows kept by `readRange` (LRU): at most 1 MiB of plaintext per staged object. */
 export const STAGING_RANGE_CACHE_WINDOWS = 4;
-// 489152fa B8-C: the token header is read under both names; both with different values are refused.
-// UPLOAD_TOKEN_HEADER stays exported with the legacy value, still accepted from un-upgraded clients;
-// required_headers (below) tells clients to send the new name.
-export const UPLOAD_TOKEN_HEADER_CURRENT = "x-whimwren-upload-token";
-export const UPLOAD_TOKEN_HEADER = "x-clued-upload-token";
-export const UPLOAD_TOKEN_HEADERS = [UPLOAD_TOKEN_HEADER_CURRENT, UPLOAD_TOKEN_HEADER] as const;
-function uploadTokenHeader(headers: Headers): string | null {
-  const values = UPLOAD_TOKEN_HEADERS.map((name) => headers.get(name)).filter((value): value is string => !!value);
-  // 489152fa B8-C: both names with different values are refused like any invalid token header (upload_url_invalid),
-  // never one of the two picked silently.
-  if (values.length > 1 && values.some((value) => value !== values[0])) return null;
-  return values[0] ?? null;
-}
+// required_headers (below) tells clients to send this header.
+export const UPLOAD_TOKEN_HEADER = "x-whimwren-upload-token";
+function uploadTokenHeader(headers: Headers): string | null { return headers.get(UPLOAD_TOKEN_HEADER) || null; }
 const TAG = 16;
 // HMAC and HKDF inputs: upload URLs signed and staged bytes sealed before the rename keep verifying and opening.
 const URL_CONTRACT = legacyContractId("whimwren.storage-staging-url/1");
@@ -456,7 +444,7 @@ export async function receiveStaged(runtime: StagingRuntime, claims: UploadClaim
 
 export const storageUploadBeginTool = {
   name: "whimwren_storage_upload_begin",
-  description: "Start a binary file upload for whimwren_storage_submit (create, or replace of one registered file of the same type, at most 5 MiB). Needs the Owner's create_file level with \"normal use\" on (read access normal/1 on a connection Google granted the normal scope set). Declare the destination path, MIME type, exact byte size (at most 20 MiB) and sha256; the extension must match the type (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp). Legacy Office files (doc, xls, ppt), macro-enabled Office files, and any docx/xlsx/pptx/odt/ods/odp whose package declares VBA, ActiveX, macro sheets or a macro-enabled type are refused, as are executables, scripts, HTML and SVG (HTML/SVG only as text content). Returns a single-use upload URL and an upload token, valid for 10 minutes. A client with a shell uploads with: curl -T <local file> -H \"Content-Type: <mime_type>\" -H \"X-Clued-Upload-Token: <upload_token>\" \"<upload_url>\" and then calls whimwren_storage_submit with staging_id, mime_type and content_sha256. Clients without a shell (claude.ai, Claude Desktop remote connectors) cannot send PUT: use whimwren_storage_submit with content_base64 instead (whole request at most 1 MiB, about 700 KiB of file). The token writes only to encrypted staging; nothing reaches Drive until submit. Treat the token as a secret and never put it in a URL. ZIP files with Chinese or other non-ASCII entry names must be packaged as UTF-8 with bit 11 set in both local and central headers. Use a Unicode-aware writer such as Python zipfile, validate the archive before calculating content_sha256, and regenerate an ambiguous archive before upload; storage preserves the declared bytes and never repairs filenames silently.",
+  description: "Start a binary file upload for whimwren_storage_submit (create, or replace of one registered file of the same type, at most 5 MiB). Needs the Owner's create_file level with \"normal use\" on (read access normal/1 on a connection Google granted the normal scope set). Declare the destination path, MIME type, exact byte size (at most 20 MiB) and sha256; the extension must match the type (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp). Legacy Office files (doc, xls, ppt), macro-enabled Office files, and any docx/xlsx/pptx/odt/ods/odp whose package declares VBA, ActiveX, macro sheets or a macro-enabled type are refused, as are executables, scripts, HTML and SVG (HTML/SVG only as text content). Returns a single-use upload URL and an upload token, valid for 10 minutes. A client with a shell uploads with: curl -T <local file> -H \"Content-Type: <mime_type>\" -H \"X-Whimwren-Upload-Token: <upload_token>\" \"<upload_url>\" and then calls whimwren_storage_submit with staging_id, mime_type and content_sha256. Clients without a shell (claude.ai, Claude Desktop remote connectors) cannot send PUT: use whimwren_storage_submit with content_base64 instead (whole request at most 1 MiB, about 700 KiB of file). The token writes only to encrypted staging; nothing reaches Drive until submit. Treat the token as a secret and never put it in a URL. ZIP files with Chinese or other non-ASCII entry names must be packaged as UTF-8 with bit 11 set in both local and central headers. Use a Unicode-aware writer such as Python zipfile, validate the archive before calculating content_sha256, and regenerate an ambiguous archive before upload; storage preserves the declared bytes and never repairs filenames silently.",
   inputSchema: {
     type: "object", additionalProperties: false, required: ["connection_id", "destination_path", "mime_type", "size", "content_sha256"],
     properties: {
@@ -542,7 +530,7 @@ export async function stageInline(runtime: StagingRuntime, tokenHash: string, in
   return receiveStaged(runtime, claims, bytes);
 }
 
-// ---- PUT /storage/staging/<staging_id>  (X-Clued-Upload-Token or X-Whimwren-Upload-Token: <token>) ----
+// ---- PUT /storage/staging/<staging_id>  (X-Whimwren-Upload-Token: <token>) ----
 
 const uploadStatus: Record<StorageUploadCode, number> = {
   upload_url_invalid: 403, storage_binary_upload_disabled: 403, upload_url_used: 409, staging_expired: 410,

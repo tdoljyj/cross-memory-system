@@ -364,7 +364,10 @@ test('issuer identity, versioned digests and independently retired credentials',
     // PR-6b declares it, so the whimwren.com resource is the one that gets provisioned).
     await t.test('the release issuer step stage/activate SQL runs on a real cluster and reports the right state',async()=>{
       const com=ISSUERS.find(row=>row.slot==='com'),key=hex(),secret=hex();
-      const proof=crypto.createHash('sha256').update(secret).digest('hex'),ver=verifierOf(proof);
+      const proof=crypto.createHash('sha256').update(secret).digest('hex'),ver=verifier(proof);
+      // This database stops at the first issuer migration, which knows only cv1; the step now writes cv2, so its
+      // SQL runs here with the matching cv1 value. The cv2 form is covered by whimwren-b8-resource-role-dual-db.
+      const cv2=verifierOf(proof),asCv1=text=>text.replaceAll(cv2,ver);
       const rowOf=async(sql,args)=>(await admin.query(sql,args)).rows[0];
       // The step's own read-only state query runs against the empty database.
       await admin.query(buildStateSql(com.resource));
@@ -372,7 +375,7 @@ test('issuer identity, versioned digests and independently retired credentials',
         where kind='authorization' and legacy_key=$1`,[key])).rows[0]?.id;
       assert.equal(await idOf(),undefined,'the identity is registered by the step, not before it');
       // Stage, then read back what the step would read: one registration, no active credential yet.
-      await admin.query(buildStageSql({resource:com.resource,identityKey:key,verifier:ver}));
+      await admin.query(asCv1(buildStageSql({resource:com.resource,identityKey:key,verifier:cv2})));
       const id=await idOf();
       assert.ok(id,'the step registered the whimwren.com identity');
       const staged=await rowOf(`select c.state,c.verifier,c.generation::int g from whimwren_private.issuer_credentials_v1 c
@@ -382,7 +385,7 @@ test('issuer identity, versioned digests and independently retired credentials',
       assert.equal((await rowOf(`select count(*)::int n from whimwren_private.issuer_credentials_v1
         where issuer_id=$1 and state='active'`,[id])).n,0);
       // Activate, then the state the step reports after a successful run.
-      await admin.query(buildActivateSql({resource:com.resource,identityKey:key,verifier:ver,generation:staged.g}));
+      await admin.query(asCv1(buildActivateSql({resource:com.resource,identityKey:key,verifier:cv2,generation:staged.g})));
       assert.equal((await rowOf(`select state from whimwren_private.issuer_credentials_v1
         where issuer_id=$1 and generation=$2`,[id,staged.g])).state,'active');
       assert.equal((await rowOf(`select count(*)::int n from whimwren_private.issuer_credentials_v1
@@ -390,7 +393,7 @@ test('issuer identity, versioned digests and independently retired credentials',
       // The proof the step generated resolves to the identity it registered.
       assert.equal((await admin.query(`select whimwren_private.issuer_resolve_identity_v1($1,'authorization') v`,[proof])).rows[0].v,key);
       // Replaying the activate statement is a no-op, as the step's retry assumes.
-      await admin.query(buildActivateSql({resource:com.resource,identityKey:key,verifier:ver,generation:staged.g}));
+      await admin.query(asCv1(buildActivateSql({resource:com.resource,identityKey:key,verifier:cv2,generation:staged.g})));
       assert.equal((await rowOf(`select state from whimwren_private.issuer_credentials_v1
         where issuer_id=$1 and generation=$2`,[id,staged.g])).state,'active');
     });

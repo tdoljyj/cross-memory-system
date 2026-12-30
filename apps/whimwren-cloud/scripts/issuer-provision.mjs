@@ -10,7 +10,7 @@
 //             edit of the repository.
 //   secret    `wrangler secret list` decides. A missing Worker secret is generated here (CSPRNG), masked, put into
 //             Cloudflare through stdin and then dropped: never on disk, in an argument, GITHUB_OUTPUT or GITHUB_ENV.
-//   database  only the verifier ("cv1:" + sha256("clued.credential-verifier.v1:" + sha256hex(secret))) is stored.
+//   database  only the verifier ("cv2:" + sha256("whimwren.credential-verifier.v2:" + sha256hex(secret))) is stored.
 // Order for a new credential: stage in the database (inactive) -> put the Worker secret -> activate. A crash
 // before the put leaves only an inactive staged row (the next run retires it and stages a fresh one); the one
 // state that cannot heal itself, a secret that exists while the database holds no active verifier (or the
@@ -77,7 +77,7 @@ COMMIT;
 // Register (once) and stage one inactive generation; prints its number. Same checks as the manual transaction.
 export function buildStageSql({ resource, identityKey, verifier }) {
   const row = rowOf(resource);
-  sqlHex(identityKey, HEX64); sqlHex(verifier, /^cv1:[0-9a-f]{64}$/);
+  sqlHex(identityKey, HEX64); sqlHex(verifier, /^cv2:[0-9a-f]{64}$/);
   return `${HEAD}DO $issuer_stage$
 DECLARE
   identity_key constant text := '${identityKey}';
@@ -137,7 +137,7 @@ COMMIT;
 // Activate the generation stage returned, once the Worker secret is in Cloudflare. Replaying it is a no-op.
 export function buildActivateSql({ resource, identityKey, verifier, generation }) {
   const row = rowOf(resource);
-  sqlHex(identityKey, HEX64); sqlHex(verifier, /^cv1:[0-9a-f]{64}$/);
+  sqlHex(identityKey, HEX64); sqlHex(verifier, /^cv2:[0-9a-f]{64}$/);
   if (!Number.isSafeInteger(generation) || generation < 1) throw new IssuerStepError('sql_input_invalid');
   return `${HEAD}DO $issuer_activate$
 DECLARE v_issuer_id uuid;
@@ -292,7 +292,7 @@ COMMIT;
 }
 
 export function buildProjectionBuilderRegisterSql({ oldId, verifier }) {
-  sqlHex(oldId, UUID); sqlHex(verifier, /^cv1:[0-9a-f]{64}$/);
+  sqlHex(oldId, UUID); sqlHex(verifier, /^cv2:[0-9a-f]{64}$/);
   return `${HEAD}WITH fresh AS (
   INSERT INTO public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
     SELECT b.user_id,b.vendor,b.agent_name,'${verifier}',b.scopes,b.context_keys FROM public.whimwren_agent_bindings b

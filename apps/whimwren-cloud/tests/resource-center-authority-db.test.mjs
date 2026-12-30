@@ -120,7 +120,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
     provider_identity: { root_folder_id: rootId, root_parent_id: parentId, root_folder_version: "1",
       source_file_id: null, source_file_version: null, destination_parent_id: trackId, destination_parent_version: "1",
       destination_file_id: null, destination_file_version: null, provider_version: "a".repeat(64) },
-    mutation: { operation: "create", source_path: null, destination_path: track + "/current.txt", artifact_role: "clued_resource",
+    mutation: { operation: "create", source_path: null, destination_path: track + "/current.txt", artifact_role: "whimwren_resource",
       target_kind: "file", directory_semantics: null, artifact_id: null, governance_class: null,
       delete_authority: false, artifact_authority_version: null, duplicate_bytes: false,
       currentness_identity: null, workspace_version: null } };

@@ -367,13 +367,13 @@ test('profile scope reads', async (t) => {
       await admin.query('begin');
       try {
         await admin.query('set local session_replication_role=replica');
-        const policy = { schema: 'clued.context-policy.v1', task_class: 'tc.profile', allowed_scopes: ['global', 'profile'],
+        const policy = { schema: 'whimwren.context-policy.v1', task_class: 'tc.profile', allowed_scopes: ['global', 'profile'],
           allowed_record_types: ['note', 'profile_fact'], allowed_tiers: ['authority_information'], allow_agent_authored: true,
           require_evidence: false, fields: { required: ['title'], optional: ['content'] }, max_items: 50, token_budget: 32768,
           freshness: { mode: 'current' } };
         const policyId = (await admin.query(`insert into whimwren_private.context_policies(user_id,task_class,policy_version,schema_version,
           policy,policy_digest,decision_record_id,decision_version,decision_receipt_id,acceptance_receipt_id,token_id)
-          values($1,'tc.profile',1,'clued.context-policy.v1',$2,$3,$4,1,$4,$4,$4) returning id`, [userId, policy, hash(), uuid()])).rows[0].id;
+          values($1,'tc.profile',1,'whimwren.context-policy.v1',$2,$3,$4,1,$4,$4,$4) returning id`, [userId, policy, hash(), uuid()])).rows[0].id;
         await admin.query(`create or replace function whimwren_private.context_policy_usable_v1(p_user_id uuid,p_policy_id uuid)
           returns text language sql stable security definer set search_path to '' as 'select null::text'`);
         const pack = async (who) => text((await admin.query(`select whimwren_private.context_pack_compile_v1($1,$2,$3,$4,null) v`,

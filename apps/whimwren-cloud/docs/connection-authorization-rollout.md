@@ -35,7 +35,7 @@ registration digest version, and independent rotation of the two issuer keys. Mi
 `20261009070001_issuer_identity_credentials_v1.sql` is the implementation candidate, not evidence of production application.
 
 `issuer_identities_v1` assigns a stable UUID to each existing authorization/storage issuer. Existing 64-hex
-`token_hash`/`issuer_hash` PKs and FKs remain historical identity keys; they are not converted to cv1 and must not
+`token_hash`/`issuer_hash` PKs and FKs remain historical identity keys; they are not converted to a verifier and must not
 be described as current credentials after cutover. Every old issuer-hash RPC authenticates through a dedicated
 deterministic verifier resolver before reaching the existing private identity-only business implementation.
 Raw-secret RPCs hash their secret and use the same resolver. Binding transaction-local internal proofs are not
@@ -73,7 +73,7 @@ HTTPS redirect and ambiguity checks. A new DCR request can still inherit the one
 
 Rotate `WHIMWREN_AUTHORIZATION_ISSUER_TOKEN` first, then `WHIMWREN_STORAGE_CONNECTOR_ISSUER`, each as a separate
 operation under the applicable production approval. Generate a fresh random secret in the approved secret
-store; compute its proof and `cv1:` verifier there. Pass only the verifier to the offline operator's
+store; compute its proof and `cv2:` verifier there. Pass only the verifier to the offline operator's
 `issuer_credential_stage_v1(issuer_uuid, verifier)`, keep its returned generation, and call
 `issuer_credential_activate_v1(issuer_uuid, generation)`. Update the matching Worker secret; verify prepare,
 approval/replay/revoke for authorization, or refresh/onboard/queued recovery for storage. Then immediately call
@@ -151,7 +151,7 @@ configure these on the same reviewed Worker version:
 | `OAUTH_KV` | Dedicated OAuth provider namespace for that environment |
 | `WHIMWREN_AUTHORIZATION_ISSUER_TOKEN` | Fresh server-only random credential, generated and stored through the approved secret channel; never commit it or paste it into chat |
 | Private issuer identity | Independent nonsecret 64-hex identity key in `authorization_issuers_v12.token_hash`, exact `{origin}/mcp` resource, descriptive name and active status; never store a new credential proof as its identity |
-| Issuer credential generation | After the identity/credential successor is installed, stage and activate only `cv1:` + SHA256(`clued.credential-verifier.v1:` + SHA256(secret)); use the offline database operator, never an API-role bypass. See [issuer provisioning](kooyumi-issuer-provision.md) |
+| Issuer credential generation | After the identity/credential successor is installed, stage and activate only `cv2:` + SHA256(`whimwren.credential-verifier.v2:` + SHA256(secret)); use the offline database operator, never an API-role bypass. See [issuer provisioning](kooyumi-issuer-provision.md) |
 | `WHIMWREN_DEVELOPMENT_CONTEXT_V14` | Explicitly enable the new development tools; the retired `CONTEXT_OWNERSHIP_V11` flag does not enable them |
 | Auth redirect allowlist | Include the exact approved origin `/?type=recovery` and the reviewed account/invitation verification callbacks |
 
