@@ -7,7 +7,7 @@ export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "agent-contract": "80",
   "mcp.server": "0.9.23",
   "hook.runner-job-started": "1.0.15",
-  "hook.runner-loader": "1.3.0",
+  "hook.runner-loader": "1.4.0",
   "hook.capture-guard": "1.0.8",
   "hook.work-claim-guard": "1.1.16",
   "hook.version-check": "1.0.8",

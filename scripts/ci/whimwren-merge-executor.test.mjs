@@ -377,16 +377,13 @@ test("without the App permissions it reports and changes nothing", async () => {
   assert.match(uninstalled.notices[0], /installation returned 404/);
 });
 
-// Whimwren 改名 B4：执行者 App 的 id 和私钥先认 WHIMWREN_ADMISSION_APP_*（非空就用）。
-test("the executor App is read from WHIMWREN_ADMISSION_APP_* first", async () => {
+test("the executor App is read from WHIMWREN_ADMISSION_APP_*", async () => {
   const onlyNew = world({ behindBy: 1 });
-  const viaNew = await run(onlyNew, { WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "",
-    WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM });
+  const viaNew = await run(onlyNew, { WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM });
   assert.ok(!viaNew.notices.some((n) => /not configured/.test(n)), viaNew.notices.join("\n"));
   assert.notDeepEqual(writes(onlyNew), []);
   const neither = world({ behindBy: 1 });
-  const unconfigured = await run(neither, { WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "",
-    WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" });
+  const unconfigured = await run(neither, { WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" });
   assert.deepEqual(writes(neither), []);
   assert.match(unconfigured.notices[0], /not configured \(WHIMWREN_ADMISSION_APP_ID/);
 });
@@ -788,11 +785,11 @@ test("A2 v2: Source v2 admission and scanner checks admit and merge; malformed o
   assert.notEqual(result.actions[0].action, "merge_pull_request");
 });
 
-// B4：列车协议版本两个名字都认，新名先；都没有或不是 2 时走兼容入口。
-test("B4: the train protocol version under the new name, the old name or both (the new one first)", () => {
+// 列车协议版本：没有或不是 2 时走兼容入口。
+test("the train protocol version is 2 only when its variable says so", () => {
   assert.equal(trainProtocolV2({}), false);
   assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
   assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: " 2 " }), true);
-  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "1", WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), false);
-  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "", WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "1" }), false);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "" }), false);
 });

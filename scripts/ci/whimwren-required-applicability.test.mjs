@@ -191,7 +191,7 @@ test('outer CI preserves actual execution versus not-applicable children and kee
   const r=await qualifiedCI(options);assert.equal(r.passed,true);assert.equal(callbacks,1);
   assert.equal(r.scope,'required_workflow_requirements_satisfied');
   assert.deepEqual(r.scopes[0].primary_scopes.map(x=>[x.job_id,x.scope]),[
-    ['whimwren-cloud-tests','actual_full'],['ci-suites','declared_selected_command'],['migration-verify','not_applicable'],
+    ['clued-cloud-tests','actual_full'],['ci-suites','declared_selected_command'],['migration-verify','not_applicable'],
     ['gitleaks','actual_full'],['trivy','actual_full'],['contract-placement','actual_full']]);
   assert.equal(r.scopes[0].primary_scopes[2].evidence.execution_authority,false);
   for(const patch of [{qualifyRequiredApplicability:undefined},{qualifyRequiredApplicability:async()=>true},

@@ -60,8 +60,8 @@ test('PR qualification compiler refuses forks/dispatch/other branches, generic r
 
 test('actual reviewed 229d consumers retain their complete Source, canonical gate and stronger Owner checks',()=>{
   const expected={
-    '.github/workflows/whimwren-production-publisher-host-qualification.yml':['bb9646649efcc981db6e126728ff20d6acc5483c','9e39a08f9b0d3792c5b91907af02f93d9dca7d3f9e7f219311dc8fdd8414f5bc'],
-    '.github/workflows/whimwren-production-publisher-guest-qualification.yml':['3ea7bf00470a1ca52d0e1688358d4b1658b18f65','2c96918d9a14bbadca4a5e247bafcf741290a3ee2c75d13e2acacc800b04ad44'],
+    '.github/workflows/clued-production-publisher-host-qualification.yml':['bb9646649efcc981db6e126728ff20d6acc5483c','9e39a08f9b0d3792c5b91907af02f93d9dca7d3f9e7f219311dc8fdd8414f5bc'],
+    '.github/workflows/clued-production-publisher-guest-qualification.yml':['3ea7bf00470a1ca52d0e1688358d4b1658b18f65','2c96918d9a14bbadca4a5e247bafcf741290a3ee2c75d13e2acacc800b04ad44'],
   };
   for(const [file,[blob,sha]] of Object.entries(expected)) {
     const text=actual.workflows[file].sources[0].source_yaml;
