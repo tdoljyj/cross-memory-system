@@ -40,7 +40,7 @@ function fixture(t, files) {
 
 const suiteEnv = (root) => {
   const env = { ...process.env, RUNNER_TEMP: path.join(root, 'tmp') };
-  for (const name of ['NODE_TEST_CONTEXT', 'GITHUB_STEP_SUMMARY', 'CI_BASE_SHA', 'WHIMWREN_CI_HOST_LACKS', 'WHIMWREN_CI_HOST_LACKS']) delete env[name];
+  for (const name of ['NODE_TEST_CONTEXT', 'GITHUB_STEP_SUMMARY', 'CI_BASE_SHA', 'WHIMWREN_CI_HOST_LACKS']) delete env[name];
   return env;
 };
 
