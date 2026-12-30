@@ -20,7 +20,7 @@ import { testAccountRefresh } from "./resource-center-account-refresh-db.fixture
 import { testDirectoryProbe } from "./resource-center-directory-probe-db.fixture.mjs";
 import { testAccountPolicy } from "./resource-center-account-policy-db.fixture.mjs";
 import { testStorageClientCapability } from "./resource-center-client-capability-db.fixture.mjs";
-import { testStoragePolicyTransition } from "./resource-center-policy-transition-db.fixture.mjs";
+import { rotatedIssuerProofs, testStoragePolicyTransition } from "./resource-center-policy-transition-db.fixture.mjs";
 import { testStorageAdmin } from "./resource-center-storage-admin-db.fixture.mjs";
 import { testStorageSourceReader } from "./resource-center-storage-source-reader-db.fixture.mjs";
 import { testAccountCloud } from "./resource-center-account-cloud-db.fixture.mjs";
@@ -97,7 +97,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
     // The replay above ran on the old names, where the B8 files after the rename leave the database alone; run them now.
     const migrationDir = path.join(process.cwd(), "supabase", "migrations");
     for (const name of await legacySkippedMigrations(migrationDir)) {
-      if (name === CV1_STOP) await testCredentialsToCv2(admin);
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, [], rotatedIssuerProofs);
       await admin.query(await fs.readFile(path.join(migrationDir, name), "utf8"));
     }
   });

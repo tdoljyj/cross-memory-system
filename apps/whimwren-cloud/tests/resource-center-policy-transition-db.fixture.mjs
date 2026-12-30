@@ -11,6 +11,9 @@ const NATIVE = "public.whimwren_storage_policy_transition_v2";
 // Disposable PostgreSQL fixture only. This does not publish manifests, migrate
 // real connections or issue a provider request. Reviewed client identity seeds
 // reuse the foundation schema; qualification is tested in its separate fixture.
+// Issuer proofs this fixture rotated in: a later testCredentialsToCv2 cannot derive them from the issuer's first key.
+export const rotatedIssuerProofs = [];
+
 export async function testStoragePolicyTransition(t, admin, server, user, decision) {
   await allowTestIssuerCredentials(admin);
   const clients = [], sessionId = randomUUID(), issuer = hash(randomUUID()), oauthClient = `transition-${randomUUID()}`;
@@ -157,6 +160,7 @@ export async function testStoragePolicyTransition(t, admin, server, user, decisi
         const oldProof = issuerCredentialProof;
         const oldGeneration = (await admin.query("select generation from whimwren_private.issuer_credentials_v1 where issuer_id=$1 and verifier=$2", [identity, credentialVerifier(oldProof)])).rows[0].generation;
         const nextProof = hash(randomUUID() + randomUUID());
+        rotatedIssuerProofs.push(nextProof);
         const nextGeneration = (await admin.query("select whimwren_private.issuer_credential_stage_v1($1,$2) value", [identity, credentialVerifier(nextProof)])).rows[0].value;
         await admin.query("select whimwren_private.issuer_credential_activate_v1($1,$2)", [identity, nextGeneration]);
         await admin.query("select whimwren_private.issuer_credential_retire_v1($1,$2)", [identity, oldGeneration]);

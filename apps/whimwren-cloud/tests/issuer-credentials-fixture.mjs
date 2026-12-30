@@ -58,7 +58,7 @@ export async function issuerBusinessDefinition(client,signature) {
 // 20261231060000 ends the cv1 form and stops while an issuer in use is still cv1. A test whose credentials were seeded
 // before cv2 existed calls this right before it applies that file: what production did when each one was next used.
 export const CV1_STOP = '20261231060000_whimwren_cv1_stop_v1.sql';
-export async function testCredentialsToCv2(client, bindingProofs = []) {
+export async function testCredentialsToCv2(client, bindingProofs = [], issuerProofs = []) {
   const swap = (proof) => `'cv2:'||encode(extensions.digest('whimwren.credential-verifier.v2:'||${proof},'sha256'),'hex')`;
   const old = (proof) => `'cv1:'||encode(extensions.digest('clued.credential-verifier.v1:'||${proof},'sha256'),'hex')`;
   await client.query('begin');
@@ -66,6 +66,8 @@ export async function testCredentialsToCv2(client, bindingProofs = []) {
     await client.query('set local session_replication_role = replica');
     await client.query(`update whimwren_private.issuer_credentials_v1 c set verifier=${swap('i.legacy_key')}
       from whimwren_private.issuer_identities_v1 i where i.id=c.issuer_id and c.verifier=${old('i.legacy_key')}`);
+    await client.query(`update whimwren_private.issuer_credentials_v1 c set verifier=${swap('p.proof')}
+      from unnest($1::text[]) p(proof) where c.verifier=${old('p.proof')}`, [issuerProofs]);
     await client.query(`update public.whimwren_agent_bindings b set token_hash=${swap('p.proof')}
       from unnest($1::text[]) p(proof) where b.token_hash=${old('p.proof')}`, [bindingProofs]);
     await client.query('commit');
