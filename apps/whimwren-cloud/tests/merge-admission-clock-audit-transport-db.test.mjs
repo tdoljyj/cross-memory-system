@@ -180,8 +180,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the task board): 5262246b22d61807eb7918949486fe7c7c5d175793ad8d02b3c3a081e86c7e51.
   // Work next (Task 503ec706) only registers the whimwren_work_next tool, its argument check and its structured refusals;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
-  // Prior pin (before work next): a985049abac79a06bf660951a10e68350e854cbc4ff83e4a26dbd027e7e1fb21.
-  assert.equal(hash(workerSource),'b7bba0d9d81246777f74c6b44c5202a16a033fa9854bf07548f20fcc23e83c3a');
+  // Prior pin (after the rename's end, which only dropped the resume's clued_components copy and the __CLUED_BUILD_SHA__
+  // fallback): bd24a93238be5ebc3f3d3b2d3d84926c42b6de73c572d7c50c9ff438c49716b1.
+  assert.equal(hash(workerSource),'a11bec0ebf747cb2ce20f2bb4adc15b26a22eb6fb0988f52f17093e1f78b9b6d');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

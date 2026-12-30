@@ -2,7 +2,7 @@
 -- task held first, a close by a connection needs a closure summary and the board_* fields have one shape. With the switch
 -- off claims, closes and writes return exactly what they returned before.
 --
--- Lock order as in 20261231070000: currentness lock, work claim lock, occupancy rows.
+-- Lock order as in 20261231090000: currentness lock, work claim lock, occupancy rows.
 set local lock_timeout='5s';
 
 -- Rewrites an existing function. Each anchor must occur exactly once; CREATE OR REPLACE keeps owner, grants and SET.

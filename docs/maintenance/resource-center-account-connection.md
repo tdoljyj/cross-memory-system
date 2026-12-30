@@ -1849,7 +1849,7 @@ runs only in account-policy mode (`WHIMWREN_STORAGE_JOBS_V2=true`).
   do record request metadata **including request headers**. Cloudflare redacts
   a header value to `REDACTED` when its (case-insensitive) name is `cookie` /
   `set-cookie` or contains `auth`, `key`, `secret`, `token` or `jwt`;
-  `X-Whimwren-Upload-Token` (and the legacy `X-Clued-Upload-Token`, still accepted on PUT) contain `token` (a unit test pins the name), so its
+  `X-Whimwren-Upload-Token` contains `token` (a unit test pins the name), so its
   value is redacted, and `Authorization` is refused on this route anyway. The
   URL's staging_id (32 hex digits) is itself redacted by the URL heuristic.
   Request bodies (the file, or inline `content_base64`) are never in invocation
