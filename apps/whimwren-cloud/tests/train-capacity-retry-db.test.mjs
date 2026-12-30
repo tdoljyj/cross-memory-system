@@ -126,7 +126,7 @@ test('真正的列车代码：batch_reserve 收到名额不足的回复，本拍
   assert.ok(w.log.includes('staging_prepare'), JSON.stringify(w.log));
 });
 
-test('真正的列车代码：到期点在 90 秒内时本拍原地等到点再组批', async t => {
+test('真正的列车代码：到期点在 90 秒内时本拍原地等到点、不判红，组批留给下一拍', async t => {
   const database = await databaseReply(t);
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]] });
