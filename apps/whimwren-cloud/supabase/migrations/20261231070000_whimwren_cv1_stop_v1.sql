@@ -1,3 +1,4 @@
+-- whimwren-release: breaking public.whimwren_issuer_present_v1 is dropped: only the previous Worker's scheduled step calls it, no request depends on it, and until the new Worker is out that step gets an error answer and only logs a warning
 -- Whimwren rename, credential verifiers: stop accepting cv1.
 --
 -- A proof was hashed with the old name in it ('clued.credential-verifier.v1:', stored as cv1). Since 20261226015000 every
