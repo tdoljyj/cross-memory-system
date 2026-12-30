@@ -106,19 +106,16 @@ function fakeFetch(script) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url: String(url), auth: init.headers.authorization, method: init.method ?? "GET", body: init.body });
-    // Whimwren 改名 B7-1a（读侧新旧都认）：夹具默认只按旧名登记。没登记的新名检查查询按“没有这条”回答，
-    // 新名 git 引用按 404（没有该引用）回答，这样旧断言照旧，新名由各用例自己登记。新名请求只认自己登记的新名键，
-    // 不被更短的通用键（如 `${API}`）接走。
+    // 没登记的 whimwren- 检查查询按“没有这条”回答，没登记的 whimwren- git 引用按 404 回答，各用例自己登记要用的。
+    // 这两种请求只认写了 whimwren- 的键，不被更短的通用键（如 `${API}`）接走。
     const text = String(url);
-    // 旧名（whimwren-）的检查查询：钩子已不再发；万一有，没登记的同样按“没有这条”回答。
-    const oldNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text);
     const newNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text) || /\/git\/ref\/heads\/whimwren-/.test(text);
-    const key = Object.keys(script).filter((k) => text.startsWith(k) && (!newNamed || k.includes('whimwren-')) && (!oldNamed || k.includes('whimwren-')))
+    const key = Object.keys(script).filter((k) => text.startsWith(k) && (!newNamed || k.includes('whimwren-')))
       .sort((a, b) => b.length - a.length)[0];
     const r = key ? (typeof script[key] === "function" ? script[key]() : script[key])
-      : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=(?:whimwren|whimwren)-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
+      : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
       : /\/git\/ref\/heads\/whimwren-/.test(text) ? { status: 404, body: { message: "Not Found" } }
-      // B4：新准入环境 whimwren-admission 没登记就按“没有这个环境”回答，旧用例照旧只读旧环境。
+      // 准入环境没登记就按“没有这个环境”回答。
       : /\/environments\/whimwren-admission\/variables\?/.test(text) ? { status: 404, body: { message: "Not Found" } }
       : { status: 500, body: null };
     // a real Response: the hook reads every body with text() (review of 1.0.2, round 2)
@@ -170,8 +167,6 @@ const GENERATION_REF = API + '/git/ref/heads/clued-train/generation';
 const REPAIR_ACTOR = { id: 54321, login: 'train-repair[bot]', type: 'Bot' };
 const REPO_MODE = `${API}/actions/variables?`;
 const ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
-// B4：旧环境 whimwren-admission 已删，钩子不再读它；这个地址只用来证明钩子不去碰它。
-const OLD_ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
 const modeVariables = value => ({ body: { total_count: value === undefined ? 0 : 1,
   variables: value === undefined ? [] : [{ name: 'WHIMWREN_MERGE_ADMISSION_STATE', value }] } });
 const repairVariables = { body: { total_count: 1, variables: [{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }] } };
@@ -238,7 +233,7 @@ test('train v2: frozen admission prevents staging even with a green member check
   assert.match(result.reason, /mode is unreadable/);
 });
 
-// B4：准入状态、恢复账号两个仓库变量先认新名（WHIMWREN_），旧名兜底；准入环境只读 whimwren-admission
+// B4：准入状态、恢复账号两个仓库变量用 WHIMWREN_ 名字；准入环境只读 whimwren-admission
 // （旧环境 whimwren-admission 2026-12-26 已删），环境缺了（404）按读不到拒；列车协议版本两个名字都认。
 const named = (name, value) => ({ body: { total_count: 1, variables: [{ name, value }] } });
 const missing = { status: 404, body: { message: 'Not Found' } };
@@ -713,7 +708,7 @@ test("runner hook: a pull request into main runs when it changes no workflow, el
   const change = { [COMPARE]: files(".github/workflows/heavy.yml") };
   ({ result, calls } = await run({}, change));
   assert.deepEqual([result.allow, result.reason], [true, "pull request #9 changes .github/workflows/heavy.yml; Native admission 80: succeeded"]);
-  // B7 第 3 步：只按新名查一次，旧名 whimwren-work-admission 不再查。
+  // B7 第 3 步：只按新名查一次。
   assert.deepEqual(urls(calls), [RUN, `${COMPARE}${HEAD}`, `${NATIVE}&filter=all&per_page=100&page=1`, `${API}/pulls/9`]);
   // Not a failed or cancelled check, not one on another head.
   for (const overrides of [{ conclusion: "failure" }, { conclusion: "cancelled" }, { conclusion: "action_required" }, { head_sha: SHA }]) {
@@ -1249,8 +1244,8 @@ test("runner hook (re-review 3, N-R2): only the dispatch-gated workflows may be 
   // whimwren-standard-runner-actor-qualification.yml is admitted by the admission script but runs on main only (both qualification jobs require github.ref == refs/heads/main),
   // so the hook must keep refusing its dispatch on any other branch: it is the one deliberate difference.
   const MAIN_ONLY_ADMITTED = ["whimwren-standard-runner-actor-qualification.yml"];
-  // External2 退役：admission 已去掉两个 handover 工作流（新旧名）；装在节点上的钩子名单还带着它们（文件已删，放行一个不存在的派发不碍事），等 B7 重装钩子时再去掉。
-  const RETIRED_IN_ADMISSION = ["whimwren-handover-external-qualification.yml", "whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "whimwren-handover-disposable-idle.yml"];
+  // External2 退役：admission 已去掉两个 handover 工作流；装在节点上的钩子名单还带着它们（文件已删，放行一个不存在的派发不碍事），等 B7 重装钩子时再去掉。
+  const RETIRED_IN_ADMISSION = ["whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml"];
   assert.deepEqual(DISPATCH_GATED_WORKFLOWS.filter((file) => !RETIRED_IN_ADMISSION.includes(file)), ADMISSION_DISPATCH_GATED.filter((file) => !MAIN_ONLY_ADMITTED.includes(file)), "the admission script's list without the main-only workflows");
   for (const file of DISPATCH_GATED_WORKFLOWS) {
     const dispatch = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/feature/x",
@@ -2096,7 +2091,7 @@ test('B7-1a bot login 双认：新旧 login 都在 TRAIN_LOGINS 且两处逐字�
 });
 
 // B7 第 3 步：App 5368905 的写侧（work/actions-hosted-migration/independent-ci-v1 的发布器）已改发新名，这一条检查只认新名，
-// 旧名 whimwren-work-admission 拒（托管准入见下一条用例）。
+// 别的名字拒（托管准入见下一条用例）。
 test('检查名（Native，App 5368905）：成功放行、别的检查名拒、一红一绿按最新一条判、由别的 App 发拒', async () => {
   const OTHER_NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=other-work-admission`;
   const only = (url, check) => ({ ...nativeScript(), [NATIVE]: { body: { total_count: 0, check_runs: [] } },
@@ -2161,6 +2156,4 @@ test("targeted admission ⑦: the hook's rule and the issuing function name no m
     for (const name of names) assert.equal(text.toLowerCase().includes(name), false, `${label} names ${name}`);
 });
 
-// Whimwren 改名 B4 (loader 1.3.0): every hook setting is read under its WHIMWREN_RUNNER_HOOK_ name first and under its
-// WHIMWREN_RUNNER_HOOK_ name only when the new one is unset or blank. This body runs under every installed loader, 1.0.0 included,
-// and those runners set only WHIMWREN_ names: either form alone decides alike, and a set new name wins over the old one.
+// Every hook setting is read under its WHIMWREN_RUNNER_HOOK_ name only.

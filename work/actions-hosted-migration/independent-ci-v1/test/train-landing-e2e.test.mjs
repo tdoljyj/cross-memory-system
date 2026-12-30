@@ -1111,12 +1111,11 @@ test('three ways, fail closed: whimwren-train-landed read while the rest is not 
   });
 });
 
-// B7-3 前置（task 6e111142）: main 的规则集日后把封条 whimwren-train-landed 换名为 whimwren-train-landed；列车新旧双认。
-const SEAL_NAMES = ['whimwren-train-landed', 'whimwren-train-landed'];
+// B7-3（task 6e111142）: main 的规则集里封条的名字是 whimwren-train-landed。
 const seal = (context, integration_id = APP) => ({ context, integration_id });
 const withSeals = (e, seals) => {
   e.W.rules = e.W.rules.map(r => (r.type !== 'required_status_checks' ? r : { ...r, parameters: { ...r.parameters,
-    required_status_checks: [...r.parameters.required_status_checks.filter(c => !SEAL_NAMES.includes(c.context)), ...seals] } }));
+    required_status_checks: [...r.parameters.required_status_checks.filter(c => c.context !== 'whimwren-train-landed'), ...seals] } }));
 };
 
 test('B7-3 前置: 规则集里只有新名 whimwren-train-landed（钉本 App）→ 照旧能推', async t => {

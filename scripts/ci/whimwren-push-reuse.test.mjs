@@ -318,7 +318,7 @@ test('workflow wiring: the upload runs only when a report was written and never 
 });
 
 test('B4 rename: a tested-tree report is read under the new schema name and the old one; any other is refused', async () => {
-  for (const schema of ['whimwren.tested-tree/1', 'whimwren.tested-tree/1']) {
+  for (const schema of ['whimwren.tested-tree/1', 'clued.tested-tree/1']) {
     const p = proof(); p.report.schema = schema;
     const result = await evaluatePush(env, api(p).fetch);
     assert.equal(result.run_heavy, false, schema); assert.equal(result.qualification, 'PR_EVIDENCE_ONLY', schema);

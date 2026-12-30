@@ -37,9 +37,9 @@ test('托管工作流不拿 github.event.before 当基线（staging 强制改指
   assert.doesNotMatch(text, /github\.event\.before/);
 });
 
-// 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 WHIMWREN_CI_HOST_LACKS（旧名 WHIMWREN_ 兜底），
+// 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 WHIMWREN_CI_HOST_LACKS，
 // 不跑带 [needs:<能力>] 的用例。节点工作流若也设了它，节点上这些用例会悄悄不跑，所以 .github 下别处出现即红。
-test('只有重套件 Windows 工作流与定向测试的托管 job 声明 WHIMWREN_CI_HOST_LACKS / WHIMWREN_CI_HOST_LACKS，.github 下别处出现即红', () => {
+test('只有重套件 Windows 工作流与定向测试的托管 job 声明 WHIMWREN_CI_HOST_LACKS，.github 下别处出现即红', () => {
   const root = fileURLToPath(new URL('../../.github/', import.meta.url));
   const elsewhere = readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
     .map(e => path.join(e.parentPath ?? e.path, e.name))
@@ -310,7 +310,6 @@ test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 WHIMWREN_C
   const step = steps[named(steps, 'Select and run the suites declared for Windows')] ?? '';
   const value = /\n {10}WHIMWREN_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1];
   assert.ok(value, 'Windows 套件那一步的 env 没有按 runner.environment 声明 WHIMWREN_CI_HOST_LACKS');
-  assert.equal(/\n {10}WHIMWREN_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1], value, '旧名过渡期同值');
   const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
   assert.equal(lacks('github-hosted'), 'non-elevated');
   assert.equal(lacks('self-hosted'), '');
@@ -385,7 +384,6 @@ test('affected-plan 作业分平台传入实测秒数，取实测只读、不挡
     const step = block.slice(start, block.indexOf('\n      - ', start));
     assert.match(step, /continue-on-error: true/);
     assert.ok(step.includes(`WHIMWREN_SHARD_WORKFLOW: ${workflow}`), `seconds-${flavor} 读 ${workflow} 的实测`);
-    assert.ok(step.includes(`WHIMWREN_SHARD_WORKFLOW: ${workflow}`), `seconds-${flavor} 过渡期旧名同值（可信基线上的旧脚本只认旧名）`);
     assert.match(step, /node trusted\/scripts\/ci\/shard-seconds-latest\.mjs/);
     assert.match(step, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
   }

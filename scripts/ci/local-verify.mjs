@@ -733,7 +733,7 @@ function writeUmbrella(file, pid, now) {
 // Waits (printing its place in the queue) until this run may start, then marks
 // it running. One short lock serialises the decisions of waiting runs.
 export function admitRun(home, handle, { now = Date.now, wait = sleep, alive = processAlive, log = console.log,
-  limits = {}, env = process.env, sample = (env.WHIMWREN_LOCAL_VERIFY_RESOURCES) === 'off'
+  limits = {}, env = process.env, sample = env.WHIMWREN_LOCAL_VERIFY_RESOURCES === 'off'
     ? () => ({ freeMemGb: Infinity, idleCores: Infinity, dataFreeGb: null, systemFreeGb: null }) // resource checks disabled (tests)
     : () => sampleResources(home) } = {}) {
   let reported = { key: '', at: 0 };

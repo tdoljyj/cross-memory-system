@@ -2186,9 +2186,8 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
     check(delivery, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'this version has no delivery input: the workflow mode has no psql branch' });
     check(migrationDatabaseUrl, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'WHIMWREN_MIGRATION_DATABASE_URL is not set' });
     const done = await run({ args: [script, 'delivery'], cwd: root, input: input.stdout,
-      // Whimwren 改名 B4: the delivery address under both names; a whimwren-fleet-accept.mjs that predates the rename reads only the old one.
       env: { ...base, ...fields, WHIMWREN_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl),
-        WHIMWREN_FLEET_DATABASE_URL: fleetDatabaseUrl(migrationDatabaseUrl), WHIMWREN_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
+        WHIMWREN_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
     if (done.status !== 0) throw refused('delivery', done);
     return done;
   };

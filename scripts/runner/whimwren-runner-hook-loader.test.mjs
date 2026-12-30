@@ -193,8 +193,7 @@ test("proxy: the loader restarts itself with Node's proxy support; a runtime wit
 // A real process, as a runner starts it: the loader installed under the hook's own name (wrappers, settings and keys unchanged),
 // GitHub answered by a preloaded stand-in for fetch that serves this checkout's hook as main's. The real hook runs from memory.
 test("process: the installed loader runs this checkout's hook; its whimwren-r9-pre-job source_sha256 is that file's", { timeout: 60_000 }, async () => {
-  // A host installed before the B7 rename keeps the whimwren- names; a host installed after it has the whimwren- names.
-  for (const name of ["whimwren-runner-job-started", "whimwren-runner-job-started"]) {
+  const name = "whimwren-runner-job-started";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-hook-loader-"));
   try {
     const hookFile = path.join(HERE, "whimwren-runner-job-started.mjs");
@@ -205,7 +204,7 @@ test("process: the installed loader runs this checkout's hook; its whimwren-r9-p
     const reply = JSON.stringify(contents(hook).body);
     fs.writeFileSync(path.join(dir, "stub.mjs"), `const reply = ${JSON.stringify(reply)};
 globalThis.fetch = async (url) => String(url) === ${JSON.stringify(CONTENTS)} ? new Response(reply, { status: 200 }) : new Response("null", { status: 500 });`);
-    const prefix = name.startsWith("whimwren-") ? "WHIMWREN_RUNNER_HOOK_" : "WHIMWREN_RUNNER_HOOK_";
+    const prefix = "WHIMWREN_RUNNER_HOOK_";
     const childEnv = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_OPTIONS: `--import=${pathToFileURL(path.join(dir, "stub.mjs")).href}`,
       [`${prefix}REPOSITORY`]: "o/r", [`${prefix}TOKEN_FILE`]: path.join(dir, "token"), [`${prefix}ENFORCE`]: "true",
       [`${prefix}NODE`]: process.execPath, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main",
@@ -224,7 +223,6 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(CONTENTS)} ? 
       assert.match(child.stdout, new RegExp(`whimwren-runner-hook: ALLOW push on main \\[hook ${version}\\]`));
     }
   } finally { await removeTestDirectory(dir); }
-  }
 });
 
 test("hook name: only scripts/runner/whimwren-runner-job-started.mjs is asked for, and the reply must name it", async () => {

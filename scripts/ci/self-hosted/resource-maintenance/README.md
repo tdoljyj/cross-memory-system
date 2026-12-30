@@ -101,8 +101,7 @@ actual successful removals and failure, rather than claiming the whole plan succ
 Operator review of an unsettled writer/retirement is an exception workflow, not a
 normal per-machine manual cache cleanup.
 
-Set the runner account's `WHIMWREN_CACHE_NODE_BINDING` to its binding path when deploying (the probe still reads the old
-`WHIMWREN_CACHE_NODE_BINDING` when the new name is not set).
+Set the runner account's `WHIMWREN_CACHE_NODE_BINDING` to its binding path when deploying.
 The existing compute-panel probe calls `probe.py`, which validates that registered
 state and emits only a bounded public summary: node, time, state, bytes and deferred
 count. No binding means `not-registered`; no report means `never-ran`; invalid or

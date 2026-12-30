@@ -41,7 +41,7 @@ import fs from "node:fs";
 import os from 'node:os';
 import path from 'node:path';
 import { verifyInterfaceEvidence } from './whimwren-fleet-interface-evidence.mjs';
-import { acceptanceBytes, acceptanceOf } from '../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
+import { acceptanceBytes, acceptanceOf, REQUEST_CONTRACT_BEFORE_RENAME } from '../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
 import { acceptResourceOf, noticeOf, noticeReader, readAnswer, statusReader } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { migrationTreeDigest, previousContractCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 import { checkLines, checksOf } from '../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
@@ -58,10 +58,9 @@ export { checkDeliveryKit };
 export const DOOR_FUNCTION = "whimwren_private.fleet_accept_door_v1(jsonb)";
 export const ACTION = "fleet.accept";
 export const REQUEST_CONTRACT = "whimwren.independent-ci.fleet-node-acceptance-request/1";
-// Whimwren rename (B4, database contract names): a request's bytes are pinned by its sha256 on a public Release, so a published
-// request keeps the old name for good; the package writer (src/fleet-acceptance.mjs) switches later. Either name is accepted.
-export const REQUEST_CONTRACT_NEW = "whimwren.independent-ci.fleet-node-acceptance-request/1";
-export const REQUEST_CONTRACTS = Object.freeze([REQUEST_CONTRACT, REQUEST_CONTRACT_NEW]);
+// Whimwren rename (B4): a request's bytes are pinned by its sha256 on a public Release, so a request published before the
+// rename keeps the old name; it is read until a Release written with the new names is the newest one.
+export const REQUEST_CONTRACTS = Object.freeze([REQUEST_CONTRACT, REQUEST_CONTRACT_BEFORE_RENAME]);
 const DEFAULT_ORIGIN = "https://whimwren.com";
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -275,7 +274,8 @@ function stagedInput(env, run, isAncestor) {
 }
 
 // 新 tag 注释写新合同；旧 tag 的旧合同只读兼容（旧 tag 不可变，方案 §4.2）。
-const CLAIM_CONTRACTS = ['whimwren.independent-ci.fleet-node-version-claim/1', 'whimwren.independent-ci.fleet-package-generation/1'];
+const CLAIM_CONTRACTS = ['whimwren.independent-ci.fleet-node-version-claim/1', 'clued.independent-ci.fleet-node-version-claim/1',
+  'clued.independent-ci.fleet-package-generation/1'];
 function pinnedVersion({ version, commit, archive_sha256 }) {
   try {
     const tag = tagOf(version);
@@ -590,7 +590,7 @@ export function explain({ answerText, errorText, env, notice = null }) {
     result.ok = true;
     result.request_id = typeof answer.request_id === "string" ? answer.request_id : null;
     result.expires_at = typeof answer.expires_at === "string" ? answer.expires_at : null;
-    result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
+    result.confirm_url = (env.WHIMWREN_CONFIRM_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
     // 五件事与“是否已通知”来自通知的匿名读（public.clued_fleet_accept_notice_v1）；门自己的回答不带它们。读不到就是没有通知。
     result.owner_notice = noticeOf(answer.owner_notice) ?? noticeOf(notice?.owner_notice);
     result.owner_notified_at = [answer.owner_notified_at, notice?.owner_notified_at]

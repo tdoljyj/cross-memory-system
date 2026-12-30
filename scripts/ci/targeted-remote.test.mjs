@@ -140,42 +140,39 @@ test('用例 3：push 触发都有分支过滤且不匹配 whimwren-test/**；wo
   }
 });
 
-test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 WHIMWREN_CI_TARGETED_REMOTE（过渡期旧名 WHIMWREN_ 并存），值是 hosted；whimwren-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
+test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 WHIMWREN_CI_TARGETED_REMOTE，值是 hosted；whimwren-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
   const root = path.join(ROOT, '.github');
   const setters = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
-    .filter((file) => /(?:WHIMWREN|WHIMWREN)_CI_TARGETED_REMOTE/.test(readFileSync(file, 'utf8')))
+    .filter((file) => /WHIMWREN_CI_TARGETED_REMOTE/.test(readFileSync(file, 'utf8')))
     .map((file) => path.relative(root, file).replaceAll('\\', '/')).sort();
   assert.deepEqual(setters, ['workflows/whimwren-boarding.yml', 'workflows/' + WORKFLOW]);
-  // Whimwren 改名 B4：新名先设，旧名留给改名前的可信基线入口；两个名字各设一处。
-  const NAMES = ['WHIMWREN_CI_TARGETED_REMOTE', 'WHIMWREN_CI_TARGETED_REMOTE'];
+  const name = 'WHIMWREN_CI_TARGETED_REMOTE';
   const text = readWorkflow(WORKFLOW);
   const step = stepBlock(jobs(text).get('hosted'), 'Run the named files');
   assert.ok(step, '有运行步骤');
-  for (const name of NAMES) {
-    assert.ok(step.includes(`\n          ${name}: hosted\n`), `${name} 设在运行步骤的 env 里，值 hosted`);
-    assert.equal(text.split(name).length, 2, `whimwren-targeted-tests.yml 整份只设一处 ${name}`);
-  }
+  assert.ok(step.includes(`\n          ${name}: hosted\n`), `${name} 设在运行步骤的 env 里，值 hosted`);
+  assert.equal(text.split(name).length, 2, `whimwren-targeted-tests.yml 整份只设一处 ${name}`);
   assert.doesNotMatch(text, /github\.token|GH_TOKEN/, '托管作业不拿令牌');
   // K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）：whimwren-boarding.yml 的 affected-part 与 affected-part-windows
   // 两个运行步骤各设一处，值都是 hosted；设置方就这两个文件。
   const boarding = readWorkflow('whimwren-boarding.yml');
-  for (const name of NAMES) assert.equal(boarding.split(name).length, 3, `whimwren-boarding.yml 整份只设两处 ${name}`);
+  assert.equal(boarding.split(name).length, 3, `whimwren-boarding.yml 整份只设两处 ${name}`);
   for (const id of ['affected-part', 'affected-part-windows']) {
     const run = stepBlock(jobs(boarding).get(id), 'Run the affected files');
     assert.ok(run, `${id} 有运行步骤`);
-    for (const name of NAMES) assert.ok(run.includes(`\n          ${name}: hosted\n`), `${id} ${name} 设在运行步骤的 env 里，值 hosted`);
+    assert.ok(run.includes(`\n          ${name}: hosted\n`), `${id} ${name} 设在运行步骤的 env 里，值 hosted`);
   }
   // 任务 cebb0699：令牌只防跑候选代码的作业拿到。设 WHIMWREN_CI_TARGETED_REMOTE 的作业整块不见令牌；全文件引用令牌的
   // 只许 affected-plan 的两步实测秒数（只跑 trusted/ 下的脚本、令牌只在步骤 env、作业令牌只读），别处出现即红。
   const TOKEN = /github\.token|GH_TOKEN|GITHUB_TOKEN|secrets\./;
   const boardingJobs = jobs(boarding);
-  const runners = [...boardingJobs].filter(([, block]) => /(?:WHIMWREN|WHIMWREN)_CI_TARGETED_REMOTE/.test(block)).map(([id]) => id);
+  const runners = [...boardingJobs].filter(([, block]) => /WHIMWREN_CI_TARGETED_REMOTE/.test(block)).map(([id]) => id);
   assert.deepEqual(runners, ['affected-part', 'affected-part-windows'], '跑候选代码的作业就这两个');
   for (const id of runners) assert.doesNotMatch(boardingJobs.get(id), TOKEN, `${id}：跑候选代码的作业不拿令牌`);
   const plan = boardingJobs.get('affected-plan');
   assert.ok(plan, '有 affected-plan 作业');
-  assert.doesNotMatch(plan, /(?:WHIMWREN|WHIMWREN)_CI_TARGETED_REMOTE/, 'affected-plan 不跑候选代码');
+  assert.doesNotMatch(plan, /WHIMWREN_CI_TARGETED_REMOTE/, 'affected-plan 不跑候选代码');
   assert.deepEqual(childKeys(subBlock(plan, 'permissions') ?? '', 6), ['actions', 'contents'], 'affected-plan 令牌只有两项权限');
   assert.match(plan, /^ {6}actions: read$/m, 'actions 只读');
   assert.match(plan, /^ {6}contents: read$/m, 'contents 只读');

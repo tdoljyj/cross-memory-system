@@ -258,15 +258,11 @@ if (process.argv.includes('--run')) console.log('U4 marker ' + process.env.WHIMW
 `, { [COUNTER_TEST]: passing('U4 fixture') });
   const run = cli(trusted.selector, RUN_COUNTER(candidate.root));
   assert.equal(run.status, 0, outputOf(run));
-  // Whimwren 改名 B4: the candidate pass is marked under both names.
   assert.match(run.stdout, /^U4 marker 1 1$/m);
   assert.equal(groupLines(run.stdout).length, 2, outputOf(run));
-  // Either name alone marks a candidate pass (the old one from a trusted entry that predates the rename).
-  for (const name of ['WHIMWREN_CI_CANDIDATE_PASS', 'WHIMWREN_CI_CANDIDATE_PASS']) {
-    const marked = cli(trusted.selector, RUN_COUNTER(candidate.root), { [name]: '1' });
-    assert.equal(marked.status, 0, outputOf(marked));
-    assert.equal(groupLines(marked.stdout).length, 1, `${name}: ${outputOf(marked)}`);
-  }
+  const marked = cli(trusted.selector, RUN_COUNTER(candidate.root), { WHIMWREN_CI_CANDIDATE_PASS: '1' });
+  assert.equal(marked.status, 0, outputOf(marked));
+  assert.equal(groupLines(marked.stdout).length, 1, outputOf(marked));
 });
 
 test('U5 可信入口失败时不启动候选入口', (t) => {

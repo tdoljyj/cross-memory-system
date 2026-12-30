@@ -538,11 +538,8 @@ test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数
   for (const [job, name] of [['affected-part', 'linux'], ['affected-part-windows', 'windows']]) {
     const run = jobs.get(job).split(/\n {6}- name: /).find((step) => step.startsWith('Run the affected files'));
     assert.ok(run, `${job} 没有 Run the affected files 步`);
-    // Whimwren 改名 B4：新名先设，旧名过渡期同值。
-    for (const variable of ['WHIMWREN_SHARD_SECONDS_JSON', 'WHIMWREN_SHARD_SECONDS_JSON']) {
-      assert.match(run, new RegExp(`\\n {10}${variable}: \\$\\{\\{ needs\\.affected-plan\\.outputs\\.${name}_seconds \\}\\}\\r?\\n`),
-        `${job} 的 Run 步没从 affected-plan 的输出设 ${variable}`);
-    }
+    assert.match(run, new RegExp(`\\n {10}WHIMWREN_SHARD_SECONDS_JSON: \\$\\{\\{ needs\\.affected-plan\\.outputs\\.${name}_seconds \\}\\}\\r?\\n`),
+      `${job} 的 Run 步没从 affected-plan 的输出设 WHIMWREN_SHARD_SECONDS_JSON`);
   }
   // 计划 JSON 的 seconds：用了实测表就是那张表，用仓库表就是 null（执行端拿到空值，同样退回仓库表）。
   const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-seconds-out-'));

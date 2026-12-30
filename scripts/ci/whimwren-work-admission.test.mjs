@@ -304,14 +304,6 @@ function fakeFetch(script) {
       responder = { body: { status: "ahead", files: [] } };
     }
     if (!responder && /\/branches\/[^/]+$/.test(call.url)) responder = { body: { name: "main", commit: { sha: TIP } } };
-    // B4 批三 PR-α（双认）：准入与必需检查工作流的新文件名也查；用例只给旧名脚本时，新文件按“没有运行”回答，旧断言照旧。
-    if (!responder) {
-      const aliasUrl = call.url.replace("/actions/workflows/whimwren-work-admission.yml/runs", "/actions/workflows/whimwren-work-admission.yml/runs")
-        .replace("/actions/workflows/whimwren-required-tests-windows.yml/runs", "/actions/workflows/whimwren-required-tests-windows.yml/runs")
-        .replace("/actions/workflows/whimwren-required-tests.yml/runs", "/actions/workflows/whimwren-required-tests.yml/runs");
-      if (aliasUrl !== call.url && Object.keys(script).some((k) => k.startsWith(`${method} `) && aliasUrl.startsWith(k.slice(method.length + 1))))
-        responder = { body: { total_count: 0, workflow_runs: [], check_runs: [] } };
-    }
     if (!responder) return { ok: false, status: 599, headers: { get: () => null }, json: async () => ({ error: `unscripted ${call.url}` }), text: async () => "" };
     const result = typeof responder === "function" ? responder(call) : responder;
     const status = result.status ?? 200;
@@ -648,7 +640,6 @@ test("public Supabase config: repository file by default, env override only as a
   assert.equal(fromFile.url, PUBLIC.url);
 });
 
-// Whimwren 改名 B4：其余旧名读取也先认 WHIMWREN_<名>（非空就用），旧的 WHIMWREN_ 名兜底。
 test("settings: each WHIMWREN_ setting is read", async () => {
   // Public Supabase config.
   assert.deepEqual(resolvePublicSupabaseConfig({ WHIMWREN_SUPABASE_URL: "https://new.test/", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_new" }, null),
@@ -4859,22 +4850,13 @@ for (const [label, workflow] of [['T1 Linux', 'whimwren-required-tests.yml'], ['
   });
 }
 
-// 审查 M5（B4 批三 PR-α 双认）：改名后的必需测试文件（whimwren-required-tests*.yml）的 main 推送同样走树复用，
-// 查的是新文件自己的 PR 运行。修前红：mainPushTreeReuse 拿裸文件名查只有旧键的 TARGETS，新名直接不复用（NOT_APPLICABLE）。
-for (const [label, workflow, renamed] of [['Linux', 'whimwren-required-tests.yml', 'whimwren-required-tests.yml'],
-  ['Windows', 'whimwren-required-tests-windows.yml', 'whimwren-required-tests-windows.yml']]) {
-  test(`双认 ${label}: the main push of ${renamed} reuses the head's passing run of the same tree`, async () => {
-    const ctx = treeReuseCase(workflow, (c) => {
-      c.env.GITHUB_WORKFLOW_REF = c.env.GITHUB_WORKFLOW_REF.replace(workflow, renamed);
-      for (const run of [c.w.push_run, ...c.w.runs.workflow_runs]) if (typeof run?.path === 'string') run.path = run.path.replace(workflow, renamed);
-      const runs = c.routes[c.runsRoute];
-      delete c.routes[c.runsRoute];
-      c.runsRoute = c.runsRoute.replace(workflow, renamed);
-      c.routes[c.runsRoute] = runs;
-    });
+// 审查 M5：必需测试文件（whimwren-required-tests*.yml）的 main 推送走树复用，查的是这个文件自己的 PR 运行。
+for (const [label, workflow] of [['Linux', 'whimwren-required-tests.yml'], ['Windows', 'whimwren-required-tests-windows.yml']]) {
+  test(`${label}: the main push of ${workflow} reuses the head's passing run of the same tree`, async () => {
+    const ctx = treeReuseCase(workflow);
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
-    assert.ok(ctx.calls.some((url) => url.includes(`/actions/workflows/${renamed}/runs`)), JSON.stringify(ctx.calls));
+    assert.ok(ctx.calls.some((url) => url.includes(`/actions/workflows/${workflow}/runs`)), JSON.stringify(ctx.calls));
   });
 }
 
@@ -5341,11 +5323,7 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   // The main ruleset's required checks as recorded with the fixture (rules/branches/main, 2026-11-19).
   const actionsBound = TREE_REUSE.required_checks.filter((check) => check.integration_id === 15368).map((check) => check.context);
   assert.ok(actionsBound.length >= 4);
-  // Whimwren rename B4-2: the recorded ruleset (2026-11-19) still lists the old name whimwren-cloud-tests; the check the
-  // table now publishes for it is whimwren-cloud-tests, so the old name counts as covered by its successor.
-  // 临时豁免：Whimwren B8 删旧名后撤（改录新规则集快照、删掉这条 renamed 映射）。
-  const renamed = { "whimwren-cloud-tests": "whimwren-cloud-tests" };
-  for (const check of actionsBound) assert.ok(covered.has(check) || covered.has(renamed[check] ?? ""), `required check ${check} is covered`);
+  for (const check of actionsBound) assert.ok(covered.has(check), `required check ${check} is covered`);
 });
 
 // Guards: each one must still run the heavy jobs.

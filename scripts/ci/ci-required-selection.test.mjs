@@ -2220,15 +2220,14 @@ test('d44964d4 the identity gh/ directory survives an external empty-directory c
 });
 
 // Codex review 4: the required checks start the TRUSTED BASE's selector, which may predate the marker: every workflow step that
-// runs suites through it sets the marker itself: WHIMWREN_UNDER_TEST, and the old WHIMWREN_UNDER_TEST for a base that predates it.
-test('every workflow step that runs suites through the selector sets WHIMWREN_UNDER_TEST and WHIMWREN_UNDER_TEST', () => {
+// runs suites through it sets the marker itself.
+test('every workflow step that runs suites through the selector sets WHIMWREN_UNDER_TEST', () => {
   let steps = 0;
   for (const name of readdirSync(inRoot('.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f))) {
     const text = readFileSync(inRoot('.github', 'workflows', name), 'utf8');
     for (const step of text.split(/\n(?=\s*- (?:name|uses|id):)/)) {
       if (!/ci-required-selection\.mjs --run|"\$SELECTOR" --run/.test(step)) continue;
       steps += 1;
-      assert.match(step, /\n\s+WHIMWREN_UNDER_TEST: "1"\n/, `${name}: ${step.trim().split('\n')[0]}`);
       assert.match(step, /\n\s+WHIMWREN_UNDER_TEST: "1"\n/, `${name}: ${step.trim().split('\n')[0]}`);
     }
   }
@@ -3331,10 +3330,6 @@ test('WHIMWREN_CI_HOST_LACKS reaches every node --test command of a suite, the r
   const lacking = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, 'resident-node');
   assert.equal(lacking.calls.length, plain.calls.length);
   for (const argv of lacking.calls) assert.equal(argv.filter((arg) => arg.startsWith('--test-skip-pattern')).length, 1, argv.slice(0, 4).join(' '));
-  // Whimwren 改名 B4：旧名 WHIMWREN_CI_HOST_LACKS 兜底，新名为空时也用旧名。
-  for (const env of [{ WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, { WHIMWREN_CI_HOST_LACKS: '', WHIMWREN_CI_HOST_LACKS: 'non-elevated' }]) {
-    assert.deepEqual(hostLacksArgv(env, 'resident-node').calls, lacking.calls, JSON.stringify(env));
-  }
 });
 
 test('a WHIMWREN_CI_HOST_LACKS value the entry does not know runs nothing (exit 2) and names the known ones', async () => {
@@ -3344,10 +3339,10 @@ test('a WHIMWREN_CI_HOST_LACKS value the entry does not know runs nothing (exit 
     assert.deepEqual(calls, [], `${value}: no command starts`);
     assert.ok(lines.some((line) => line.includes('WHIMWREN_CI_HOST_LACKS') && line.includes('non-elevated')), lines.join('\n'));
   }
-  // The refusal names the variable it read: an old-name value is named by its old name.
-  const legacy = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: 'tpm' });
-  assert.equal(legacy.status, 2);
-  assert.ok(legacy.lines.some((line) => line.includes('WHIMWREN_CI_HOST_LACKS=tpm')), legacy.lines.join('\n'));
+  // The refusal names the variable it read.
+  const named = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: 'tpm' });
+  assert.equal(named.status, 2);
+  assert.ok(named.lines.some((line) => line.includes('WHIMWREN_CI_HOST_LACKS=tpm')), named.lines.join('\n'));
   // The job step (--run-selected) refuses before any suite, and says so in the step summary.
   const ran = [];
   const summary = [];

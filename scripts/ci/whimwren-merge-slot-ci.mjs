@@ -204,8 +204,7 @@ const INDEPENDENT_EXTERNAL_ID = new RegExp("^independent-ci:(?:" + [
   "native-work-admission:v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}",
   "control:(control-admission|control-merge-slot):v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}",
 ].join("|") + ")$");
-// Whimwren rename B7 step 3: App 5368905's writers post the new names, so its checks are read under the new names only
-// (the old names whimwren-admission-verified, whimwren-merge-slot and whimwren-work-admission are refused).
+// Whimwren rename B7 step 3: App 5368905's writers post the new names, so its checks are read under the new names only.
 const INDEPENDENT_CONTROL_ROLE = Object.freeze({ "whimwren-admission-verified": "control-admission", "whimwren-merge-slot": "control-merge-slot" });
 const INDEPENDENT_WORK_ADMISSION = Object.freeze(["whimwren-work-admission"]);
 export function independentCheckBindsPullRequest(check, { headSha, prNumber, repository } = {}) {

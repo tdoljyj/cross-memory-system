@@ -51,7 +51,7 @@ home-primary / Turing
    capacity: compact-v1
 ```
 
-Runner names, roots (`C:\whimwren-ci\runner-<slot>`) and Windows service names use the Whimwren prefix. A runner registered before the rename (`whimwren-ci-<slot>` under `C:\whimwren-ci`) is retired by `bootstrap-windows-runner.ps1 -ReplaceExisting` (Windows: removal token or service delete, `.env` carried over) or `bootstrap-linux-runner.sh --replace` (Linux: service uninstalled, removal token or local registration moved aside) when the slot is registered again under its new name. Workflows still route on the `clued` label and some still name the old runners until their own change; registration keeps both `whimwren` and `clued` labels.
+Runner names, roots (`C:\whimwren-ci\runner-<slot>`) and Windows service names use the Whimwren prefix. A runner registered before the rename (`clued-ci-<slot>` under `C:\clued-ci`) is retired by `bootstrap-windows-runner.ps1 -ReplaceExisting` (Windows: removal token or service delete, `.env` carried over) or `bootstrap-linux-runner.sh --replace` (Linux: service uninstalled, removal token or local registration moved aside) when the slot is registered again under its new name. Workflows still route on the `clued` label and some still name the old runners until their own change; registration keeps both `whimwren` and `clued` labels.
 
 Runtime online/busy state is intentionally **not** stored in Git. The inventory records desired identity and capabilities; GitHub remains the runtime status surface.
 
@@ -89,7 +89,7 @@ After saving the Work task, run the transport once with `--force-event` to publi
 
 The `Clued CI Health Anomaly` Work task uses platform runtime defaults for model and reasoning effort: both are **unfixed**. Do not select or claim a specific model for that task. This repository cannot set or verify ChatGPT-side model fields. Its Work path does not use the OpenAI API and must not request or create an API key.
 
-An explicit OpenAI API fallback is included but disabled by default. Set repository variable `WHIMWREN_CI_HEALTH_ANALYSIS_MODE=openai_api` (named `WHIMWREN_CI_HEALTH_ANALYSIS_MODE` before the Whimwren rename) and add an `OPENAI_API_KEY` secret only after deliberately choosing API billing. That path calls `gpt-6-luna` with low reasoning, and it still runs only for `notify_model=true`. The repository does not create, infer, or require an API key for the default ChatGPT Work transport.
+An explicit OpenAI API fallback is included but disabled by default. Set repository variable `WHIMWREN_CI_HEALTH_ANALYSIS_MODE=openai_api` and add an `OPENAI_API_KEY` secret only after deliberately choosing API billing. That path calls `gpt-6-luna` with low reasoning, and it still runs only for `notify_model=true`. The repository does not create, infer, or require an API key for the default ChatGPT Work transport.
 
 Do not leave the ChatGPT Work path active when deliberately switching to `openai_api`; one anomaly should have one analysis owner.
 
@@ -118,7 +118,7 @@ Required:
 - Python 3.12
 - custom labels: `whimwren,pool-general,trust-internal,site-<site>,cap-python312` (the retired `clued` label is no longer registered; `validate_node_profiles.py` refuses it)
 - Node.js 24 is optional; advertise `cap-node24` only after verification
-- dedicated standard `whimwren-runner` account (named `whimwren-runner` before the Whimwren rename; same account, renamed) and automatic Windows service; the host watchdog reports that service and never starts a personal-account listener
+- dedicated standard `whimwren-runner` account and automatic Windows service; the host watchdog reports that service and never starts a personal-account listener
 
 The Windows bootstrap resolves Python and optional Node shims, but is a base installer rather than proof of the final dedicated-account/ACL/disable-update contract. Validate the actual service account and service-visible native runtimes before activation; personal WindowsApps aliases or an interactive terminal are not service evidence.
 

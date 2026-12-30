@@ -52,11 +52,11 @@ test('门的输入里的 commit 不是这次的 commit 时整条不填：门只�
     answer(String(url).endsWith('SHA256SUMS') ? sums : bytes), isAncestor: () => true }), /FLEET_ACCEPT_REQUEST_COMMIT/);
 });
 
-// Whimwren 改名（B4，数据库合约名）：已发布的请求按 sha256 钉在 Release 上，永远是旧名；新包的请求以后写新名。两个名字都收，别的名字拒。
-test('改名过渡：接受请求的合约名新旧都收，第三个名字拒', async () => {
+// Whimwren 改名（B4，数据库合约名）：改名前发布的请求按 sha256 钉在 Release 上，一直是旧名；新包的请求写新名。两个名字都收，别的名字拒。
+test('改名过渡：接受请求的合约名收新名，也收改名前发布的旧名，第三个名字拒', async () => {
   const { REQUEST_CONTRACTS } = await import('./whimwren-fleet-accept.mjs');
-  assert.deepEqual(REQUEST_CONTRACTS, ['whimwren.independent-ci.fleet-node-acceptance-request/1', 'whimwren.independent-ci.fleet-node-acceptance-request/1']);
-  for (const [contract, ok] of [[REQUEST_CONTRACTS[1], true], ['other.independent-ci.fleet-node-acceptance-request/1', false]]) {
+  assert.deepEqual(REQUEST_CONTRACTS, ['whimwren.independent-ci.fleet-node-acceptance-request/1', 'clued.independent-ci.fleet-node-acceptance-request/1']);
+  for (const [contract, ok] of [[REQUEST_CONTRACTS[0], true], [REQUEST_CONTRACTS[1], true], ['other.independent-ci.fleet-node-acceptance-request/1', false]]) {
     const r = release('g000022');
     const bytes = Buffer.from(JSON.stringify({ ...r.request, contract }));
     const sums = Buffer.from(`${ARCHIVE}  fleet-node-g000022.tar\n`);

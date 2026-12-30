@@ -16,7 +16,7 @@
 
 ## 2. 接受文件（Owner 接受一次，全体适用）
 
-`fleet-node-<version>.acceptance.json`，合同 `whimwren.independent-ci.fleet-node-acceptance/1`（改名前的旧名 `whimwren.independent-ci.fleet-node-acceptance/1` 仍可读）：
+`fleet-node-<version>.acceptance.json`，合同 `whimwren.independent-ci.fleet-node-acceptance/1`（改名前封存的用旧品牌前缀，仍可读）：
 
 ```
 { "contract", "version", "archive_sha256", "commit", "repository": "<owner/name，等于 record 的仓库>",

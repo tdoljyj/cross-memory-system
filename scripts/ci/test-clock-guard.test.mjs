@@ -502,8 +502,6 @@ test('the guard environment and what counts as test code', () => {
   const env = clockGuardEnv({ root: REPO, record: path.join(REPO, 'r.jsonl') });
   assert.equal(env.NODE_OPTIONS, `--import=${GUARD_URL}`);
   assert.equal(env.WHIMWREN_CLOCK_ROOT, REPO);
-  assert.equal(env.WHIMWREN_CLOCK_ROOT, REPO, 'both names while a guard that predates the rename reads only the old one');
-  assert.equal(env.WHIMWREN_CLOCK_RECORD, path.join(REPO, 'r.jsonl'));
   assert.equal(env.WHIMWREN_CLOCK_RECORD, path.join(REPO, 'r.jsonl'));
   assert.equal(testFileKind('apps/x/tests/a.mjs'), 'js');
   assert.equal(testFileKind('scripts/ci/x.test.mjs'), 'js');

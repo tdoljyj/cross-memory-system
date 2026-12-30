@@ -592,7 +592,6 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
 REQUIRED_CHECK_NAMES = frozenset({
     "gitleaks", "trivy", "whimwren-work-admission", "whimwren-admission-verified",
     "whimwren-merge-slot", "contract-placement",
-    "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot",
 })
 
 # These existing heartbeat arrays contain literal self-hosted/trust-internal
