@@ -88,6 +88,7 @@ import {
   RESPONSE_REMINDERS_OAUTH_TOOL, RESPONSE_REMINDERS_RPC, readResponseReminders, responseRemindersEnabled,
   withResponseReminders, type ResponseReminderFeatureEnv,
 } from "./response-reminders";
+import { withNewDecisionsFirst } from "./decision-notices";
 import {
   INTEGRATION_REQUEST_RULE_REJECTIONS,
   integrationBootstrap,
@@ -2860,7 +2861,7 @@ async function callTool(
     // The script identity register answers a pending request with a top-level confirm_path.
     : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: captured }, new URL(request.url).origin) as { request: unknown }).request
       : captured;
-  const answer = reminders ? withResponseReminders(result, await reminders) : result;
+  const answer = withNewDecisionsFirst(name, reminders ? withResponseReminders(result, await reminders) : result);
   return {
     content: [{ type: "text", text: JSON.stringify(answer) }],
     structuredContent: answer,

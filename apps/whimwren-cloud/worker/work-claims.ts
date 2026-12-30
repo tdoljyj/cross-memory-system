@@ -4,6 +4,7 @@
 // Worker before the migration is applied changes nothing.
 
 import { LEASE_KEY_PATTERN } from "./credential-prefix";
+import { decisionAnswersSchema } from "./decision-notices";
 
 export interface WorkClaimFeatureEnv {
   WHIMWREN_WORK_CLAIMS_V1?: string;
@@ -92,6 +93,7 @@ const renewProperties = {
   holder_client: holderClient, holder_session_title: holderSessionTitle,
   shorten_seconds: { type: "integer", minimum: 60, maximum: 7200, description: "With action shorten_lease: the new remaining lease length in seconds from now. It must be strictly shorter than the current lease and is refused while an open pull request this claim served exists." },
   ...headAuthorization,
+  decision_answers: { ...decisionAnswersSchema, description: "With action authorize_head: your answers to the decisions listed in new_decisions, when the project has that check on." },
 } as const;
 // Each alternative is a complete object: Hosts that normalize alternatives
 // independently must preserve the surrounding business properties. anyOf
@@ -172,6 +174,7 @@ export const workClaimTools = [
         scope, task_id: uuid, write_set: writeSet, trigger_refs: triggerRefs, idempotency_key: idempotencyKey,
         base_commit: baseCommit, holder_session_ref: holderSessionRef, holder_label: holderLabel,
         holder_client: holderClient, holder_session_title: holderSessionTitle, budget, lease_seconds: leaseSeconds,
+        decision_answers: decisionAnswersSchema,
       },
       additionalProperties: false,
     },
@@ -241,6 +244,7 @@ export const workClaimTools = [
         scope, claim_id: uuid, idempotency_key: idempotencyKey, write_set: writeSet, trigger_refs: triggerRefs,
         base_commit: baseCommit, holder_session_ref: holderSessionRef, holder_label: holderLabel,
         holder_client: holderClient, holder_session_title: holderSessionTitle, budget, lease_seconds: leaseSeconds,
+        decision_answers: decisionAnswersSchema,
       },
       additionalProperties: false,
     },

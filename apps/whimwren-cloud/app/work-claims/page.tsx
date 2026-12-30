@@ -36,6 +36,8 @@ const MESSAGES: Record<string, string> = {
   confirmation_token_binding_mismatch: "确认与当前登录会话或预览内容不一致，请重新开始。",
   confirmation_view_stale: "认领在两步之间被改过（范围或持有者变了），请重新点“交给新会话”。",
   work_claim_handover_setting_version_conflict: "设置已在别处改变，请刷新后再操作。",
+  decision_notice_setting_version_conflict: "设置已在别处改变，请刷新后再操作。",
+  decision_notice_block_not_available: "“拦”还没开放，目前最多选“只提醒”。",
   work_claim_handover_not_ready: "自动交接正在完成上线核验，暂时不可用。",
   work_claim_handover_text_already_delivered: "交接文字只显示一次，无法再次显示。如果还没交给新会话，请再点一次“交给新会话”，之前那段会作废。",
   work_claim_unconfirmed: "这条认领还没确认收到钥匙，暂时不能交接。没确认的话，到时间会自动作废。",
@@ -79,6 +81,17 @@ const BEIJING = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", ye
 function beijing(value: unknown) {
   const ms = Date.parse(text(value));
   return Number.isFinite(ms) ? BEIJING.format(new Date(ms)) + "（北京时间）" : "";
+}
+// Whether new decisions are put in front of the work they concern, per project (plan v0.4 §4).
+type NoticeMode = "off" | "remind" | "block";
+interface NoticeProject { context_key: string; name: string; mode: NoticeMode; version: number }
+interface NoticeSettings { blockAvailable: boolean; projects: NoticeProject[] }
+const NOTICE_MODES: [NoticeMode, string][] = [["off", "关"], ["remind", "只提醒"], ["block", "拦"]];
+function noticeProject(value: unknown): NoticeProject {
+  if (!object(value) || !NOTICE_MODES.some(([mode]) => mode === value.mode) || !Number.isSafeInteger(value.version)
+    || !text(value.context_key)) throw new RequestFailure("设置结果尚未确认，请刷新后核对。", true);
+  return { context_key: text(value.context_key), mode: value.mode as NoticeMode, version: Number(value.version),
+    name: value.context_key === "global" ? "总体规划" : text(value.name) || text(value.context_key) };
 }
 const STATES: Record<string, string> = { ACTIVE: "有效", DRAINING: "收尾中", RELEASED: "已释放", EXPIRED: "已过期", SUPERSEDED: "被接管" };
 const OUTCOMES: Record<string, string> = { completed: "完成", abandoned: "放弃" };
@@ -143,6 +156,7 @@ export default function WorkClaimsPage() {
   const [handed, setHanded] = useState<Handed | null>(null);
   const [handoverSetting, setHandoverSetting] = useState<HandoverSetting | null>(null);
   const [pendingHandover, setPendingHandover] = useState<PendingHandover | null>(null);
+  const [notices, setNotices] = useState<NoticeSettings | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -160,7 +174,7 @@ export default function WorkClaimsPage() {
       if (!changed) return;
       ++epoch.current;
       setClaims(null); setEnded([]); setShowEnded(false); setIssued(null); setHanded(null); setError(""); setNotice(""); setWorking(false);
-      setHandoverSetting(null); setPendingHandover(null);
+      setHandoverSetting(null); setPendingHandover(null); setNotices(null);
     });
     return () => { disposed = true; ++lifetime.current; data.subscription.unsubscribe(); };
   }, []);
@@ -216,6 +230,41 @@ export default function WorkClaimsPage() {
     } catch (failure) {
       if (epoch.current === generation) {
         setHandoverSetting(null);
+        setError(failure instanceof RequestFailure ? failure.message : "设置结果尚未确认，请刷新后核对。");
+      }
+    } finally { if (epoch.current === generation) setWorking(false); }
+  }
+
+  async function loadNotices() {
+    if (!current.current || working) return;
+    const generation = epoch.current;
+    setWorking(true); setError("");
+    try {
+      const value = await rpc("whimwren_decision_notice_setting_v1", {});
+      if (epoch.current !== generation) return;
+      setNotices({ blockAvailable: value.block_available === true,
+        projects: (Array.isArray(value.projects) ? value.projects : []).map(noticeProject) });
+    } catch (failure) {
+      if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : "暂时无法读取新决定提醒的设置。");
+    } finally { if (epoch.current === generation) setWorking(false); }
+  }
+
+  async function changeNotice(project: NoticeProject, mode: NoticeMode) {
+    if (!current.current || working || mode === project.mode) return;
+    const generation = epoch.current;
+    setWorking(true); setError("");
+    try {
+      const value = await rpc("whimwren_decision_notice_setting_set_v1",
+        { context_key: project.context_key, mode, base_version: project.version });
+      if (epoch.current !== generation) return;
+      const saved = noticeProject({ ...value, name: project.name });
+      setNotices(before => before && { ...before,
+        projects: before.projects.map(item => item.context_key === saved.context_key ? { ...saved, name: project.name } : item) });
+      setNotice(project.name + "：新决定提醒已设为“" + NOTICE_MODES.find(([key]) => key === saved.mode)?.[1] + "”。");
+    } catch (failure) {
+      if (epoch.current === generation) {
+        // The list may be behind: read it again before the next change.
+        setNotices(null);
         setError(failure instanceof RequestFailure ? failure.message : "设置结果尚未确认，请刷新后核对。");
       }
     } finally { if (epoch.current === generation) setWorking(false); }
@@ -308,6 +357,19 @@ export default function WorkClaimsPage() {
           : <p role="status">自由交接：设置读取中，当前无法修改。</p>}
         <p className="context-muted">默认开启。允许已获授权的 Agent 通过 Whimwren 直接交接认领，无需你复制钥匙。关闭后，新的自动交接会被服务拒绝。</p>
         {handoverSetting && !handoverSetting.available && <p role="status">自由交接尚未开放，设置会在开放后生效。</p>}
+      </section>
+      <section aria-label="新决定提醒设置">
+        <h2>新决定提醒</h2>
+        <p className="context-muted">你定了新决定后，正在做相关任务的 Agent 会在认领、授权提交、关任务和写方案时看到它，并回答“改了、以后改、无关”。“只提醒”从不拦人；只有你能在这里改。</p>
+        {!notices ? <button type="button" disabled={working} onClick={() => void loadNotices()}>查看和修改各项目的设置</button> : <>
+          {!notices.blockAvailable && <p role="status">“拦”还没开放，目前最多选“只提醒”。</p>}
+          {notices.projects.map(project => <p key={project.context_key}><label>{project.name}{" "}
+            <select aria-label={project.name + "：新决定提醒"} value={project.mode} disabled={working}
+              onChange={event => void changeNotice(project, event.target.value as NoticeMode)}>
+              {NOTICE_MODES.map(([mode, label]) => <option key={mode} value={mode}
+                disabled={mode === "block" && !notices.blockAvailable}>{label}</option>)}
+            </select></label></p>)}
+        </>}
       </section>
       {pendingHandover && <section aria-label="交接处理中" role="status">
         <h2>交接处理中</h2><p>正在撤销旧会话的执行准入，完成后会显示交接文字。</p>

@@ -272,3 +272,29 @@ test('work claims page: a late setting result from another account cannot change
   assert.equal(f.nodes('input').find(n=>n.props.role==='switch').props.checked,true);
   assert.ok(f.text().includes('second-owner@example.test'));assert.ok(!f.text().includes('自由交接已关闭'));
 });
+
+test('work claims page: the new-decision setting is read on request, and block stays shut until it opens', async t => {
+  const f=fixture(PAGE);t.after(()=>f.unmount());await listed(f);
+  const before=f.calls.length,select=()=>f.nodes('select').find(n=>n.props['aria-label']==='Whimwren：新决定提醒');
+  assert.equal(f.calls.filter(c=>c.name.includes('decision_notice')).length,0,'nothing is asked on page load');
+  assert.equal(select(),undefined);
+  const project={context_key:'project:0597aa60-9b98-4da6-a4ab-63d7705b632f',name:'Whimwren',mode:'off',version:0};
+  const load=async block_available=>{f.button('查看和修改各项目的设置').props.onClick();
+    const call=f.calls.at(-1);assert.equal(call.name,'whimwren_decision_notice_setting_v1');
+    call.resolve({data:{status:'ok',block_available,projects:[project]},error:null});await f.settle();};
+  await load(false);
+  assert.equal(f.calls.length,before+1);assert.equal(select().props.value,'off');
+  const block=()=>f.nodes('option').find(n=>n.props.value==='block');
+  assert.equal(block().props.disabled,true);assert.ok(f.text().includes('“拦”还没开放'));
+  select().props.onChange({target:{value:'remind'}});f.render();
+  assert.equal(select().props.value,'off','no optimistic change');
+  assert.equal(f.calls.at(-1).name,'whimwren_decision_notice_setting_set_v1');
+  assert.deepEqual(plain(f.calls.at(-1).args),{p_input:{context_key:project.context_key,mode:'remind',base_version:0}});
+  f.calls.at(-1).resolve({data:{status:'committed',context_key:project.context_key,mode:'remind',version:1},error:null});await f.settle();
+  assert.equal(select().props.value,'remind');assert.ok(f.text().includes('Whimwren：新决定提醒已设为“只提醒”。'));
+  select().props.onChange({target:{value:'off'}});f.render();
+  assert.equal(f.calls.at(-1).args.p_input.base_version,1);
+  f.calls.at(-1).resolve({data:{status:'rejected',error_code:'decision_notice_setting_version_conflict'},error:null});await f.settle();
+  assert.equal(select(),undefined);assert.ok(f.text().includes('设置已在别处改变'));
+  await load(true);assert.equal(block().props.disabled,false);
+});

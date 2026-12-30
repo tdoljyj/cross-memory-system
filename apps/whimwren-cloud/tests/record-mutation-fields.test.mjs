@@ -205,3 +205,29 @@ test('the published tool shows what a close needs, as frozen in the baseline', a
   assert.equal(tool.description, frozen.description);
   assert.deepEqual(tool.inputSchema, frozen.inputSchema);
 });
+
+test('answers to new decisions reach the database unchanged, on the calls that may carry them', async () => {
+  const decision_answers = [{ decisions: [`${id}@3`], answer: 'later', note: 'PRIVATE', left_to: 'PRIVATE' }];
+  for (const input of [{ ...close, decision_answers }, { ...close, owner_decision: id }, { ...close, owner_decision: 'not_a_decision' }]) {
+    const { result, sent } = await send(input);
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(sent, [input]);
+  }
+  for (const wrong of [{ decision_answers: 'PRIVATE' }, { owner_decision: 'PRIVATE' }, { wording_only: 'PRIVATE' }]) {
+    const { result } = await send({ ...close, ...wrong });
+    assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
+  }
+});
+
+test('a resume states the new decisions before anything else', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ status: 'ok', checkpoint: null, new_decisions: { status: 'listed', count: 1, items: [] } });
+  try {
+    const response = await handle(new Request('https://whimwren.example/mcp', { method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer whimwren_bnd_${'f'.repeat(43)}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: { context_key: 'global' } } }) }), env);
+    const { result } = await response.json();
+    assert.equal(Object.keys(result.structuredContent)[0], 'new_decisions');
+    assert.ok(result.content[0].text.startsWith('{"new_decisions"'));
+  } finally { globalThis.fetch = original; }
+});
