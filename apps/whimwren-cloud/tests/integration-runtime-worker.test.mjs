@@ -169,7 +169,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
         assert.equal(body.contract_version, version);
         assert.equal(body.agent_contract_sha256, sha256);
         assert.equal(body.whimwren_components.versions['agent-contract'], String(version));
-        assert.equal('clued_components' in body, false);
+        assert.deepEqual(body.clued_components, body.whimwren_components);
         assert.equal('active_work_claims' in body, flag === 'true');
       }
     }

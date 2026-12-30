@@ -178,10 +178,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // The task board (Task 503ec706) only registers the whimwren_board_read tool; the C1 audit tool, RPC mapping, error
   // mapping and REST route are unchanged.
   // Prior pin (before the task board): 5262246b22d61807eb7918949486fe7c7c5d175793ad8d02b3c3a081e86c7e51.
-  // The stored-names change (1da2634c) only drops the duplicate clued_components field from the resume answer; the C1
-  // audit tool, RPC mapping, error mapping and REST route are unchanged.
-  // Prior pin (before it): a985049abac79a06bf660951a10e68350e854cbc4ff83e4a26dbd027e7e1fb21.
-  assert.equal(hash(workerSource),'28b83ae4f017c971d1211ccb4725775209222855854e8ce1e6e2c3b6180d532d');
+  assert.equal(hash(workerSource),'a985049abac79a06bf660951a10e68350e854cbc4ff83e4a26dbd027e7e1fb21');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
