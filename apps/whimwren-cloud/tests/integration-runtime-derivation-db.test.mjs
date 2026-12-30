@@ -1113,7 +1113,7 @@ function* p2Samples() {
 }
 
 test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-derivation-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-integration-derivation-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

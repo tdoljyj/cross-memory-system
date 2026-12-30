@@ -103,7 +103,7 @@ const freePort = () => new Promise((resolve, reject) => {
 export async function withCluster(label, body) {
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
   const parent = await realpath(os.tmpdir());
-  const directory = await mkdtemp(path.join(parent, `clued-schema-${label}-`));
+  const directory = await mkdtemp(path.join(parent, `whimwren-schema-${label}-`));
   const server = new EmbeddedPostgres({
     databaseDir: directory, user: 'postgres', password: createHash('sha256').update(directory).digest('hex'),
     port: await freePort(), persistent: false, postgresFlags: ['-c', 'io_method=sync'],
@@ -306,7 +306,7 @@ export function prepareReplay(steps, { skipped, substitutions, errors }) {
 }
 
 export async function runCheck({ repository, snapshot, catalogSql, baseMigrations, log = () => {} }) {
-  const report = { contract: 'clued.production-schema-drift-report.v1', status: 'FAIL', errors: [] };
+  const report = { contract: 'whimwren.production-schema-drift-report.v1', status: 'FAIL', errors: [] };
   if (snapshot?.contract !== SNAPSHOT_CONTRACT || !Array.isArray(snapshot.objects) || !Array.isArray(snapshot.applied)) {
     report.errors.push('snapshot_contract_invalid');
     return report;

@@ -51,7 +51,7 @@ async function expectCode(promise, code) {
 }
 
 test('S2c PR-2: identity, Installation Requests, claims, connections and ownership', { timeout: 1_800_000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-identity-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-integration-identity-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: sha(uid()),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, '-c', 'max_connections=60'],
@@ -103,7 +103,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     };
     const newUser = async () => {
       const id = uid();
-      await admin.query('insert into auth.users(id, email) values ($1, $2)', [id, `${id}@clued.test`]);
+      await admin.query('insert into auth.users(id, email) values ($1, $2)', [id, `${id}@whimwren.test`]);
       return id;
     };
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'], organization = null,
@@ -122,7 +122,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     };
     const issuer = sha('integration-identity-issuer');
     await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash, resource, name)
-      values ($1, 'https://clued.test/mcp', 'test issuer')`, [issuer]);
+      values ($1, 'https://whimwren.test/mcp', 'test issuer')`, [issuer]);
     const DEFAULT_ENTRIES = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read', 'write'] }];
     const oauthBinding = async (user, { client = 'client-a', scopes = ['context:read', 'context:write'],
       entries = DEFAULT_ENTRIES, createdAt = null, expiresAt = null, issuance = 'oauth' } = {}) => withOwnerWriter(user, async (currentProtocol) => {
@@ -131,14 +131,14 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       if (issuance === 'oauth') {
         request = (await admin.query(`insert into whimwren_private.authorization_requests_v12(owner_id, issuer_hash,
             request_digest, client_id, client_name, redirect_uri, resource, requested_scopes, eligible, status, binding_id)
-          values ($1, $2, $3, $4, $4, 'https://host.test/cb', 'https://clued.test/mcp', $5, '[]', 'approved', $6) returning id`,
+          values ($1, $2, $3, $4, $4, 'https://host.test/cb', 'https://whimwren.test/mcp', $5, '[]', 'approved', $6) returning id`,
         [user, issuer, sha(uid()), client, scopes, binding.id])).rows[0].id;
       }
       await admin.query(`insert into whimwren_private.authorizations_v12(binding_id, request_id, owner_id, client_id, client_name,
           resource, expires_at, created_at, issuance)
         values ($1, $2, $3, $4, $4, $5, coalesce($6, now() + interval '20 days'), coalesce($7, clock_timestamp()), $8)`,
       [binding.id, request, user, issuance === 'oauth' ? client : 'whimwren-headless',
-        issuance === 'oauth' ? 'https://clued.test/mcp' : 'whimwren:headless', expiresAt, createdAt, issuance]);
+        issuance === 'oauth' ? 'https://whimwren.test/mcp' : 'whimwren:headless', expiresAt, createdAt, issuance]);
       for (const entry of entries) {
         await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id, resource_kind, resource_id,
             environment, actions) values ($1, $2, $3, $4, $5)`,
@@ -1314,7 +1314,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const user = await newUser();
       const b = await oauthBinding(user, { client: `mat-${uid()}` });
       const id = (await install(b, { host: 'anthropic.claude', host_surface: 'chat' })).supplemental.integration_id;
-      // the Owner revokes the connection in Clued's connection page (manage_v12 revoke)
+      // the Owner revokes the connection in Whimwren's connection page (manage_v12 revoke)
       await admin.query('begin');
       await admin.query('set local role authenticated');
       await admin.query(`select set_config('request.jwt.claim.sub', $1, true)`, [user]);
@@ -1682,7 +1682,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
 // production-installed-shape), so whimwren_agent_bindings has no organization_id / expires_at there. The
 // PR-2 functions must run on that shape, not only compile.
 test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { timeout: 600_000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-prodshape-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-integration-prodshape-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: sha(uid()),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
@@ -1718,7 +1718,7 @@ test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { tim
       where attrelid = 'public.whimwren_agent_bindings'::regclass and attnum > 0 and not attisdropped`)).rows[0].c;
     assert.equal(columns.includes('organization_id'), false, 'the shape under test has no P5 columns');
     const user = uid();
-    await db.query('insert into auth.users(id, email) values ($1, $2)', [user, `${user}@clued.test`]);
+    await db.query('insert into auth.users(id, email) values ($1, $2)', [user, `${user}@whimwren.test`]);
     const binding = async (name) => {
       const token = `whimwren_bnd_${crypto.randomBytes(24).toString('hex')}`;
       const { rows } = await db.query(`insert into public.whimwren_agent_bindings(user_id, vendor, agent_name, token_hash)

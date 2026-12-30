@@ -471,7 +471,7 @@ export class SnapshotSession {
   }
   query(sql) {
     return new Promise((resolve, reject) => {
-      const marker = 'clued_backup_' + crypto.randomBytes(12).toString('hex');
+      const marker = 'whimwren_backup_' + crypto.randomBytes(12).toString('hex');
       const timer = setTimeout(() => { this.failed = true;
         const timeoutError = failure('SNAPSHOT_QUERY_TIMEOUT','Backup snapshot query timed out', { termination_requested:true });
         this.terminationRequested = true; finish(timeoutError);

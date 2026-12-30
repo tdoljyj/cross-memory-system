@@ -282,7 +282,7 @@ test("the Worker serves the contract and discovery at the whimwren_ paths and no
   const worker = await loadWorker();
   const [modern, legacy] = await Promise.all([
     worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), baseEnv, ctx),
-    worker.fetch(new Request("https://clued.test/clued-agent.md", { method: "GET" }), baseEnv, ctx),
+    worker.fetch(new Request("https://whimwren.test/clued-agent.md", { method: "GET" }), baseEnv, ctx),
   ]);
   assert.equal(modern.status, 200);
   assert.equal(legacy, null, "continuity no longer handles the legacy path; the Worker entry falls through to ordinary unknown-path handling");
@@ -294,7 +294,7 @@ test("the Worker serves the contract and discovery at the whimwren_ paths and no
   assert.equal(post.headers.get("allow"), "GET");
   const [discovery, legacyDiscovery, bootstrap] = await Promise.all([
     worker.fetch(new Request("https://whimwren.test/.well-known/whimwren-continuity"), baseEnv, ctx),
-    worker.fetch(new Request("https://clued.test/.well-known/clued-continuity"), baseEnv, ctx),
+    worker.fetch(new Request("https://whimwren.test/.well-known/clued-continuity"), baseEnv, ctx),
     worker.fetch(new Request("https://whimwren.test/v1/continuity/bootstrap"), baseEnv, ctx),
   ]);
   assert.equal(discovery.status, 200);

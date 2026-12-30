@@ -168,15 +168,15 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
   });
 }
 
-const focusedCloud = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "account-cloud";
-const focusedAdmin = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-admin";
-const focusedRead = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-read";
-const focusedOnboard = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-onboard";
-const focusedDirectoryMove = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-directory-move";
-const focusedAdopt = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-adopt";
-const focusedWorkClaim = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-work-claim";
-const focusedConnections = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-connections";
-const focusedAncestors = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-ancestors";
+const focusedCloud = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "account-cloud";
+const focusedAdmin = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-admin";
+const focusedRead = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-read";
+const focusedOnboard = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-onboard";
+const focusedDirectoryMove = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-directory-move";
+const focusedAdopt = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-adopt";
+const focusedWorkClaim = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-work-claim";
+const focusedConnections = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-connections";
+const focusedAncestors = process.env.WHIMWREN_RESOURCE_CENTER_DB_FOCUS === "storage-ancestors";
 const focused = focusedCloud || focusedAdmin || focusedRead || focusedOnboard
   || focusedDirectoryMove || focusedAdopt || focusedWorkClaim || focusedConnections || focusedAncestors;
 const bindingSchemas = focused ? ["production-no-legacy-expiry"] : ["legacy-expiry", "production-no-legacy-expiry"];
@@ -215,7 +215,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     const closeoutSql = await phase("databaseSetup", DATABASE_SETUP_LIMIT_MS, async (signal) => {
       preparingServer = true;
       try {
-        directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-resource-center-db-"));
+        directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-resource-center-db-"));
         signal.throwIfAborted();
         // Keep directory removal separate from the library's stop promise.
         server = newCluster({
@@ -940,7 +940,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         ...mutation, destination_path: "/elsewhere/topic",
       } }), { status: "denied", reason: "destination_outside_root" });
     });
-    await check("bindingProof", "a generic Clued hash cannot substitute for the dedicated Binding", async () => {
+    await check("bindingProof", "a generic Whimwren hash cannot substitute for the dedicated Binding", async () => {
       const generic = crypto.randomBytes(32).toString("hex");
       const denied = (await anon.query(
         "select public.whimwren_resource_center_authority_v1($1,$2::jsonb) value",
@@ -975,7 +975,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       } })).status, "resolved");
     });
     await check("hostWorkerChain", "temporary Host/Worker/DB chain denies read-only then atomically finalizes qualified create", async (child) => {
-      const tempParent = await fs.mkdtemp(path.join(os.tmpdir(), "clued-rc-acceptance-"));
+      const tempParent = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-rc-acceptance-"));
       child.after(() => removeTestDirectory(tempParent));
       const nativeRoot = path.join(tempParent, "Clued_资料中心");
       const nativeTrack = path.join(nativeRoot, "20_P_产品与体验");
@@ -1008,12 +1008,12 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       await gateway.connect();
       await gateway.query("set session authorization authenticator; set role clued_worker_gateway");
       await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
-      const workerEnv = { SUPABASE_URL: "https://storage.clued.test",
+      const workerEnv = { SUPABASE_URL: "https://storage.whimwren.test",
         WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
         ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } };
       const originalFetch = globalThis.fetch;
       globalThis.fetch = async (url, options) => {
-        assert.equal(new URL(String(url)).host, "storage.clued.test", "no external call");
+        assert.equal(new URL(String(url)).host, "storage.whimwren.test", "no external call");
         assert.match(String(url), /\/rpc\/whimwren_resource_center_(authority|write)_v1$/);
         if (new Headers(options.headers).get("authorization") !== `Bearer ${gatewayToken}`) {
           return Response.json({ code: "PGRST301", message: "invalid JWT" }, { status: 401 });
@@ -1072,7 +1072,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
             }
             return Response.json({ files: [] });
           },
-          authority_endpoint: "https://clued.test/v1/resource-center/authority",
+          authority_endpoint: "https://whimwren.test/v1/resource-center/authority",
           authority_binding_token: rawToken,
           authority_fetch: (url, options) => worker.fetch(
             new Request(url, options),
@@ -1103,7 +1103,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         assert.throws(() => createResourceCenterGoogleDriveWriterToolHost({
           ...hostOptions,
           ...createResourceCenterRecoveryStore(recoveryPath),
-          writer_endpoint: "https://clued.test/v1/resource-center/write", writer_binding_token: writerToken,
+          writer_endpoint: "https://whimwren.test/v1/resource-center/write", writer_binding_token: writerToken,
         }), /DRIVE_MOUNTED_WRITER_IDENTITY_UNQUALIFIED/);
         await assert.rejects(fs.stat(nativeTopic), { code: "ENOENT" });
         const attemptPath = path.join(tempParent, "provider-attempts.jsonl");
@@ -1117,7 +1117,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
           get_drive_credential: async () => ({ access_token: "native-create-test-token",
             scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly" }),
           ...createResourceCenterRecoveryStore(recoveryPath), ...attempts,
-          writer_endpoint: "https://clued.test/v1/resource-center/write", writer_binding_token: writerToken,
+          writer_endpoint: "https://whimwren.test/v1/resource-center/write", writer_binding_token: writerToken,
           drive_fetch: async (url, options) => {
             const parsed = new URL(url);
             if (parsed.pathname.endsWith("/generateIds")) return Response.json({ ids: ["native-id"] });
