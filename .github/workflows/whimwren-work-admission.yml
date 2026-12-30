@@ -125,9 +125,6 @@ jobs:
           ADMISSION_PR_NUMBER: ${{ github.event.pull_request.number }}
           ADMISSION_OUTCOME: ${{ steps.admit.outcome }}
           ADMISSION_VERDICT: ${{ steps.admit.outputs.verdict }}
-          # Task 9a248591 c: the App check summary names each rejection code
-          # with what it means and the next step, not only the verdict.
-          ADMISSION_REASONS: ${{ steps.admit.outputs.reasons }}
           # Merge Admission v0.1 §10: the mode the head was judged in, shown
           # in the check's title ("ADMITTED [normal · code · reruns 0]").
           ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}

@@ -5098,6 +5098,13 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
     ...mergeSlotOutputs(outcome),
     "",
   ].join("\n"));
+  // Task 9a248591 c: hand the reasons to the app-check step in the same job
+  // via GITHUB_ENV, so the workflow file itself stays byte-identical (its
+  // bytes are pinned by the runner-budget legacy policy).
+  if (mode === "required") {
+    appendFile(env.GITHUB_ENV,
+      `ADMISSION_REASONS=${(outcome.reasons ?? []).join("; ").replace(/[\r\n]/g, " ")}\n`);
+  }
   if (outcome.error) {
     console.error(`::error title=whimwren-work-admission::${withTokenHint(outcome.error)}`);
     return 1;

@@ -97,7 +97,7 @@ test("admission CLI honors configured proxy routing and preserves child exit sem
   const script = fileURLToPath(new URL("./whimwren-work-admission.mjs", import.meta.url));
   const source = { ...process.env, HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9",
     GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", WHIMWREN_DEFAULT_BRANCH: "main" };
-  for (const key of ["NODE_OPTIONS", "NODE_USE_ENV_PROXY", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"]) delete source[key];
+  for (const key of ["NODE_OPTIONS", "NODE_USE_ENV_PROXY", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_ENV"]) delete source[key];
   const admitted = spawnSync(process.execPath, [script, "--mode", "gate"], { env: source, encoding: "utf8" });
   assert.equal(admitted.error, undefined);
   if (!process.allowedNodeEnvironmentFlags.has("--use-env-proxy")) {
@@ -718,11 +718,12 @@ test("main: exit codes and outputs in the required and gate modes", async (t) =>
   const out = (name) => path.join(dir, name);
   const read = (name) => fs.readFileSync(out(name), "utf8");
 
-  let code = await main(["--mode", "required"], { ...base, GITHUB_OUTPUT: out("o1"), GITHUB_STEP_SUMMARY: out("s1") }, fakeFetch(rejected).fetchImpl);
+  let code = await main(["--mode", "required"], { ...base, GITHUB_OUTPUT: out("o1"), GITHUB_STEP_SUMMARY: out("s1"), GITHUB_ENV: out("e1") }, fakeFetch(rejected).fetchImpl);
   assert.equal(code, 1, "enforced + REJECTED fails the required check");
   assert.match(read("o1"), /^admitted=false$/m);
   assert.match(read("o1"), /^enforced=true$/m);
   assert.match(read("s1"), /claim_not_current/);
+  assert.match(read("e1"), /^ADMISSION_REASONS=claim_not_current$/m, "required mode hands reasons to the app-check step via GITHUB_ENV");
   assert.match(read("s1"), /\| `gitleaks\.yml` \| yes \| unfiltered \| completed \/ success \|/);
   assert.match(read("s1"), /\| `whimwren-cloud-node22-install\.yml` \| no \|/);
 
