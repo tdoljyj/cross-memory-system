@@ -12,6 +12,7 @@ import { fromLegacyDeep, legacyDigest } from './legacy-name-fixture.mjs';
 // the authorization database job already lists.
 import './owner-grants-admission-door-db.case.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixture.mjs';
 import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
@@ -232,6 +233,7 @@ test('owner grants: the release door is the database login, consumes by action a
     await addBinding('release2', userId, ['context:read', 'context:write']);
     const release2Role = await markRole('release2', 'release-door');
     for (const name of names.filter((name) => name >= RETIRE)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, Object.values(tokens));
       const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
       try { await admin.query(sql); } catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }

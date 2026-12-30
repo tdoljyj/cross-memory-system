@@ -43,7 +43,7 @@ jobs:
           node-version: 24.19.0
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
-      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 kooyumi-work-admission
+      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 whimwren-work-admission
       # check for this exact head, polled for at most 10 minutes; never on another App's check.
       - id: gate
         env:
@@ -96,7 +96,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/contract-build" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1
           node "$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild" apps/whimwren-cloud/worker/continuity.ts \
             --bundle --platform=node --format=esm --external:js-tiktoken/* \
-            --define:__CLUED_BUILD_SHA__="\"$CANDIDATE\"" --define:__WHIMWREN_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
+            --define:__WHIMWREN_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
       - name: Render all actual and synthetic contract parts
         run: node apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
       - name: Enforce placement and one-time production gate

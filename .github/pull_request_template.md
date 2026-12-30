@@ -29,5 +29,5 @@
      in scripts/ci/merge-admission-policy.mjs, plus config/merge-admission-policy.json and the paths it
      adds; see CONTRIBUTING.md, "Protected paths and Owner grants") needs an Owner grant for the exact
      head commit. -->
-Clued-Work-Claim: <claim_id>
-Clued-Work-Scope: project:<canonical_project_id>
+Whimwren-Work-Claim: <claim_id>
+Whimwren-Work-Scope: project:<canonical_project_id>
