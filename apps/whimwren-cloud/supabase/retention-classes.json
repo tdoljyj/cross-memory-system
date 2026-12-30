@@ -308,10 +308,6 @@
       "class": "state",
       "reason": "一次性盘点或迁移留档：盘点完成后不再增长"
     },
-    "whimwren_private.credential_upgrades_v2": {
-      "class": "state",
-      "reason": "排队表：凭据从 cv1 转 cv2 的待办，在同一事务提交时处理并删掉，平时为空"
-    },
     "whimwren_private.currentness_transport_attestations": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
@@ -528,10 +524,6 @@
     "whimwren_private.integrations_v1": {
       "class": "state",
       "reason": "绑定、凭据或身份：每个被绑定的对象一行，吊销即更新，随对象数有界"
-    },
-    "whimwren_private.issuer_credential_upgrades_v2": {
-      "class": "state",
-      "reason": "排队表：签发方凭据从 cv1 转 cv2 的待办，在同一事务提交时处理并删掉，平时为空"
     },
     "whimwren_private.issuer_credentials_v1": {
       "class": "state",
@@ -993,11 +985,19 @@
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
+    "whimwren_private.task_board_policy_v1": {
+      "class": "state",
+      "reason": "配置或策略：每个对象（用户、项目、节点、连接）一行，原地更新，随对象数有界"
+    },
     "whimwren_private.task_goal_delivery_acceptances_v1": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
     "whimwren_private.task_goal_delivery_completion_admissions_v1": {
+      "class": "ledger",
+      "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
+    "whimwren_private.task_occupancies_v1": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
@@ -1317,6 +1317,7 @@
     "decision_notice_setting": "evidence",
     "decision_supersede": "evidence",
     "work_claim": "evidence",
+    "task_occupancy_transfer": "evidence",
     "work_claim_expire": "evidence",
     "work_claim_release": "evidence",
     "work_claim_reject": "evidence",

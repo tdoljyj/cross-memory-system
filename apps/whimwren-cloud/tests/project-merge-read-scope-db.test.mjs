@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
@@ -134,7 +135,10 @@ before(async () => {
   await apply(migrationName);
   // Later migrations may change the answer on purpose, so the comparison is with this one only.
   loneAfter = await loneSearches();
-  for (const name of names.filter(name => name > migrationName)) await apply(name);
+  for (const name of names.filter(name => name > migrationName)) {
+    if (name === CV1_STOP) await testCredentialsToCv2(admin, [allToken]);
+    await apply(name);
+  }
 });
 
 after(async () => {

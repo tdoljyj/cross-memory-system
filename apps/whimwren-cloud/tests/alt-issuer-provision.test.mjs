@@ -12,7 +12,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import {
   validateMetadata, buildProvisionSql, buildVerificationSql, safeSummary,
-} from '../scripts/kooyumi-issuer-provision.mjs';
+} from '../scripts/alt-issuer-provision.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const resource = 'https://kooyumi.pixelgrav.com/mcp';

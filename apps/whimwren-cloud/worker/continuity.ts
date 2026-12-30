@@ -114,7 +114,7 @@ import { withSimilarTaskHints } from "./similar-tasks";
 import { confirmationHint, expectedRecordRequest, isRecordFieldError, isTrue, projectReceivedFields, receivedRecordFields, recordFieldFaults,
   RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
-import { boardRpcByTool, boardToolPolicies, boardTools } from "./board";
+import { boardRpcByTool, boardToolPolicies, boardTools, invalidWorkNextArguments } from "./board";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
 import { WHIMWREN_COMPONENTS_SCHEMA, WHIMWREN_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
@@ -146,7 +146,6 @@ import { contractIs, legacyContractId } from "./contract-id";
 // Whimwren rename: builds define __WHIMWREN_BUILD_SHA__; older build steps still define the old name,
 // so it is read second until they move.
 declare const __WHIMWREN_BUILD_SHA__: string | null;
-declare const __CLUED_BUILD_SHA__: string | null;
 
 const ALL_SCOPES = [
   "context:read",
@@ -296,8 +295,7 @@ function corsHeaders(request: Request) {
 }
 
 function buildSourceCommit(): string | null {
-  const supplied = typeof __WHIMWREN_BUILD_SHA__ === "string" ? __WHIMWREN_BUILD_SHA__
-    : typeof __CLUED_BUILD_SHA__ === "string" ? __CLUED_BUILD_SHA__ : null;
+  const supplied = typeof __WHIMWREN_BUILD_SHA__ === "string" ? __WHIMWREN_BUILD_SHA__ : null;
   return supplied !== null && /^[0-9a-f]{40}$/.test(supplied) ? supplied : null;
 }
 
@@ -2193,12 +2191,18 @@ async function callRpc(
   const supplied = typeof args === "object" && args ? args : {};
   // Hosts append reserved MCP annotations inside tool arguments. They are
   // transport context, never work-claim intent, authority or receiving proof
-  // (nor part of an Owner Pin, a custom priority request or a board read).
+  // (nor part of an Owner Pin, a custom priority request, a board read or a work next).
   // Keep the business RPC's strict allowlist and every other argument intact.
   const payload = (name in workClaimRpcByTool || name in boardRpcByTool || name === "whimwren_mtpe_owner_pin") && !Array.isArray(supplied)
     ? Object.fromEntries(Object.entries(supplied).filter(([key]) => key !== "_meta"))
     : name === "whimwren_project_mutate" ? withBooleanCreateConfirmation(supplied) : supplied;
   if (name === "whimwren_record_list") validateRecordListInput(payload);
+  if (name === "whimwren_work_next") {
+    const invalid = invalidWorkNextArguments(payload);
+    if (invalid.length) {
+      throw new HttpError(422, "Work next has invalid arguments.", {error_code: "invalid_input", invalid_fields: invalid});
+    }
+  }
   if (name === "whimwren_event_carrier_transition") validateEventCarrierTransitionInput(payload);
   if (name === "whimwren_record_mutate") validateRecordMutationInput(payload);
 
@@ -2878,10 +2882,10 @@ async function callTool(
 // ({status, error_code}, HTTP 200, no `error`); over MCP it is a tool error, as
 // on REST (m1HttpStatus). Only the top-level status counts, by exact value: a
 // verdict such as mtpe_validate "fail" or a rejected item inside a listing is
-// not a refusal. The export carries its Receipt nested. Work claims and agent
-// messages keep their structured-result refusals (Task 934d981c).
+// not a refusal. The export carries its Receipt nested. Work claims, work next and
+// agent messages keep their structured-result refusals (Task 934d981c, 503ec706).
 function writeRefused(name: string, result: unknown): boolean {
-  if (name in workClaimRpcByTool || name in agentMessageRpcByTool) return false;
+  if (name in workClaimRpcByTool || name in agentMessageRpcByTool || name === "whimwren_work_next") return false;
   if (!result || typeof result !== "object" || Array.isArray(result)) return false;
   const body = result as Record<string, unknown>;
   const receipt = name === "whimwren_canonical_export" && body.receipt && typeof body.receipt === "object"
@@ -2930,10 +2934,7 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
 function withComponentVersions(name: string, value: unknown): unknown {
   if (name !== "whimwren_session_resume" || !value || typeof value !== "object" || Array.isArray(value)) return value;
   if ((value as Record<string, unknown>).error) return value;
-  // Whimwren rename: whimwren_components is the field; clued_components repeats it until installed
-  // version-check hooks read the new name.
-  const components = whimwrenComponents();
-  return { ...(value as Record<string, unknown>), whimwren_components: components, clued_components: components,
+  return { ...(value as Record<string, unknown>), whimwren_components: whimwrenComponents(),
     contract_version: AGENT_CONTRACT_VERSION, agent_contract_sha256: AGENT_CONTRACT_SHA256 };
 }
 

@@ -178,7 +178,11 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // The task board (Task 503ec706) only registers the whimwren_board_read tool; the C1 audit tool, RPC mapping, error
   // mapping and REST route are unchanged.
   // Prior pin (before the task board): 5262246b22d61807eb7918949486fe7c7c5d175793ad8d02b3c3a081e86c7e51.
-  assert.equal(hash(workerSource),'a985049abac79a06bf660951a10e68350e854cbc4ff83e4a26dbd027e7e1fb21');
+  // Work next (Task 503ec706) only registers the whimwren_work_next tool, its argument check and its structured refusals;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (after the rename's end, which only dropped the resume's clued_components copy and the __CLUED_BUILD_SHA__
+  // fallback): bd24a93238be5ebc3f3d3b2d3d84926c42b6de73c572d7c50c9ff438c49716b1.
+  assert.equal(hash(workerSource),'a11bec0ebf747cb2ce20f2bb4adc15b26a22eb6fb0988f52f17093e1f78b9b6d');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
@@ -193,7 +197,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // 75760e14d35778bf077985b9a3300155a47080198516b7117035214ad8883bb2.
   // The task board tool (Task 503ec706) names its project in project_id alone; the refusal text is unchanged.
   // Prior pin (before it): a600f92adb8d43383eebc160cf50a8ba20c7cd8d53a7dbd255b811674265c3c2.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'99bdbbe69fcb9efdfe716f5213fb784bc9bd216b9349ecf6c2a67721af2f4fe3');
+  // Work next names its project in project_id alone, like the board tool; the refusal text is unchanged.
+  // Prior pin (before it): 99bdbbe69fcb9efdfe716f5213fb784bc9bd216b9349ecf6c2a67721af2f4fe3.
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'bb8ba8f05b43e041741e9e5585fbd35b7c05c0a0faf7016e9b722747f575cf8e');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'8f694cdcb363fcf11ed7fa5bdd1d749976602c7329099992290d0ab7a628c4b8');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');

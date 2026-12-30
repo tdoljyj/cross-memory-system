@@ -150,7 +150,7 @@ class HookTest(unittest.TestCase):
 
     def test_resume_with_same_versions_is_silent(self):
         body = {"status": "restored", "contract_version": int(LOCAL["agent-contract"]),
-                "clued_components": {"versions": LOCAL}}
+                "whimwren_components": {"versions": LOCAL}}
         self.assertIsNone(self.run_hook(self.resume(body)))
 
     def test_resume_with_newer_contract_tells_the_agent_to_follow_it(self):
@@ -169,21 +169,21 @@ class HookTest(unittest.TestCase):
         self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"])
         text = self.context(self.resume({"status": "restored",
                             "contract_version": int(LOCAL["agent-contract"]) + 1,
-                            "clued_components": {"versions": dict(LOCAL, **{
+                            "whimwren_components": {"versions": dict(LOCAL, **{
                                 "agent-contract": str(int(LOCAL["agent-contract"]) + 1)})}}))
         self.assertNotIn("Reinstall", text)
         self.assertNotIn("Skill at", text)
 
     def test_resume_with_newer_hook_versions_reports_the_checkout_stale(self):
         versions = dict(LOCAL, **{"hook.capture-guard": bump(LOCAL["hook.capture-guard"])})
-        text = self.context(self.resume({"status": "restored", "clued_components": {"versions": versions}}))
+        text = self.context(self.resume({"status": "restored", "whimwren_components": {"versions": versions}}))
         self.assertIn("This checkout is older than the service: hook.capture-guard", text)
 
     def test_resume_with_older_served_contract_still_requires_the_served_full_text(self):
         served_contract = str(int(LOCAL["agent-contract"]) - 1)
         text = self.context(self.resume({"status": "restored",
                             "contract_version": int(served_contract),
-                            "clued_components": {"versions": dict(LOCAL, **{
+                            "whimwren_components": {"versions": dict(LOCAL, **{
                                 "agent-contract": served_contract})}}))
         self.assertIn("whimwren_agent_bootstrap (all parts) or /whimwren-agent.md", text)
         self.assertIn(f"the service behaves per {served_contract}", text)

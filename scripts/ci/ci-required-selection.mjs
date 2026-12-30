@@ -157,13 +157,13 @@ const AUTHORIZATION_DB_TESTS = [
   'migration-size-gate-db', 'resume-constraint-index-db', 'rules-brief-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-recall-db', 'search-context-rereview-db', 'search-text-partition-parallel-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
-  'work-claims-resource-kinds-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
+  'work-claims-resource-kinds-db', 'work-next-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
   // Database tests no required suite ran until ci-required-selection.test.mjs required each to run or be exempted
   // (2026-11-19); each of these passed when listed. The exempted ones and their reasons are in ci-uncovered-tests.json.
   'approved-legacy-successor-reconcile-db', 'audit-receipt-lookup-indexes-db', 'ci-database-lint-type-fixes-db', 'ci-heartbeat-scope-db',
   'credential-table-privileges-db', 'credential-verifier-db', 'currentness-legacy-inventory', 'future-consent-authorization-db',
   'imprint-bulk-backfill-db', 'imprint-development-organization-db', 'imprint-organization-db', 'imprint-owner-scope-query-db',
-  'imprint-source-history-db', 'integration-runtime-transport', 'integration-status-lookup-indexes-db', 'kooyumi-issuer-provision',
+  'imprint-source-history-db', 'integration-runtime-transport', 'integration-status-lookup-indexes-db', 'alt-issuer-provision',
   'legacy-audit-binding-revoke-db', 'legacy-create-carrier-reconcile-db', 'legacy-existing-retraction-reconcile-db',
   'merge-admission-clock-audit-transport-db', 'merge-admission-measurement-capabilities-db', 'merge-admission-measurement-clock-target-db',
   'merge-admission-measurement-history-db', 'merge-train-failover-db', 'model-domain-bootstrap-claim-currentness-scope-db', 'model-domain-bootstrap-names-db', 'owner-auto-approve-persistent-db',
@@ -208,6 +208,7 @@ const AUTHORIZATION_DB_TESTS = [
   'whimwren-b8-credential-verifier-dual-db',
   // 改名 B8：新凭据写成 cv2，代理连接用到时转成 cv2（20261226015000）。
   'whimwren-b8-credential-verifier-write-v2-db',
+  'whimwren-cv1-stop-db',
   'whimwren-b8-drop-old-shells-db',
   'whimwren-b8-old-name-callers-db',
   'whimwren-b8-role-successors-db',
@@ -252,7 +253,7 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'archive/scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',
   'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
-  'apps/clued-cloud/scripts/kooyumi-issuer-provision.mjs', 'apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs',
+  'apps/clued-cloud/scripts/alt-issuer-provision.mjs', 'apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs',
   // B6 PR-6b: issuer-credentials-db.test.mjs runs the release issuer step's SQL builders, so the step script and what it
   // imports (projection-postflight.mjs) select production-schema too.
   'apps/whimwren-cloud/scripts/issuer-provision.mjs', 'apps/whimwren-cloud/scripts/projection-postflight.mjs',
@@ -455,12 +456,7 @@ export const SUITE_APP_DEPENDENCIES = {
   'fleet-publish-chain': 'apps/whimwren-cloud',
 };
 export const APP_DEPS_MARKER = 'WHIMWREN_CI_APP_DEPS';
-// A pull request's plan is made by main's copy of this file and run by the pull request's own. The two spell the application's
-// suite differently on the pull request that renames it: a plan's old name is the suite it was renamed to. Drop this once main
-// has the new name.
-const SUITE_BEFORE_RENAME = Object.freeze({ 'clued-cloud': 'whimwren-cloud' });
-export const plannedSuite = (id) => (Object.hasOwn(SUITE_BEFORE_RENAME, id) ? SUITE_BEFORE_RENAME[id] : id);
-export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[plannedSuite(id)]).filter(Boolean))].sort();
+export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
 // A command that needs files of an application's dependencies (paths under the checkout) and finds one missing. With the
 // marker the job said it installed them, so that is a failure; without it this run did not provide them, and the command
 // says so and checks nothing. null when nothing is missing.
@@ -4221,12 +4217,7 @@ function gitToolchainRefusal(env) {
   return null;
 }
 
-const plannedCheck = (check) => (check === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : check);
-export const plannedArgv = (argv) => argv.map((arg, i) => (['--run', '--run-files'].includes(argv[i - 1]) ? plannedSuite(arg)
-  : ['--check', '--run-selected', '--shard-plan'].includes(argv[i - 1]) ? plannedCheck(arg) : arg));
-
-async function main(args, env = process.env) {
-  const argv = plannedArgv(args);
+async function main(argv, env = process.env) {
   try {
     markTestRun(argv, env);
   } catch (error) {
