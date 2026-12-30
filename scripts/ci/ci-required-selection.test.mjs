@@ -16,6 +16,7 @@ import { ROOT, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLIS
 import { setTimeout as realDelay } from 'node:timers/promises';
 import { canonicalCloudPath, cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
+import { captureOutput } from './test-output-capture.mjs';
 // 仓库里的文件按检出实际的应用目录读：apps/clued-cloud/** 与 apps/whimwren-cloud/** 哪个在读哪个（其余路径原样）。
 const inRoot = (...parts) => path.join(ROOT, cloudPathIn(ROOT, path.posix.join(...parts.map((part) => String(part).split(path.sep).join('/')))));
 
@@ -122,7 +123,8 @@ function slotFixture(t) {
       }
       if (specifier !== './local-suite-slots.mjs') return next(specifier, context);
       const source = \`import { existsSync, watch } from 'node:fs';
-        import { withLocalSuiteSlot as acquire } from \${JSON.stringify(${JSON.stringify(slotModule)})};
+        import { withLocalSuiteSlot as acquire, LOCAL_INTERRUPTED_EXIT as interruptedExit } from \${JSON.stringify(${JSON.stringify(slotModule)})};
+        export const LOCAL_INTERRUPTED_EXIT = interruptedExit;
         const shortFile = \${JSON.stringify(process.env.SLOT_FIXTURE_QUEUE + '/memory-short')};
         const stop = new AbortController();
         const watchCancel = watch(process.env.SLOT_FIXTURE_QUEUE, { persistent: false }, () => {
@@ -3759,9 +3761,12 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   // Task 6bb87e5c: check-cron-budget.mjs went red across a whole CI round; prepush reads the cron-budget suite's
   // own command objects, never a copy.
   const cronBudget = SUITE_COMMANDS['cron-budget'];
-  assert.equal(PREPUSH_COMMANDS.length, 4 + selection.REPO_GUARD_TESTS.length + budget.length + cronBudget.length);
+  // Task c1076656 (#1796): ci-deps-entry runs on pure Node in seconds and its command objects are prepush's own.
+  const ciDeps = SUITE_COMMANDS['ci-deps-entry'];
+  assert.equal(PREPUSH_COMMANDS.length, 4 + selection.REPO_GUARD_TESTS.length + budget.length + cronBudget.length + ciDeps.length);
   budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + index], command, 'the same object, not a copy'));
   cronBudget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + budget.length + index], command, 'the same object, not a copy'));
+  ciDeps.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + budget.length + cronBudget.length + index], command, 'the same object, not a copy'));
   // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
   const scan = selection.CLOCK_SCAN_COMMAND;
   assert.deepEqual(scan, { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] });
@@ -3911,6 +3916,42 @@ test('runPrepush: an earlier red stays 1 when a later command times out, does no
   assert.doesNotMatch(throwOnly.text, /prepush 红：/);
 });
 
+// #2151 review: an inline test batch marked redOnTimeout is red when it times out or is killed (exit 1), never "did not
+// run" (exit 3, which lets the push entry through); a command that did not start and any unmarked command keep exit 3.
+test('runPrepush: redOnTimeout 命令超时/被杀按红（1），未标记命令和不启动仍是未跑（3）', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-prepush-'));
+  t.after(() => removeTestDirectory(temp));
+  const run = (commands, outcome) => {
+    const lines = [];
+    const calls = [];
+    const spawn = (command, args, options) => {
+      calls.push({ command, args, options });
+      return { status: 0, signal: null, stdout: Buffer.from(''), ...outcome(args) };
+    };
+    const status = selection.runPrepush(temp, { env: { WHIMWREN_TEST_IDENTITY_DIR: temp }, spawn, log: (line) => lines.push(String(line)), commands });
+    return { status, text: lines.join('\n'), calls };
+  };
+  const timedOut = { status: null, signal: 'SIGTERM', error: Object.assign(new Error('spawnSync node ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+  const killed = { status: null, signal: 'SIGKILL', error: undefined };
+  const noStart = { status: null, signal: null, error: Object.assign(new Error('spawnSync node ENOENT'), { code: 'ENOENT' }) };
+  const inline = { cwd: '.', argv: ['node', '--test', '--test-force-exit', '--test-timeout=20000', 'a.test.mjs'], timeoutMs: 50_000, redOnTimeout: true };
+  const plain = { cwd: '.', argv: ['python', 'b.py'] };
+  for (const [name, outcome] of [['timed out', timedOut], ['killed', killed]]) {
+    const result = run([inline], () => outcome);
+    assert.equal(result.status, 1, `${name}: ${result.text}`);
+    assert.match(result.text, /prepush 红：\(\.\) node --test --test-force-exit --test-timeout=20000 a\.test\.mjs 退出 \d+/, name);
+    assert.match(result.text, /redOnTimeout，按红处理/, name);
+    assert.equal(result.calls[0].options.timeout, 50_000, `${name}: the command's own timeoutMs is used`);
+    assert.doesNotMatch(result.text, /按未跑处理/, name);
+  }
+  const notStarted = run([inline], () => noStart);
+  assert.equal(notStarted.status, selection.PREPUSH_ERROR_EXIT, `did not start is still not-run: ${notStarted.text}`);
+  assert.match(notStarted.text, /did not start/, 'did not start');
+  const plainTimedOut = run([plain], () => timedOut);
+  assert.equal(plainTimedOut.status, selection.PREPUSH_ERROR_EXIT, `unmarked timeout is still not-run: ${plainTimedOut.text}`);
+  assert.doesNotMatch(plainTimedOut.text, /prepush 红：/);
+});
+
 // Task 77e88395 (PLAN-targeted-balanced-allocation-20261130 §15): the real-clock scan ran only as the clued-cloud suite's last
 // command. --run-files keeps only the commands that take a named file and --run-prepush did not list it, so a change that
 // grew a listed file's real-clock uses passed every local run and went red only once pushed (twice on 11-30). One command
@@ -3940,7 +3981,7 @@ function clockTree(t, { grow }) {
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/whimwren-cloud, which these trees lack).
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|whimwren-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|whimwren-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|check-tests-covered|ledger:verify|node-version-vocabulary|ci-deps/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-prepush-cli-'));
   t.after(() => removeTestDirectory(dir));
   const loader = path.join(dir, 'loader.mjs');
@@ -4081,7 +4122,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|whimwren-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|test-clock-scan|ledger:verify|node-version-vocabulary/;
+  const pass = /main-entry-realpath|test-output-capture|whimwren-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|test-clock-scan|ledger:verify|node-version-vocabulary|ci-deps/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
@@ -4128,7 +4169,7 @@ function vocabularyTree(t, { forbidden }) {
 }
 
 test('62b35764 prepush: a forbidden word in a scanned file is a red 1 naming the vocabulary test; the same tree without it passes; no --base is not a red', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|whimwren-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|check-tests-covered|test-clock-scan|ledger:verify/;
+  const pass = /main-entry-realpath|test-output-capture|whimwren-release-door|whimwren-rename-coverage|runner_budget_policy|check-cron-budget|check-tests-covered|test-clock-scan|ledger:verify|ci-deps/;
   const clean = vocabularyTree(t, { forbidden: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
   assert.equal(green.status, 0, green.text);
@@ -4273,4 +4314,585 @@ test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every f
   }
   assert.deepEqual(selection.suitePlatforms('fleet-publish-chain'), ['win32']);
   assert.equal(selection.SUITE_APP_DEPENDENCIES['fleet-publish-chain'], 'apps/whimwren-cloud');
+});
+
+// ---- prepushDynamic: 推送前依赖图反查 + 迁移/审计/lint 守卫（任务 d8695114） ----
+
+const PREPUSH_ID = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid'];
+const slashRel = (file) => String(file).split(path.sep).join('/');
+const relImport = (fromFile, toFile) => {
+  const relative = path.posix.relative(path.posix.dirname(fromFile), toFile);
+  return relative.startsWith('.') ? relative : `./${relative}`;
+};
+// Assembled at runtime so the repository's own old-name static guards never flag this test file's literals.
+const oldName = (suffix) => `clued_${suffix}`;
+
+function prepushFixture(t) {
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'whimwren-prepush-dyn-')));
+  t.after(() => removeTestDirectory(root));
+  fixtureWrite(root, 'README.md', '# prepush dynamic fixture\n');
+  fixtureBase(root);
+  return root;
+}
+
+// Minimal candidate-selector stub plus the canonical expansion markers let check-tests-covered's real dependency
+// graph (dependencySyntax, old base blobs, OPAQUE_SCOPES) run on a tiny throwaway git checkout.
+function prepushGraphFixture(t, files = {}) {
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'whimwren-prepush-graph-')));
+  t.after(() => removeTestDirectory(root));
+  for (const [file, source] of Object.entries({
+    ...TARGET_EXPANSIONS,
+    'scripts/ci/ci-required-selection.mjs': 'export const SUITE_COMMANDS = {};\nexport const SUITES = {};\n',
+    'scripts/ci/zz-graph-anchor.test.mjs': "import test from 'node:test'; test('graph anchor', () => {});\n",
+    ...files,
+  })) fixtureWrite(root, file, source);
+  fixtureBase(root);
+  return root;
+}
+
+function prepushCommit(root, message) {
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, ...PREPUSH_ID, 'commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', message);
+}
+
+function prepushHead(root) {
+  return fixtureGit(root, 'rev-parse', 'HEAD');
+}
+
+async function quietDynamic(root, options) {
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    const { result } = await captureOutput(() => selection.prepushDynamic(root, options));
+    return result;
+  } finally {
+    console.log = originalLog;
+  }
+}
+
+// Repo-relative test files a `node --test ...` command actually passes as file operands (resolved from command.cwd).
+function commandTestFiles(command) {
+  if (command.argv[0] !== 'node' || !command.argv.includes('--test')) return [];
+  return command.argv.slice(command.argv.indexOf('--test') + 1)
+    .filter((arg) => /\.test\.(?:mjs|cjs|js)$/.test(arg))
+    .map((arg) => path.posix.normalize(path.posix.join(command.cwd, slashRel(arg))));
+}
+const runsTestFile = (command, repoRel) => commandTestFiles(command).includes(repoRel);
+
+test('analyzeJsImports: 只认语法上的 import/require/createRequire，忽略注释、字符串、模板里的伪 import', () => {
+  const source = [
+    '// import bad from "fake-comment.mjs";',
+    'const sample = "import bad2 from \'fake-string\';";',
+    'const tpl = `const x = require("fake-tpl")`;',
+    "import fs from 'node:fs';",
+    "import side from './side.mjs';",
+    "export { thing } from '../pkg/thing.mjs';",
+    "const pg = require('pg');",
+    "const req = createRequire(import.meta.url)('yaml');",
+    'await import(dynamicName);',
+  ].join('\n');
+  const analyzed = selection.analyzeJsImports(source);
+  for (const good of ['node:fs', './side.mjs', '../pkg/thing.mjs', 'pg', 'yaml']) assert.ok(analyzed.specifiers.includes(good), good);
+  for (const bad of ['fake-comment.mjs', 'fake-string', 'fake-tpl']) assert.ok(!analyzed.specifiers.includes(bad), bad);
+  assert.equal(analyzed.dynamic, true, 'non-literal dynamic import marks the closure as not statically provable');
+  assert.equal(selection.analyzeJsImports("const x = await import('./pure.mjs'); require('./local.cjs');").dynamic, false);
+});
+
+test('prepushDynamic 主单: 依赖图反查引用测试按归属套件 cwd 内联点名，同名 basename/慢测试/DB/无归属测试各归其位', async (t) => {
+  const modA = 'lib/dir-a/twin.mjs';
+  const modB = 'lib/dir-b/twin.mjs';
+  const refTest = 'work/actions-hosted-migration/independent-ci-v1/test/zz-dyn-twin-ref.test.mjs';
+  const ciRefTest = 'scripts/ci/zz-dyn-ci-ref.test.mjs';
+  const connectTest = 'apps/whimwren-connect/tests/zz-dyn-connect-ref.test.mjs';
+  const otherTwinTest = 'scripts/ci/zz-other-twin.test.mjs';
+  const unownedTest = 'work/prepush-unowned-zone/zz-unowned.test.mjs';
+  const slowTest = 'scripts/ci/ci-required-selection-timeout.test.mjs';
+  const dbTest = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
+  const retentionTest = 'apps/whimwren-cloud/tests/retention-classes-db.test.mjs';
+  const selfChanged = 'work/actions-hosted-migration/independent-ci-v1/test/zz-self-changed.test.mjs';
+  const unit = (file, spec, body) => `import { valueA } from '${relImport(file, modA)}'; import test from 'node:test'; import assert from 'node:assert/strict';\ntest('${file}', () => { assert.equal(valueA, 2); ${body ?? ''} });\n`;
+  const root = prepushGraphFixture(t, {
+    [modA]: 'export const valueA = 1;\n',
+    [modB]: 'export const twinValue = 1;\n',
+    [refTest]: unit(refTest),
+    [ciRefTest]: unit(ciRefTest, null, 'void valueA;'),
+    [connectTest]: unit(connectTest, null, 'void valueA;'),
+    [otherTwinTest]: `import { twinValue } from '${relImport(otherTwinTest, modB)}'; import test from 'node:test'; test('b', () => { void twinValue; });\n`,
+    [unownedTest]: `import { valueA } from '${relImport(unownedTest, modA)}';\n`,
+    [slowTest]: unit(slowTest, null, 'void valueA;'),
+    [dbTest]: unit(dbTest, null, 'void valueA;'),
+    [retentionTest]: `import { valueA } from '${relImport(retentionTest, modA)}';\n`,
+    [selfChanged]: unit(selfChanged, null, 'void valueA;'),
+    'scripts/ci/ci-shard-seconds.json': `${JSON.stringify({ [slowTest]: 73 })}\n`,
+  });
+  prepushCommit(root, 'base graph fixture');
+  const base = prepushHead(root);
+
+  fixtureWrite(root, modA, 'export const valueA = 2;\n');
+  fixtureWrite(root, selfChanged, unit(selfChanged, null, 'void valueA; // also touched\n'));
+  prepushCommit(root, 'touch module and self test');
+
+  const result = await quietDynamic(root, { base, platform: 'linux' });
+  assert.deepEqual(result.reds, [], `no reds for plain module edits: ${result.reds.join('; ')}`);
+  const allRun = result.commands.flatMap(commandTestFiles);
+  for (const expected of [refTest, ciRefTest, connectTest]) {
+    assert.ok(allRun.includes(expected), `${expected} is named inline via its owning suite cwd: ${JSON.stringify(result.commands)}`);
+  }
+  // Every inline test operand resolves to the real file under command.cwd (sub-directory paths never truncated to basename).
+  for (const command of result.commands.filter((c) => c.argv[0] === 'node' && c.argv.includes('--test'))) {
+    for (const arg of command.argv.filter((a) => a.endsWith('.test.mjs'))) {
+      const resolved = path.resolve(root, command.cwd, arg);
+      assert.ok(existsSync(resolved), `${command.cwd} + ${arg} resolves to ${resolved}`);
+    }
+  }
+  assert.ok(!allRun.includes(otherTwinTest) && !result.notices.some((n) => n.includes(otherTwinTest)), 'same-basename unrelated module test not named');
+  assert.ok(!allRun.includes(selfChanged), 'a test already changed by the push is not named again');
+  // Unowned tests (no SUITE_COMMANDS command runs them) are not in dependencyGraph's reader roots by design; the static
+  // COVERAGE_COMMAND (check-tests-covered.mjs --base) in PREPUSH_COMMANDS is what reports them against the base.
+  assert.ok(selection.COVERAGE_COMMAND && selection.PREPUSH_COMMANDS.includes(selection.COVERAGE_COMMAND), 'COVERAGE_COMMAND runs in prepush to report tests outside suites');
+  assert.ok(!allRun.includes(slowTest) && result.notices.some((n) => n.includes(slowTest) && n.includes('超过 prepush 内联') && n.includes('--run-files')), 'slow test named in suite notice, never bare inline');
+  assert.ok(!allRun.includes(dbTest) && result.notices.some((n) => n.includes(dbTest) && n.includes('fleet-contract') && n.includes('--run-files fleet-contract')), 'DB test gets fleet-contract notice');
+
+  // Inline commands actually pass on this fixture (valueA === 2), run from each owning suite cwd.
+  const inlineOnly = result.commands.filter((c) => c.argv[0] === 'node' && c.argv.includes('--test'));
+  assert.ok(inlineOnly.length > 0);
+  assert.equal(selection.runPrepush(root, { base, commands: inlineOnly, log: () => {} }), 0);
+});
+
+test('prepushDynamic 主单修前红/修后绿: 被引用模块改动弄坏引用方纯测试时 runPrepush 返回 1 并输出 prepush 红', async (t) => {
+  const mod = 'lib/breakable.mjs';
+  const testFile = 'work/actions-hosted-migration/independent-ci-v1/test/zz-breakable-pin.test.mjs';
+  const spec = relImport(testFile, mod);
+  const root = prepushGraphFixture(t, {
+    [mod]: 'export const pinned = 1;\n',
+    [testFile]: `import { pinned } from '${spec}'; import test from 'node:test'; import assert from 'node:assert/strict';\ntest('pin holds', () => assert.equal(pinned, 1));\n`,
+  });
+  prepushCommit(root, 'base with green pin');
+  const base = prepushHead(root);
+  fixtureWrite(root, mod, 'export const pinned = 2;\n');
+  prepushCommit(root, 'break pin');
+
+  const result = await quietDynamic(root, { base });
+  const inline = result.commands.filter((command) => runsTestFile(command, testFile));
+  assert.ok(inline.length > 0, 'dependent pure test is selected inline');
+  const lines = [];
+  const status = selection.runPrepush(root, { base, commands: inline, log: (line) => lines.push(String(line)) });
+  assert.equal(status, 1, lines.join('\n'));
+  assert.ok(lines.some((line) => line.includes('prepush 红：')), 'red command reported with prepush 红 prefix');
+});
+
+// #2151 review: inline test batches size their spawn timeout to the batch (each test capped at PREPUSH_AUTO_TEST_MAX_SECONDS
+// by --test-timeout, plus headroom) and are marked redOnTimeout so a timeout is a red.
+test('prepushDynamic: 内联测试命令带 redOnTimeout，timeoutMs 随批大小增长', async (t) => {
+  const mod = 'lib/batchable.mjs';
+  const dir = 'work/actions-hosted-migration/independent-ci-v1/test';
+  const files = {};
+  for (let i = 0; i < 12; i += 1) {
+    const file = `${dir}/zz-batch-${String(i).padStart(2, '0')}.test.mjs`;
+    files[file] = `import { b } from '${relImport(file, mod)}'; import test from 'node:test'; import assert from 'node:assert/strict';\ntest('batch ${i}', () => assert.equal(b, 2));\n`;
+  }
+  const single = 'scripts/ci/zz-batch-single.test.mjs';
+  files[single] = `import { b } from '${relImport(single, mod)}'; import test from 'node:test'; import assert from 'node:assert/strict';\ntest('single', () => assert.equal(b, 2));\n`;
+  files[mod] = 'export const b = 1;\n';
+  const root = prepushGraphFixture(t, files);
+  prepushCommit(root, 'base with batchable module');
+  const base = prepushHead(root);
+  fixtureWrite(root, mod, 'export const b = 2;\n');
+  prepushCommit(root, 'touch batchable module');
+
+  const result = await quietDynamic(root, { base, platform: 'linux' });
+  const perTestMs = selection.PREPUSH_AUTO_TEST_MAX_SECONDS * 1000;
+  const inline = result.commands.filter((command) => command.argv.includes(`--test-timeout=${perTestMs}`));
+  const batchSize = (command) => commandTestFiles(command).filter((file) => file.startsWith(`${dir}/`)).length;
+  assert.ok(inline.length >= 3, `three batches expected: ${JSON.stringify(inline)}`);
+  assert.ok(inline.every((command) => command.redOnTimeout === true), JSON.stringify(inline));
+  assert.ok(result.commands.filter((command) => !command.argv.includes(`--test-timeout=${perTestMs}`)).every((command) => command.redOnTimeout === undefined), 'only inline test batches are marked redOnTimeout');
+  assert.ok(inline.every((command) => command.timeoutMs >= commandTestFiles(command).length * perTestMs), 'timeout covers every test in the batch');
+  const big = inline.filter((command) => batchSize(command) === 10);
+  const small = inline.filter((command) => batchSize(command) === 2);
+  assert.equal(big.length, 1, `12 tests in one cwd split into a 10-test batch and a 2-test batch: ${JSON.stringify(inline)}`);
+  assert.equal(small.length, 1, `a 2-test remainder batch: ${JSON.stringify(inline)}`);
+  assert.ok(big[0].timeoutMs > small[0].timeoutMs, 'timeoutMs grows with the batch size');
+  assert.equal(big[0].timeoutMs - small[0].timeoutMs, 8 * perTestMs, 'each extra test adds its --test-timeout budget');
+  const one = inline.filter((command) => commandTestFiles(command).includes(single));
+  assert.equal(one.length, 1, 'the single test in scripts/ci is its own batch');
+  assert.ok(one[0].timeoutMs < small[0].timeoutMs, 'a 1-test batch gets a smaller timeout');
+});
+
+test('prepushDynamic: 改名（R）按旧、新路径反查，删除（D）仍能找出引用旧路径的测试', async (t) => {
+  const oldMod = 'lib/old-renamed-widget.mjs';
+  const newMod = 'lib/new-renamed-widget.mjs';
+  const delMod = 'lib/deleted-widget-mod.mjs';
+  const oldRef = 'work/actions-hosted-migration/independent-ci-v1/test/zz-old-path-ref.test.mjs';
+  const newRef = 'work/actions-hosted-migration/independent-ci-v1/test/zz-new-path-ref.test.mjs';
+  const delRef = 'work/actions-hosted-migration/independent-ci-v1/test/zz-deleted-ref.test.mjs';
+  const root = prepushGraphFixture(t, {
+    [oldMod]: 'export const r = 1;\n',
+    [delMod]: 'export const d = 1;\n',
+    [oldRef]: `import { r } from '${relImport(oldRef, oldMod)}';\n`,
+    [newRef]: `import { r } from '${relImport(newRef, newMod)}';\n`,
+    [delRef]: `import { d } from '${relImport(delRef, delMod)}';\n`,
+  });
+  prepushCommit(root, 'base before rename and delete');
+  const base = prepushHead(root);
+  fixtureGit(root, 'mv', oldMod, newMod);
+  fixtureGit(root, 'rm', '-q', delMod);
+  prepushCommit(root, 'rename and delete modules');
+
+  const result = await quietDynamic(root, { base });
+  const runFiles = result.commands.flatMap(commandTestFiles);
+  assert.ok(runFiles.includes(oldRef), 'test importing the OLD path found via oldFile seed + base blob graph');
+  assert.ok(runFiles.includes(newRef), 'test importing the NEW path found via newFile seed');
+  assert.ok(runFiles.includes(delRef), 'deleted module still names surviving test that imported it');
+});
+
+test('prepushDynamic: 未跟踪（未 git add）的新改动模块作为 seeds 参与反查，未改测试被点名', async (t) => {
+  const newMod = 'lib/untracked-new-mod.mjs';
+  const committedTest = 'work/actions-hosted-migration/independent-ci-v1/test/zz-committed-ref.test.mjs';
+  const root = prepushGraphFixture(t, {
+    [committedTest]: `import { u } from '${relImport(committedTest, newMod)}'; export const seen = u;\n`,
+  });
+  prepushCommit(root, 'base with test referencing future path');
+  const base = prepushHead(root);
+  // Never git-added: shows up only in `git ls-files --others`, not in git diff.
+  fixtureWrite(root, newMod, 'export const u = 1;\n');
+  const result = await quietDynamic(root, { base });
+  const named = result.commands.flatMap(commandTestFiles);
+  assert.ok(named.includes(committedTest), `committed unchanged test referencing an untracked new module is named: ${JSON.stringify(named)}`);
+});
+
+test('309c8316: 从 diff 提取改名标识符，命中仅在字符串里钉旧名的测试', async (t) => {
+  const mod = 'lib/rpc-name-source.mjs';
+  const pinTest = 'work/actions-hosted-migration/independent-ci-v1/test/zz-rpc-string-pin.test.mjs';
+  const root = prepushGraphFixture(t, {
+    [mod]: "export const rpc_fn_label = 'whimwren_old_rpc_v1';\n",
+    [pinTest]: "import test from 'node:test'; import assert from 'node:assert/strict';\ntest('string pin', () => { const s = 'call whimwren_old_rpc_v1()'; assert.ok(s.includes('whimwren_old_rpc_v1')); });\n",
+  });
+  prepushCommit(root, 'base with old rpc name');
+  const base = prepushHead(root);
+  fixtureWrite(root, mod, "export const rpc_fn_label = 'whimwren_new_rpc_v1';\n");
+  prepushCommit(root, 'rename rpc identifier without touching pin test');
+
+  const diff = fixtureGit(root, 'diff', '--no-color', '-U0', base, '--');
+  const ids = selection.prepushRenamedIdentifiers(diff);
+  assert.ok(ids.removed.includes('whimwren_old_rpc_v1'), `removed ids: ${ids.removed.join(',')}`);
+  assert.ok(ids.added.includes('whimwren_new_rpc_v1'), `added ids: ${ids.added.join(',')}`);
+
+  const result = await quietDynamic(root, { base });
+  const named = result.commands.flatMap(commandTestFiles);
+  assert.ok(named.includes(pinTest), `test pinning only the old string literal is named: ${JSON.stringify(named)}`);
+});
+
+test('迁移 B8 守卫: 符合 B8 的新迁移不红且 notice 点名全库扫描测试，恢复旧名包装/视图/schema 的迁移红', async (t) => {
+  const badSql = [
+    `create function public.${oldName('zz_old_wrap_v1')}() returns int language sql as $f$ select 1 $f$;`,
+    `create view public.${oldName('zz_old_view')} as select 1;`,
+    `create schema ${oldName('private')};`,
+  ].join('\n');
+  const cleanSql = 'create or replace function public.whimwren_probe_clean_v1() returns int language sql as $f$ select 1 $f$;\n';
+  assert.deepEqual(selection.migrationB8OldNameReds('clean.sql', `${cleanSql}\n-- drop function ${oldName('commented_only')}\n`), []);
+  assert.deepEqual(selection.migrationB8OldNameReds('door.sql', `create or replace function public.${oldName('owner_grant_door_consume_v1')}(text, jsonb) returns int language sql as $f$ select 1 $f$;`), [], 'Grant door is the single allowed old-name function');
+  assert.equal(selection.migrationB8OldNameReds('bad.sql', badSql).length, 3, 'old function + view + schema each red');
+
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  const migDir = 'apps/whimwren-cloud/supabase/migrations';
+  fixtureWrite(root, `${migDir}/20261229010001_clean_probe.sql`, cleanSql);
+  fixtureWrite(root, `${migDir}/20261229010002_old_wrap.sql`, badSql);
+  prepushCommit(root, 'two new migrations');
+
+  const result = await quietDynamic(root, { base });
+  assert.equal(result.reds.length, 3, `only the bad migration's 3 B8 violations are red: ${result.reds.join(' | ')}`);
+  assert.ok(result.reds.every((red) => red.includes('20261229010002_old_wrap.sql') && !red.includes('20261229010001_clean_probe.sql')));
+  const migrationNotice = result.notices.find((n) => n.includes('retention-classes-db'));
+  assert.ok(migrationNotice && migrationNotice.includes('production-schema') && migrationNotice.includes('db-security-hygiene-db'), `production-schema DB scan notice: ${migrationNotice}`);
+  assert.ok(!result.reds.some((red) => red.includes('缺同名')), 'no obsolete clued_ wrapper requirement');
+});
+
+// Copy production-schema-drift.test.mjs and its relative JS import closure + migration catalogue into a fixture.
+function fleetDriftFixture(t) {
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'whimwren-fleet-drift-')));
+  t.after(() => removeTestDirectory(root));
+  const appRel = cloudPathIn(ROOT, 'apps/whimwren-cloud');
+  const copyJs = (rel) => {
+    const dst = path.join(root, rel);
+    if (existsSync(dst)) return;
+    mkdirSync(path.dirname(dst), { recursive: true });
+    const text = readFileSync(path.join(ROOT, rel), 'utf8');
+    writeFileSync(dst, text);
+    for (const spec of selection.analyzeJsImports(text).specifiers) {
+      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+      const base = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+      for (const candidate of [base, `${base}.mjs`, `${base}.js`, `${base}.cjs`, `${base}.json`, `${base}/index.mjs`]) {
+        const from = path.join(ROOT, candidate);
+        if (existsSync(from) && statSync(from).isFile()) { copyJs(candidate); break; }
+      }
+    }
+  };
+  copyJs(`${appRel}/tests/production-schema-drift.test.mjs`);
+  const srcMig = path.join(ROOT, appRel, 'supabase/migrations');
+  let maxVersion = 0n;
+  for (const name of readdirSync(srcMig)) {
+    if (!name.endsWith('.sql')) continue;
+    fixtureWrite(root, `${appRel}/supabase/migrations/${name}`, readFileSync(path.join(srcMig, name), 'utf8'));
+    const match = /^(\d{14})_/.exec(name);
+    if (match && BigInt(match[1]) > maxVersion) maxVersion = BigInt(match[1]);
+  }
+  for (const rel of ['work/independent-ci-resident-v1/rollout/fleet/release-migrations.json',
+    'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json']) {
+    fixtureWrite(root, rel, readFileSync(path.join(ROOT, rel), 'utf8'));
+  }
+  fixtureBase(root);
+  const base = prepushHead(root);
+  const migrationName = `${(maxVersion + 1n).toString().padStart(14, '0')}_zz_middle_ddl_v1.sql`;
+  fixtureWrite(root, `${appRel}/supabase/migrations/${migrationName}`, 'alter table whimwren_private.fleet_node_facts_v1 add column probe_ddl_x int;\n');
+  prepushCommit(root, 'add unregistered fleet-touching migration');
+  return { root, base, appRel, migrationName };
+}
+
+test('6d999c92: 新迁移未登记舰队发布清单时 prepush 点名覆盖测试判红，合法豁免后转绿', async (t) => {
+  const { root, base, appRel, migrationName } = fleetDriftFixture(t);
+  const result = await quietDynamic(root, { base });
+  const pattern = '--test-name-pattern=舰队发布清单覆盖';
+  const coverageCommands = result.commands.filter((command) => command.argv.includes(pattern));
+  assert.equal(coverageCommands.length, 1, `coverage test command named once: ${JSON.stringify(result.commands)}`);
+  assert.ok(coverageCommands[0].argv.some((arg) => arg.includes('production-schema-drift.test.mjs')));
+
+  const redLogs = [];
+  const redStatus = selection.runPrepush(root, { base, commands: coverageCommands, log: (line) => redLogs.push(String(line)) });
+  assert.equal(redStatus, 1, redLogs.join('\n').slice(-1500));
+  assert.ok(redLogs.some((line) => line.includes('prepush 红：')), 'unregistered fleet DDL produces prepush 红 line');
+
+  const exemptRel = 'work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json';
+  const exempt = JSON.parse(readFileSync(path.join(root, exemptRel), 'utf8'));
+  exempt.push({ file: migrationName, reason: '合成豁免：验证 prepush 舰队覆盖测试红转绿' });
+  fixtureWrite(root, exemptRel, JSON.stringify(exempt, null, 2) + '\n');
+
+  const greenStatus = selection.runPrepush(root, { base, commands: coverageCommands, log: () => {} });
+  assert.equal(greenStatus, 0, 'after declaring not-required with a reason, releaseCoverage passes');
+});
+
+test('26861321 精确口径: 撞 mergeBase、撞 base 树、本次互撞各一条，M 修改与 base 既有同号不红', async (t) => {
+  const migDir = 'apps/whimwren-cloud/supabase/migrations';
+  const root = prepushFixture(t);
+  fixtureWrite(root, `${migDir}/20261201000000_base_dup_a.sql`, 'select 1;\n');
+  fixtureWrite(root, `${migDir}/20261201000000_base_dup_b.sql`, 'select 1;\n');
+  fixtureWrite(root, `${migDir}/20261202000001_mb_c.sql`, 'select 1;\n');
+  fixtureWrite(root, `${migDir}/20261203000000_modify_me.sql`, 'select 1;\n');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, ...PREPUSH_ID, 'commit', '--quiet', '--no-gpg-sign', '-m', 'merge base');
+  const mergeBase = prepushHead(root);
+  fixtureGit(root, 'update-ref', 'refs/remotes/origin/main', mergeBase);
+
+  fixtureGit(root, 'checkout', '-q', '-b', 'fixture-main-tip');
+  fixtureWrite(root, `${migDir}/20261205000000_main_new.sql`, 'select 1;\n');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, ...PREPUSH_ID, 'commit', '--quiet', '--no-gpg-sign', '-m', 'main tip migration');
+  const mainTip = prepushHead(root);
+
+  fixtureGit(root, 'checkout', '-q', '-b', 'fixture-topic', mergeBase);
+  fixtureWrite(root, `${migDir}/20261202000001_branch_c.sql`, 'select 1;\n');
+  fixtureWrite(root, `${migDir}/20261205000000_branch_main_c.sql`, 'select 1;\n');
+  fixtureWrite(root, `${migDir}/20261208000000_twin_a.sql`, 'select 1;\n');
+  fixtureWrite(root, `${migDir}/20261208000000_twin_b.sql`, 'select 1;\n');
+  fixtureWrite(root, `${migDir}/20261203000000_modify_me.sql`, 'select 2;\n');
+  prepushCommit(root, 'topic migrations');
+
+  const result = await quietDynamic(root, { base: mainTip });
+  const collisionReds = result.reds.filter((red) => red.includes('撞号'));
+  // 1 (撞 mergeBase) + 1 (撞 base/main) + 1 (本次两新文件互撞，一条汇总) = 3
+  assert.equal(collisionReds.length, 3, collisionReds.join(' | '));
+  assert.ok(collisionReds.some((r) => r.includes('20261202000001_branch_c.sql') && r.includes('20261202000001_mb_c.sql')));
+  assert.ok(collisionReds.some((r) => r.includes('20261205000000_branch_main_c.sql')));
+  assert.ok(collisionReds.some((r) => r.includes('20261208000000_twin_a.sql') && r.includes('20261208000000_twin_b.sql')));
+  assert.ok(!collisionReds.some((r) => r.includes('20261201000000') || r.includes('20261203000000')), 'base 既有同号与 M 修改不红');
+});
+
+test('ab2def64: DB 测试新增 import 未登记依赖时闭包守卫判红，真实仓库当前闭包全绿', async (t) => {
+  assert.deepEqual(selection.migrationDbSelectionProblems(ROOT), [], 'real checkout MIGRATION_DB_TESTS import closure selects production-schema');
+  const helper = 'apps/whimwren-cloud/lib/unregistered-db-dep.mjs';
+  const dbRoot = 'apps/whimwren-cloud/tests/ci-scan-start-native-db.test.mjs';
+  const root = prepushFixture(t);
+  fixtureWrite(root, helper, 'export const h = 1;\n');
+  fixtureWrite(root, dbRoot, `import { h } from '${relImport(dbRoot, helper)}';\nexport const v = h;\n`);
+  prepushCommit(root, 'db root importing unlisted helper');
+  const problems = selection.migrationDbSelectionProblems(root, { roots: [dbRoot] });
+  assert.equal(problems.length, 1, problems.join(' | '));
+  assert.ok(problems[0].includes(helper) && problems[0].includes('MIGRATION_DB_TEST_INPUTS'));
+  const viaDynamic = await quietDynamic(root, {});
+  assert.ok(viaDynamic.reds.some((red) => red.includes(helper)), 'prepushDynamic runs the closure guard even without --base');
+});
+
+test('c1076656: ci-deps-entry 守卫进 PREPUSH_COMMANDS 后能经 runPrepush 拦下违规 npm ci', (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'scripts/ci/check-ci-deps-entry.mjs', readFileSync(inRoot('scripts/ci/check-ci-deps-entry.mjs'), 'utf8'));
+  fixtureWrite(root, 'scripts/ci/ci-deps-legacy.json', '{"reason":"fixture","entries":[]}\n');
+  prepushCommit(root, 'base without raw npm ci');
+  const base = prepushHead(root);
+  fixtureWrite(root, '.github/workflows/zz-raw-npm.yml', 'name: probe\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n');
+  prepushCommit(root, 'workflow with raw npm ci');
+
+  const ciDepsCmd = SUITE_COMMANDS['ci-deps-entry'].filter((command) => command.argv.includes('scripts/ci/check-ci-deps-entry.mjs'));
+  assert.equal(ciDepsCmd.length, 1);
+  const logs = [];
+  assert.equal(selection.runPrepush(root, { base, commands: ciDepsCmd, log: (line) => logs.push(String(line)) }), 1);
+  assert.ok(logs.some((line) => line.includes('prepush 红：')));
+
+  fixtureGit(root, 'rm', '-q', '.github/workflows/zz-raw-npm.yml');
+  assert.equal(selection.runPrepush(root, { base: prepushHead(root), commands: ciDepsCmd, log: () => {} }), 0, 'clean workflow passes');
+});
+
+test('ce0633ee: 机械审计 --audit-local 只在生成脚本/生成副本/清单改动时触发，普通 scripts/ci 改动不触发', async (t) => {
+  const root = prepushFixture(t);
+  fixtureWrite(root, 'config/whimwren-mechanical-files.json', JSON.stringify({ mechanical_paths: ['generated/**'], marker_paths: [] }) + '\n');
+  fixtureWrite(root, 'scripts/ci/component-version-integration.py', '# audit stub\n');
+  fixtureWrite(root, 'scripts/ci/ordinary-helper.mjs', '// v1\n');
+  fixtureWrite(root, 'generated/out.mjs', '// gen v1\n');
+  fixtureWrite(root, 'scripts/build_claude_code_plugin.py', '# build v1\n');
+  prepushCommit(root, 'base mechanical files');
+  const base = prepushHead(root);
+  const mergeBase = fixtureGit(root, 'merge-base', base, 'HEAD');
+
+  fixtureWrite(root, 'scripts/ci/ordinary-helper.mjs', '// v2 ordinary ci script edit\n');
+  prepushCommit(root, 'touch ordinary ci script');
+  const ordinary = await quietDynamic(root, { base, platform: 'linux' });
+  assert.ok(!ordinary.commands.some((command) => command.argv.some((arg) => arg.includes('component-version-integration.py'))), 'ordinary scripts/ci edit does not run mechanical audit on linux either');
+  assert.ok(!ordinary.notices.some((notice) => notice.includes('机械')), 'no mechanical audit notice for ordinary ci script');
+
+  fixtureWrite(root, 'generated/out.mjs', '// gen v2\n');
+  prepushCommit(root, 'touch declared generated output');
+  const generated = await quietDynamic(root, { base, platform: 'win32' });
+  const audit = generated.commands.filter((command) => command.argv.some((arg) => arg.includes('component-version-integration.py')));
+  assert.equal(audit.length, 1, `generated copy change triggers audit-local on win32 too: ${JSON.stringify(generated.commands)}`);
+  assert.ok(audit[0].argv.includes('--audit-local') && audit[0].argv.includes(mergeBase), `--audit-local gets merge base ${mergeBase}: ${audit[0].argv.join(' ')}`);
+
+  fixtureWrite(root, 'scripts/build_claude_code_plugin.py', '# build v2\n');
+  prepushCommit(root, 'touch generator script');
+  const generator = await quietDynamic(root, { base });
+  assert.ok(generator.commands.some((command) => command.argv.includes('--audit-local')), 'generator script edit triggers audit-local');
+});
+
+// A deterministic stand-in for eslint/bin/eslint.js: lints only the files handed to it, reports file:line:col and the
+// no-assign-module-variable rule id for `const module =`, and writes its argv to a fixed log path.
+function stubEslintDonor(t) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-eslint-donor-'));
+  const callLog = path.join(dir, 'calls.jsonl');
+  fixtureWrite(dir, 'sentinel.txt', 'shared store must stay intact\n');
+  fixtureWrite(dir, 'eslint/package.json', '{"name":"eslint","version":"0.0.0-stub"}\n');
+  fixtureWrite(dir, 'eslint/bin/eslint.js', [
+    "import fs from 'node:fs';",
+    "const files = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));",
+    `fs.appendFileSync(${JSON.stringify(callLog)}, JSON.stringify(files) + '\\n');`,
+    'let bad = false;',
+    'for (const file of files) {',
+    '  const lines = fs.readFileSync(file, "utf8").split(/\\r?\\n/);',
+    '  lines.forEach((line, i) => {',
+    '    const at = line.indexOf("const module");',
+    '    if (at >= 0) { bad = true; console.log(`${file}:${i + 1}:${at + 1}  error  Do not assign to the variable module  @next/next/no-assign-module-variable`); }',
+    '  });',
+    '}',
+    'process.exit(bad ? 1 : 0);',
+    '',
+  ].join('\n'));
+  t.after(() => removeTestDirectory(dir));
+  return { modulesDir: dir, callLog };
+}
+
+test('2e838684: runPrepushLint 只查点名改动文件、临时链接不碰 donor 库、lint 红经 runPrepush 输出 prepush 红', async (t) => {
+  const donor = stubEslintDonor(t);
+  const root = prepushFixture(t);
+  const badFile = 'apps/whimwren-cloud/lib/bad-module-var.ts';
+  const goodFile = 'apps/whimwren-cloud/lib/clean-lint-var.ts';
+  const unchangedFile = 'apps/whimwren-cloud/lib/unchanged-lint-var.ts';
+  fixtureWrite(root, badFile, 'const module = { name: "bad" };\nexport default module;\n');
+  fixtureWrite(root, goodFile, 'export const clean = 1;\n');
+  fixtureWrite(root, unchangedFile, 'export const other = 1;\n');
+  prepushCommit(root, 'base cloud sources');
+  const base = prepushHead(root);
+  fixtureWrite(root, badFile, 'const module = { name: "bad-2" };\nexport default module;\n');
+  fixtureWrite(root, goodFile, 'export const clean = 2;\n');
+  prepushCommit(root, 'change two cloud sources');
+
+  const dynamic = await quietDynamic(root, { base, eslintModulesDir: donor.modulesDir });
+  const lintCmds = dynamic.commands.filter((command) => command.argv.includes('--prepush-lint'));
+  assert.equal(lintCmds.length, 1, 'one lint command for the changed cloud sources');
+  assert.ok(lintCmds[0].argv.includes(badFile) && lintCmds[0].argv.includes(goodFile));
+  assert.ok(!lintCmds[0].argv.includes(unchangedFile), 'unchanged cloud source not passed to lint');
+
+  const logs = [];
+  const status = selection.runPrepush(root, { base, commands: lintCmds, log: (line) => logs.push(String(line)) });
+  assert.equal(status, 1, logs.join('\n'));
+  assert.ok(logs.some((line) => line.includes('prepush 红：')), 'lint failure surfaces as prepush 红');
+  const ownModules = path.join(root, 'apps/whimwren-cloud/node_modules');
+  assert.ok(!existsSync(ownModules), 'temporary node_modules junction removed in finally');
+  assert.ok(existsSync(path.join(donor.modulesDir, 'eslint/bin/eslint.js')) && readFileSync(path.join(donor.modulesDir, 'sentinel.txt'), 'utf8').includes('intact'), 'donor store untouched');
+
+  const calls = readFileSync(donor.callLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.ok(calls.length >= 1 && calls.every((files) => !files.includes('lib/unchanged-lint-var.ts') && !files.includes(unchangedFile)), `eslint only saw changed files: ${JSON.stringify(calls)}`);
+
+  // Clean subset returns 0 and cleans its link; CLI --prepush-lint parses flags and paths.
+  const goodStatus = selection.runPrepushLint(root, [goodFile], { eslintModulesDir: donor.modulesDir, log: () => {} });
+  assert.equal(goodStatus, 0);
+  assert.ok(!existsSync(ownModules));
+  const cli = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--prepush-lint', '--root', root, '--lint-modules', donor.modulesDir, badFile], { encoding: 'utf8' });
+  assert.equal(cli.status, 1, `${cli.stdout}${cli.stderr}`);
+  assert.match(`${cli.stdout}${cli.stderr}`, /bad-module-var\.ts:1:\d+.*no-assign-module-variable/, 'eslint error carries file and line number');
+  assert.ok(!existsSync(ownModules), 'CLI path also removed its junction');
+});
+
+test('--run-prepush CLI: 动态红不短路静态命令，两者都跑完且整体退出 1 输出 prepush 红', (t) => {
+  const root = prepushFixture(t);
+  const base = prepushHead(root);
+  const mig = 'apps/whimwren-cloud/supabase/migrations/20261229020001_cli_old_wrap.sql';
+  fixtureWrite(root, mig, `create function public.${oldName('zz_cli_wrap')}() returns int language sql as $f$ select 1 $f$;\n`);
+  prepushCommit(root, 'add B8 violating migration');
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-prepush-noshort-'));
+  t.after(() => removeTestDirectory(dir));
+  const record = path.join(dir, 'spawns.jsonl');
+  const loader = path.join(dir, 'loader.mjs');
+  writeFileSync(loader, `import childProcess from 'node:child_process';
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const original = childProcess.spawnSync;
+    childProcess.spawnSync = (file, args = [], options) => {
+      if (/git(?:\\.exe)?$/i.test(String(file))) return original(file, args, options);
+      fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify([String(file), ...args.map(String)]) + '\\n');
+      return { status: 0, signal: null, pid: 0, output: [], stdout: Buffer.from(''), stderr: Buffer.from('') };
+    };
+    syncBuiltinESMExports();
+  `);
+  const env = { ...process.env, WHIMWREN_TEST_IDENTITY_DIR: dir };
+  delete env.GITHUB_ACTIONS;
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, inRoot('scripts/ci/ci-required-selection.mjs'),
+    '--run-prepush', '--root', root, '--base', base], { encoding: 'utf8', env });
+  assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout, /prepush 红：.*B8/);
+  const spawned = existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').filter(Boolean) : [];
+  assert.ok(spawned.length >= selection.PREPUSH_COMMANDS.length - 2, `static PREPUSH_COMMANDS still ran (${spawned.length} spawns) despite dynamic reds`);
+});
+
+test('MIGRATION_DB_TESTS 闭包守卫: 真实仓库每个闭包文件均被 migration-verify 的 production-schema 选中', () => {
+  const resolveImport = (fromRel, spec) => {
+    const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
+    for (const candidate of [base, `${base}.mjs`, `${base}.js`, `${base}.cjs`, `${base}.ts`, `${base}/index.mjs`, `${base}/index.ts`]) {
+      if (existsSync(path.join(ROOT, candidate))) return candidate;
+    }
+    return null;
+  };
+  const seen = new Set();
+  const pending = selection.MIGRATION_DB_TESTS.map((file) => cloudPathIn(ROOT, file));
+  while (pending.length > 0) {
+    const file = pending.pop();
+    if (seen.has(file) || !existsSync(path.join(ROOT, file))) continue;
+    seen.add(file);
+    assert.ok(selectSuites('migration-verify', [file], 'linux').suites.includes('production-schema'), `${file} selects production-schema`);
+    for (const spec of selection.analyzeJsImports(readFileSync(path.join(ROOT, file), 'utf8')).specifiers) {
+      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+      const target = resolveImport(file, spec);
+      if (target && /\.(?:mjs|cjs|js|ts)$/.test(target) && !seen.has(target)) pending.push(target);
+    }
+  }
+  assert.ok(seen.size >= selection.MIGRATION_DB_TESTS.length, `closure walked (${seen.size} files)`);
 });

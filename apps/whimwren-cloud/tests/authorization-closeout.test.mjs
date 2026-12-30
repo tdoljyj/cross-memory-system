@@ -89,7 +89,7 @@ async function guardedProjectInsert(admin, owner, sql, values) {
 // Reuse the existing isolated PostgreSQL fixture shape, not an authorization mock.
 // No remote URL, Supabase credentials, environment lookup or production connection.
 test('Authorization closeout: new resources and interrupted multi-step work', { timeout: 180000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-auth-closeout-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-auth-closeout-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });
   const clients = [], user = key(), issuer = hash(), resource = 'https://closeout.example.invalid/mcp';
@@ -175,7 +175,7 @@ test('Authorization closeout: new resources and interrupted multi-step work', { 
     for (const db of clients.reverse()) await db.end().catch(() => {});
     await stopCluster(server);
     const target = path.resolve(dir);
-    if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith('clued-auth-closeout-')) throw new Error('Unsafe test cleanup');
+    if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith('whimwren-auth-closeout-')) throw new Error('Unsafe test cleanup');
     await removeTestDirectory(target);
   }
 });

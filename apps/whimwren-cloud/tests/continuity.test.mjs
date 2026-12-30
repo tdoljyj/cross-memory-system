@@ -131,7 +131,7 @@ test("publishes vendor-neutral agent instructions", async () => {
   assert.match(markdown, /dedicated Whimwren Binding/);
   // 489152fa B8-H: the legacy paths are gone; continuity no longer handles the legacy path; the Worker entry falls through to ordinary unknown-path handling.
   for (const path of ["/clued-agent.md", "/.well-known/clued-continuity"]) {
-    const legacy = await worker.fetch(new Request("https://clued.test" + path), env, ctx);
+    const legacy = await worker.fetch(new Request("https://whimwren.test" + path), env, ctx);
     assert.equal(legacy, null, path);
   }
 });

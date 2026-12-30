@@ -11,7 +11,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 // raw-binding-grants: every resolve here runs before migration 20261009050000 is applied.
 
 // Migration 20261009040000 revokes the two 2026-08-29 OAuth audit Bindings that had no v12 authorization
-// (P0-4 step 7, first PR; Clued Task 9a4d6d2c, Owner Decision 29bff239). It touches only those two rows while
+// (P0-4 step 7, first PR; Whimwren Task 9a4d6d2c, Owner Decision 29bff239). It touches only those two rows while
 // they still look as checked, records each revocation, and changes nothing on a second run.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,7 +22,7 @@ const hex = () => crypto.randomBytes(32).toString('hex');
 
 
 test('the two legacy OAuth audit Bindings are revoked and nothing else', { timeout: 900000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-legacy-audit-revoke-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-legacy-audit-revoke-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

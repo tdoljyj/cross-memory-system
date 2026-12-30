@@ -10,7 +10,7 @@ import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid";
+const origin = "https://whimwren.example.invalid";
 const UUID = "40000000-0000-4000-8000-0000000000c1";
 const bndToken = "whimwren_bnd_" + "s".repeat(40);
 const oauthToken = "test-oauth-access-token";

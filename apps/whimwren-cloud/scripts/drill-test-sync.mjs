@@ -232,9 +232,9 @@ const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
 // storage and the extensions are never touched. Runs inside the caller's
 // transaction.
 export async function clearApplication(client, { schemas, roles }) {
-  await client.query(`select set_config('clued.drill_sync_schemas', $1, true)`, [schemas.join(',')]);
+  await client.query(`select set_config('whimwren.drill_sync_schemas', $1, true)`, [schemas.join(',')]);
   await client.query(`do $clear$
-declare target text[] := string_to_array(current_setting('clued.drill_sync_schemas'), ','); item record;
+declare target text[] := string_to_array(current_setting('whimwren.drill_sync_schemas'), ','); item record;
 begin
   set local search_path = '';
   -- An event trigger of an application function would fire on every drop below.

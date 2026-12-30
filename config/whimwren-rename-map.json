@@ -680,10 +680,10 @@
    "files": [
     "apps/whimwren-connect/**"
    ],
-   "token": "clued_connect_rcpt_|[xX]-[cC]lued-(?:[cC]onnect-proxy|host|activation)|\\.well-known/clued-connect-activation",
+   "token": "clued_connect_rcpt_|[xX]-[cC]lued-(?:[cC]onnect-proxy|host|activation)|\\.well-known/clued-connect-activation|clued",
    "switch": "可改",
    "cutover": "能不断开：PR-4 起新名 whimwren_connect_rcpt_、x-whimwren-* 已发，旧名留在 worker.mjs 顶部常量表的 legacy 数组里照认照发；B8 删旧只改这张表",
-   "reason": "connect 的旧回执前缀和旧入站/响应头（常量表 legacy 条目），B8 删旧"
+   "reason": "connect 的旧回执前缀和旧入站/响应头（常量表 legacy 条目），B8 删旧；README 记的旧 clued-* 键回退读取（读一次作 fallback）同属 B8 删除目标"
   },
   {
    "id": "b4-github-vars",
@@ -959,9 +959,10 @@
    "reason": "Merge Admission 第 6 步（2026-10-09）已删除这两个开关的读取，CONTRIBUTING 与 WorkClaimAdmission 正文亦明写不再读取；文档记述的是历史开关与当时实施记录，无后续改名切换目标"
   },
   {
-   "id": "keep-b8-doc-hash-domains-and-fixed-formulas",
-   "action": "keep",
-   "batch": null,
+   "id": "b8-doc-hash-domain-and-fixed-formulas",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
    "files": [
     "apps/whimwren-cloud/docs/connection-authorization-rollout.md",
     "apps/whimwren-cloud/docs/issuer-provision.md",
@@ -976,7 +977,9 @@
     "work/independent-ci-resident-v1/docs/ci-connection.md"
    ],
    "token": "(?:clued\\.ci-scan-start-grant/2|clued\\.credential-verifier\\.v1|clued\\.independent-ci\\.ci-binding-pin/1|clued\\.independent-ci\\.job/2|clued\\.independent-ci\\.job/3|clued\\.provider-version/empty|clued\\.storage-client-redirect-identity/2|clued\\.storage-client-registration/3)",
-   "reason": "被哈希输入的域分隔串 / job id 与校验值公式：字节改动会改变 SHA-256 结果（provider-version/empty 经 legacyContractId 仍取 clued. 前缀算固定哈希），与代码侧 keep-b8-hash-domain-and-job-id-formulas / keep-b8-scan-start-grant-contract-values 同源保留"
+   "switch": "可改",
+   "cutover": "双认旧+新：存量双读迁移已落地——20261223150000 云端 contract ids dual、20261225020000 CI contract ids dual、20261226003000 credential_verifier_dual + 20261226015000 credential_verifier_write_v2（cv1→cv2 convert-on-use，经 credential_upgrade_binding_v2）；写入先写新名，旧名双读过渡；存量迁移完成后 B8 删旧名与旧双读分支",
+   "reason": "哈希域分隔串 / job id 与校验值公式的旧名不能直接替换（Owner 纠正：归 B8 双认旧+新、迁移存量后删旧），本行由 keep 重分类为 B8 并存。云端双读迁移族已落地（contract ids dual、credential_verifier dual / write_v2 convert-on-use），与代码侧 keep-b8-hash-domain-and-job-id-formulas / keep-b8-scan-start-grant-contract-values 同源；B8 删旧时随迁移族一并移除旧名与旧双读分支"
   },
   {
    "id": "keep-b8-doc-drive-app-property-keys",
@@ -1461,10 +1464,154 @@
    "reason": "节点和 runner 上装的代码"
   },
   {
+   "id": "b5-production-schema-snapshot",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/whimwren-cloud/supabase/production-schema/**"
+   ],
+   "token": ".*",
+   "switch": "需单独发布",
+   "cutover": "线上库对象或登录身份改名的迁移上线后，用现有生成脚本重新导出快照，旧名随之消失；不手改",
+   "reason": "线上库结构快照是生成物，这里的旧名就是线上库现在的对象名，手改会让漂移检查报错"
+  },
+  {
+   "id": "b5-migration-ledger-and-manifests",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/whimwren-cloud/supabase/ledger/**",
+    "apps/whimwren-cloud/supabase/manifests/**"
+   ],
+   "token": ".*",
+   "switch": "不可改",
+   "cutover": "跟迁移历史一起处理：已应用迁移一字节不改，旧名只由读历史的翻译函数认；历史压缩为新基线时整体换掉",
+   "reason": "迁移台账、连续性清单记的是已应用迁移的文件名和当时的对象名，清单本身被迁移按 sha256 钉住"
+  },
+  {
+   "id": "b5-tests-of-old-names",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**/tests/**"
+   ],
+   "token": ".*",
+   "switch": "需单独发布",
+   "cutover": "跟被测的旧名同一个 PR 走：旧库角色和函数删除、旧格式名停止双认、旧令牌前缀和旧请求头停用时，同 PR 删掉或改写对应测试",
+   "reason": "测试里剩下的旧名都是被测对象：库里现有的角色和对象、旧格式名双认、旧名必须被拒、历史快照与旧版合约映射。只属于测试自己的临时目录、样例域名和环境变量已换新名"
+  },
+  {
+   "id": "b5-db-roles-and-objects",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**"
+   ],
+   "token": ".*(?:clued_(?:worker_gateway|release_turing|projection_watchdog|p5_|v11_|mcp_|components|agent_bindings|handle_new_user|set_updated_at|audit_receipts|work_|storage_source|binding_id|watchdog|version_key|continuity_sessions|record_list|resource|auth_)).*",
+   "switch": "需单独发布",
+   "cutover": "新角色和新函数名先随迁移上线，网关与登录身份切过去并核对无旧名调用后，由任务 13a59d8d 与 B8 删旧名",
+   "reason": "数据库角色、函数、表约束与列名：代码必须跟线上库一致，只能由新迁移改"
+  },
+  {
+   "id": "b5-stored-and-hashed-identifiers",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**"
+   ],
+   "token": "clued\\.(?:binding\\.v1|oauth\\.v12|crv\\.v1|default\\.v1|credential-verifier\\.v1|integration-facts\\.v1|integration-derivation\\.v1|integration-runtime\\.v1|credential_internal_v1|model-owner-anchor-refs/1|snapshot-publication-receipt\\.v1|dataset-split-native-binding-continuation\\.v1|model-program\\.DatasetSplit|model-dataset-split-domain-recognition-request-candidate/1|authenticated-measurement-capabilities/1|m2\\.persistent-snapshot-store|two-level-five-view\\.snapshot|user-memory-bundle)",
+   "switch": "需单独发布",
+   "cutover": "先发布同时认新旧两个值的版本，再用迁移把库里存量换新名，参与哈希的升新版本号并保留旧值只读校验，最后删旧值",
+   "reason": "已写进库、参与哈希或被快照记录比较的标识，直接换会让存量记录和校验对不上"
+  },
+  {
+   "id": "b5-dotted-contract-names",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**"
+   ],
+   "token": "clued\\.(?:projection-watchdog-.*|task-goal-delivery/1|google-drive-boundary/1|production-.*|worker-domain-cutover\\.v1|ci-job\\.v1)",
+   "switch": "需单独发布",
+   "cutover": "读取方先认 whimwren. 新名（与旧名双认）并发布，写入方再切新名，留存的旧记录过保留期后删旧名",
+   "reason": "跨发布留存或由另一端读取的格式名，单边换名会让旧记录或另一端认不出"
+  },
+  {
+   "id": "b5-ci-shared-names",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**"
+   ],
+   "token": "(?:clued\\.(?:migration_text|migrate-halt\\.v1|drill-test-sync\\.result/1|ci-connection-renew/1|ci-node-command/1|ci-node-profile/1)|__CLUED_BUILD_SHA__|clued-production-.*|/backup/clued-production-.*|clued-ci-.*|clued-merge-.*|Clued-Auto-Merge|clued-release|clued-work-admission-dispatch\\.yml|clued-cloud-worker-versions|clued-cloud-production-release\\.yml)",
+   "switch": "可改",
+   "cutover": "等 B4/B7 的 PR 合入让出 scripts/ci 和 .github 后，两端在同一个 PR 里一起换",
+   "reason": "工作流、scripts/ci 与应用脚本两端共用的名字，必须同一个 PR 改"
+  },
+  {
+   "id": "b5-issuer-script-filename",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**"
+   ],
+   "token": ".*kooyumi-issuer-provision.*",
+   "switch": "可改",
+   "cutover": "等 B4/B7 的 PR 合入让出 scripts/ci/ci-required-selection.mjs 和 config/test-clock-debt.txt 后，文件改名为 alt-issuer-provision，登记同 PR 更新",
+   "reason": "脚本、文档、测试的文件名登记在 CI 选测清单里；错误码与合约名已换新名"
+  },
+  {
+   "id": "b5-old-env-and-wire-names",
+   "action": "rename",
+   "batch": "B5",
+   "status": "coexisting",
+   "files": [
+    "apps/**"
+   ],
+   "token": "(?::?CLUED|:?KOOYUMI|CLUED_.*|process\\.env\\.CLUED_.*|KOOYUMI_.*|X-Clued-.*|/connect/mcp/kooyumi|kooyumi|clued_?|:?Clued|clued_X|clued_-prefixed|bclued)",
+   "switch": "需单独发布",
+   "cutover": "新名已能用；旧名调用量归零或旧令牌、旧连接到期后，由 B8 同 PR 删掉旧分支",
+   "reason": "读旧环境变量、旧请求头、旧工具名、旧令牌前缀的兼容分支和拒绝提示"
+  },
+  {
+   "id": "b5-old-worker-and-project-names",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**"
+   ],
+   "token": "(?:clued-(?:cloud|connect|storage-pdf|storage-jobs|prod|auth-test)|project:clued|(?:memory/)?contexts/projects/clued)",
+   "switch": "需单独发布",
+   "cutover": "旧 Worker 与旧队列在 B8 删除后，切换脚本和旧记录名同 PR 删；Supabase 项目显示名改完后换掉 clued-prod、clued-auth-test；supabase/config.toml 的本地容器项目名随 scripts/ci 一起换",
+   "reason": "指真实存在的旧 Worker、旧队列、Supabase 项目和旧项目上下文，写新名就指错对象"
+  },
+  {
+   "id": "b5-legacy-read-aliases",
+   "action": "rename",
+   "batch": "B5",
+   "status": "coexisting",
+   "files": [
+    "apps/**"
+   ],
+   "token": "(?:clued-headless|clued-continuity|(?:v\\.)?created_by_clued|(?:dev\\.)?beamingface|server_observes_only_writes_that_reached_clued|Kooyumi|clued-(?:event|record)-v1\\.6|clued-project-v2|clued-m0-offline-v1)",
+   "switch": "需单独发布",
+   "cutover": "库里存量换新名、旧快照过保留期或备用签发方登记名用迁移更新后，由 B8 同 PR 删掉旧值",
+   "reason": "只用来读旧记录或跟库里现有登记值比对，新名已并存"
+  },
+  {
    "id": "b6-app-brand",
    "action": "rename",
    "batch": "B6",
-   "status": "pending",
+   "status": "done",
    "files": [
     "apps/**",
     "cloud/**"
@@ -1472,14 +1619,14 @@
    "token": "Clued|BeamingFace|KooYomi|Kooyumi|KooYumi|Beamingface",
    "switch": "可改",
    "cutover": "网页和服务里给人看的品牌字，跟域名和连接器切换一起发布",
-   "reason": "产品界面上的品牌名",
+   "reason": "产品界面上的品牌名；能直接换的已清零（任务 ed8d2125），剩下必须等条件的旧名都在前面 b5- 开头的各行里写明切换办法，新出现的旧名会被拦",
    "to": "Whimwren"
   },
   {
    "id": "b5-cloud",
    "action": "rename",
    "batch": "B5",
-   "status": "pending",
+   "status": "done",
    "files": [
     "apps/**",
     "cloud/**"
@@ -1487,7 +1634,7 @@
    "token": ".*",
    "switch": "需单独发布",
    "cutover": "Worker 名已在 B5a 切到 whimwren-cloud（旧 Worker 留到 B8）；应用目录和 npm 包名由 b5-cloud-dir、b5-cloud-package 记；这里剩下应用里的其余旧标识，新 Worker 部署验证后切流量",
-   "reason": "云端应用与 Worker"
+   "reason": "云端应用与 Worker；能直接换的已清零（任务 ed8d2125），剩下必须等条件的旧名都在前面 b5- 开头的各行里写明切换办法，新出现的旧名会被拦"
   },
   {
    "id": "keep-codex-alias-and-old-brand-tests",
@@ -1517,6 +1664,32 @@
    "reason": "钩子先读 WHIMWREN_* 并兜底旧 CLUED_* 环境变量；旧名兼容按 B8 收尾删除"
   },
   {
+   "id": "b4-install-work-claim-guard-env-fallbacks",
+   "action": "rename",
+   "batch": "B4",
+   "status": "coexisting",
+   "files": [
+    "integrations/claude-code/whimwren/hooks/whimwren_work_claim_guard.py"
+   ],
+   "token": "(?:CLUED_|CLUED_HOOK_PYTHON|CLUED_CAPTURE_GUARD|CLUED_WORK_CLAIM|CLUED_SUPABASE_URL|CLUED_SUPABASE_PUBLISHABLE_KEY|CLUED_CONTEXT_READ_TOKEN|CLUED_WORK_CLAIM_GUARD|CLUED_MODEL_SOURCE_TEST_TEMP_ROOT|CLUED_MODEL_SOURCE_TEST_|CLUED_VERSION_CHECK|CLUED_ORIGIN)",
+   "switch": "需重装",
+   "cutover": "插件副本是 scripts/hooks/whimwren_work_claim_guard.py 的机械拷贝（build_claude_code_plugin.py 校验字节一致），CLUED_* 兜底与源码同生同删：源码按 b4-hook-env-fallbacks 在 B4 窗口删兜底后，重建插件副本并升版本，用户重装后彻底生效；本行须排在 b6-install（done，integrations/**）之前，否则副本旧名被 done 行命中",
+   "reason": "认领写集守卫进插件后，副本带入源码的 CLUED_* 旧环境变量兜底读取"
+  },
+  {
+   "id": "b8-install-work-claim-guard-legacy-state-dir",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "integrations/claude-code/whimwren/hooks/whimwren_work_claim_guard.py"
+   ],
+   "token": "(?:\\.clued|\\.clued/work-claim\\.json)",
+   "switch": "需重装",
+   "cutover": "插件副本是 scripts/hooks/whimwren_work_claim_guard.py 的机械拷贝，.clued 旧状态目录兜底与源码同生同删：源码按 b8-local-clued-state-dir 在 B8 删旧兼容后，重建插件副本并升版本，用户重装后彻底生效；本行须排在 b6-install（done，integrations/**）之前，否则副本旧名被 done 行命中",
+   "reason": "认领写集守卫进插件后，副本带入源码的旧本地状态目录 .clued 与旧 claim 文件路径兼容读取"
+  },
+  {
    "id": "b6-install",
    "action": "rename",
    "batch": "B6",
@@ -1529,7 +1702,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文与安装包旧名已清；钩子旧 CLUED_* 环境变量兼容归 b8-install-legacy-env，Codex 别名键与测试字面量保留；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
+   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文与安装包旧名已清；钩子旧 CLUED_* 环境变量兼容归 b8-install-legacy-env，认领写集守卫插件副本的旧名归 b4-install-work-claim-guard-env-fallbacks 与 b8-install-work-claim-guard-legacy-state-dir（两行排在本行之前），Codex 别名键与测试字面量保留；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装；12-24 核：#1978 已把插件里的 hooks/clued_capture_guard.py 改名为 hooks/whimwren_capture_guard.py，hooks.json 先找项目里的 scripts/hooks/whimwren_capture_guard.py、再找旧名 clued_capture_guard.py，旧名那一处到 B8 跟 scripts/hooks 的旧名薄壳一起删；已装的旧版插件要重装才换",
    "reason": "安装侧配置，含连接页下发的 Claude 插件包（包里技能路径跟插件名一起在 B6 改）"
   },
   {

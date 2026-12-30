@@ -64,7 +64,7 @@ test('vendored M0-A files are byte-identical to the frozen parent', async () => 
 
 test('Information Flow S1 candidate store: isolation, validation, idempotency, provenance',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s1-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-if-s1-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

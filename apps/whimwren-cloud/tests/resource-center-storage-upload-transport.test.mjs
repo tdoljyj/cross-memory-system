@@ -13,7 +13,7 @@ import { buildZip } from "./resource-center-zip.fixture.mjs";
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid";
+const origin = "https://whimwren.example.invalid";
 const token = "whimwren_bnd_" + "b".repeat(40);
 const tokenHash = createHash("sha256").update(token).digest("hex");
 const issuer = "synthetic-fixed-issuer-".repeat(3);

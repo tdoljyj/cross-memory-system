@@ -65,7 +65,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 
 test('Project Lifecycle v2 deterministically disposes legacy rows and preserves authorization/currentness', { timeout: 180000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-v2-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-project-v2-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: true, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -1084,7 +1084,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
     const target = path.resolve(directory);
-    if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith('clued-project-v2-')) {
+    if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith('whimwren-project-v2-')) {
       throw new Error('Unsafe test cleanup');
     }
     await removeTestDirectory(target);

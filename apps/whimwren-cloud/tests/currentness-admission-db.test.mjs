@@ -21,7 +21,7 @@ const CREDENTIAL_PREFIX_ISSUE_MIGRATION = '20261219020000_whimwren_credential_pr
 
 
 test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-admission-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-admission-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

@@ -35,3 +35,7 @@ At the actual mutation, deployment or migration, recheck the exact subject/Bindi
 ## Stage closure
 
 When the Owner accepts a final review or closes a stage, that is a material outcome under the contract's capture rules: in the same turn, close or update every related Task, State and Frontier record through Canonical mutations, then checkpoint each authorized context the stage affected. If any write or scope is unavailable, name exactly which projection remains stale.
+
+## Task priority
+
+Do not set a Task's `priority` yourself. It is computed by the service, and only the Owner overrides it. Send `priority` only when the Owner explicitly asks for that priority, quoting the Owner's words; otherwise omit it on create and update. Put urgency you judge yourself in `execution_bucket` and the Task text.
