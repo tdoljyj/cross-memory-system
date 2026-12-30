@@ -265,7 +265,8 @@ LEGACY_HOSTED_DEBT = {
     "public-mcp-protocol.yml": {
         "control_sha256": "462cfa95f878bf672155af3f58b1df9f16b21344b03eaeff7be3afecb0b6595e",
         "jobs": {
-            "untrusted-hosted": "7b7ca97e53db86cb5c9fac74fdd1798ae1f5a67c7d5b4fbeb3ab3175bddc77be"
+            # 第四轮：wrangler 只再定义 __WHIMWREN_BUILD_SHA__（was untrusted-hosted 7b7ca97e…；control unchanged）。
+            "untrusted-hosted": "138987d758b1f7049d65782304ba054856d293acb48610a2a71d81f60e8e7995"
         }
     },
 }
@@ -535,31 +536,33 @@ SINGLE_POOL_PLACEMENT = {
 # six Owner jobs and their historical hashes above remain byte-for-byte intact.
 # Matching both the entire workflow and exact predecessor map never activates
 # execution; unknown changes still use and fail the original pinned map.
+# Whimwren 改名 B4（第四轮）：三条换成第四轮预登记的字节（只认新名），重钉 workflow、successor admission-gate（dcf31929… -> 9d8a1580…）
+# 与执行作业（gitleaks 2b284968… -> 0fce85da…、contract-placement 51b8447d… -> 5a8addff…，trivy 不变）；控制段与 predecessor 逐字不动。
 EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                   'source_commit': 'c8c146b4067a32a0ed3a1a6be04dda52a59dd4db',
-                  'workflow_sha256': '8a0d579e5951f672beb9ac1517eff5951c05a7649f3fb9d55f84f7dd3153f3c5',
+                  'workflow_sha256': '176c4bb0b24e4f417c820dd2c7f1cb6160a4b0c7e4c36749fe581db3dd0c0930',
                   'predecessor': {'control_sha256': 'f5b93595feb30ef1f9bf436fce82a08e07e0559ea706bc6af60f26c01483f301',
                                   'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
                                            'gitleaks-trusted-self-hosted': 'b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea'}},
                   'successor': {'control_sha256': 'f5b93595feb30ef1f9bf436fce82a08e07e0559ea706bc6af60f26c01483f301',
-                                'jobs': {'admission-gate': 'dcf31929d2496072aa6a8f6ad257204ab8081189e355c124b0f84ca0076fe806',
-                                         'gitleaks-trusted-self-hosted': '2b284968c029fce89b87ba82109b278d6de38d7a69da8754a26061517420d55a'}}},
+                                'jobs': {'admission-gate': '9d8a15808e852f60eb7a365c32c41891f71d9509e0d24534c8c692c019a7f22f',
+                                         'gitleaks-trusted-self-hosted': '0fce85dac8ab4630e3ea268ae94dfc750b2e7f89fc5d4a7ca9cd3b0b02b9ed1e'}}},
  'trivy.yml': {'kind': 'owner',
-               'workflow_sha256': 'b40a5e73c7e5a6277b398a198aed847cbc0fb440699ae828055c64d6c37786dd',
+               'workflow_sha256': '032078b4d1a010ffbaa59e399555e784d23021ab15c7faa502cf0c9c585829c1',
                'predecessor': {'control_sha256': '7458d438680dcf24af04e6b0843c6e5efcde6dbdc404ca993df40a1c162704da',
                                'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
                                         'trivy-trusted-self-hosted': '67c881212b4932617134a79cf3e8153de4bf5024b30bbbfa2dd129863b05c9bd'}},
                'successor': {'control_sha256': '7458d438680dcf24af04e6b0843c6e5efcde6dbdc404ca993df40a1c162704da',
-                             'jobs': {'admission-gate': 'dcf31929d2496072aa6a8f6ad257204ab8081189e355c124b0f84ca0076fe806',
+                             'jobs': {'admission-gate': '9d8a15808e852f60eb7a365c32c41891f71d9509e0d24534c8c692c019a7f22f',
                                       'trivy-trusted-self-hosted': 'c1e866696456e42abdcf1c42c169bb544d6b0e28ad7a8c28fd1c0b0e99e1f020'}}},
  'contract-placement.yml': {'kind': 'owner',
-                            'workflow_sha256': '9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296',
+                            'workflow_sha256': '890a314e67346b1538cc50fc2128cb987eafbedf09b7800ce06d45b484434b4a',
                             'predecessor': {'control_sha256': '9043db3a2c533c54ac60804a543c80ae79f062109d3322e60b58eb50b749542d',
                                             'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
                                                      'contract-placement': '59ae7ed2ee75cbddf7aa192ec0f4917d049ed6eb624e33c16673be82ed449931'}},
                             'successor': {'control_sha256': '9043db3a2c533c54ac60804a543c80ae79f062109d3322e60b58eb50b749542d',
-                                          'jobs': {'admission-gate': 'dcf31929d2496072aa6a8f6ad257204ab8081189e355c124b0f84ca0076fe806',
-                                                   'contract-placement': '51b8447d7562c6796a41c4aa3f8524a364f1e3a691099a791c3283e6cda289fd'}}},
+                                          'jobs': {'admission-gate': '9d8a15808e852f60eb7a365c32c41891f71d9509e0d24534c8c692c019a7f22f',
+                                                   'contract-placement': '5a8addff76bd846552a553fb11824a87432c433070081052bdd6afbdc756a0d3'}}},
  # 方案甲（PLAN-9ed84866-release-pins-20261214）：whimwren-cloud-production-release.yml 的精确前驱条目（含前驱字节容忍）
  # 已删除。该工作流由发布源注册表（PUBLISHER_SOURCE_REGISTRY）登记，校验器在运行时读末位 source：字节一致门 +
  # 由 source_yaml 派生的控制/作业哈希；重钉只经 `node scripts/ci/whimwren-publisher-source-pins.mjs --write`。
