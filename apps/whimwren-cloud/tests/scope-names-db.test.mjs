@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
-import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { allowTestIssuerCredentials, CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { SCOPE_NAMES_MODULE as names } from './scope-names-fixture.mjs';
 
 // ScopeModel v0.1 §8 step 2, §9 rows 6, 9 and 13: the database and the pages show the same scope names,
@@ -45,6 +45,7 @@ test('scope names in the database', async (t) => {
     const migrations = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql')).sort();
     const apply = async (list) => {
       for (const name of list) {
+        if (name === CV1_STOP) await testCredentialsToCv2(admin);
         try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
         catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       }

@@ -1,5 +1,5 @@
 // Release issuer step (framework revision 43): decisions only, with fake wrangler/psql executors. No network,
-// no database; the SQL itself is exercised against PostgreSQL by kooyumi-issuer-provision.test.mjs.
+// no database; the SQL itself is exercised against PostgreSQL by alt-issuer-provision.test.mjs.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
@@ -9,7 +9,7 @@ import {
   declaredIssuers, ensureIssuers, buildStageSql, buildActivateSql, buildStateSql, proofOf, verifierOf, databaseUrl,
   renewProjectionBuilder, buildProjectionBuilderRegisterSql, PROJECTION_BUILDER_SECRET,
 } from '../scripts/issuer-provision.mjs';
-import { ISSUERS, verifierOf as legacyVerifierOf, validateMetadata, buildProvisionSql } from '../scripts/kooyumi-issuer-provision.mjs';
+import { ISSUERS, verifierOf as legacyVerifierOf, validateMetadata, buildProvisionSql } from '../scripts/alt-issuer-provision.mjs';
 
 const ALT = ISSUERS.find(row => row.slot === 'alt');
 const KV_ID = '84dba66392314bbf82856574f85122fc';

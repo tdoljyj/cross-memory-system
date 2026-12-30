@@ -10,7 +10,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { testAccountCloud } from './resource-center-account-cloud-db.fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
-import { ISSUERS } from '../scripts/kooyumi-issuer-provision.mjs';
+import { ISSUERS } from '../scripts/alt-issuer-provision.mjs';
 import { buildStateSql, buildStageSql, buildActivateSql, verifierOf } from '../scripts/issuer-provision.mjs';
 import { testStorageOAuth } from './resource-center-oauth-db.fixture.mjs';
 import { testStorageOnboard } from './resource-center-storage-onboard-db.fixture.mjs';

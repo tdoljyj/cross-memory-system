@@ -102,6 +102,7 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "@modelcontextprotocol/inspector": "2.20.0",
     "@tailwindcss/postcss": "4.3.5",
+    "@typescript/native": "npm:typescript@7.1.2",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
@@ -115,7 +116,7 @@
     "promptfoo": "0.128.0",
     "react-server-dom-webpack": "19.3.1",
     "tailwindcss": "4.3.5",
-    "typescript": "5.9.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vinext": "1.4.9",
     "vite": "8.4.6",
     "wrangler": "4.177.0"
