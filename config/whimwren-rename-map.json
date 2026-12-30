@@ -680,10 +680,10 @@
    "files": [
     "apps/whimwren-connect/**"
    ],
-   "token": "clued_connect_rcpt_|[xX]-[cC]lued-(?:[cC]onnect-proxy|host|activation)|\\.well-known/clued-connect-activation",
+   "token": "clued_connect_rcpt_|[xX]-[cC]lued-(?:[cC]onnect-proxy|host|activation)|\\.well-known/clued-connect-activation|clued",
    "switch": "可改",
    "cutover": "能不断开：PR-4 起新名 whimwren_connect_rcpt_、x-whimwren-* 已发，旧名留在 worker.mjs 顶部常量表的 legacy 数组里照认照发；B8 删旧只改这张表",
-   "reason": "connect 的旧回执前缀和旧入站/响应头（常量表 legacy 条目），B8 删旧"
+   "reason": "connect 的旧回执前缀和旧入站/响应头（常量表 legacy 条目），B8 删旧；README 记的旧 clued-* 键回退读取（读一次作 fallback）同属 B8 删除目标"
   },
   {
    "id": "b4-github-vars",
@@ -959,9 +959,10 @@
    "reason": "Merge Admission 第 6 步（2026-10-09）已删除这两个开关的读取，CONTRIBUTING 与 WorkClaimAdmission 正文亦明写不再读取；文档记述的是历史开关与当时实施记录，无后续改名切换目标"
   },
   {
-   "id": "keep-b8-doc-hash-domains-and-fixed-formulas",
-   "action": "keep",
-   "batch": null,
+   "id": "b8-doc-hash-domain-and-fixed-formulas",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
    "files": [
     "apps/whimwren-cloud/docs/connection-authorization-rollout.md",
     "apps/whimwren-cloud/docs/issuer-provision.md",
@@ -976,7 +977,9 @@
     "work/independent-ci-resident-v1/docs/ci-connection.md"
    ],
    "token": "(?:clued\\.ci-scan-start-grant/2|clued\\.credential-verifier\\.v1|clued\\.independent-ci\\.ci-binding-pin/1|clued\\.independent-ci\\.job/2|clued\\.independent-ci\\.job/3|clued\\.provider-version/empty|clued\\.storage-client-redirect-identity/2|clued\\.storage-client-registration/3)",
-   "reason": "被哈希输入的域分隔串 / job id 与校验值公式：字节改动会改变 SHA-256 结果（provider-version/empty 经 legacyContractId 仍取 clued. 前缀算固定哈希），与代码侧 keep-b8-hash-domain-and-job-id-formulas / keep-b8-scan-start-grant-contract-values 同源保留"
+   "switch": "可改",
+   "cutover": "双认旧+新：存量双读迁移已落地——20261223150000 云端 contract ids dual、20261225020000 CI contract ids dual、20261226003000 credential_verifier_dual + 20261226015000 credential_verifier_write_v2（cv1→cv2 convert-on-use，经 credential_upgrade_binding_v2）；写入先写新名，旧名双读过渡；存量迁移完成后 B8 删旧名与旧双读分支",
+   "reason": "哈希域分隔串 / job id 与校验值公式的旧名不能直接替换（Owner 纠正：归 B8 双认旧+新、迁移存量后删旧），本行由 keep 重分类为 B8 并存。云端双读迁移族已落地（contract ids dual、credential_verifier dual / write_v2 convert-on-use），与代码侧 keep-b8-hash-domain-and-job-id-formulas / keep-b8-scan-start-grant-contract-values 同源；B8 删旧时随迁移族一并移除旧名与旧双读分支"
   },
   {
    "id": "keep-b8-doc-drive-app-property-keys",
