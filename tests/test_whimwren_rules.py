@@ -1105,6 +1105,9 @@ def rules_brief(event: str, **extra) -> dict:
             "input": {"event": event, "client_session_id": "${session_id}", **extra}, "timeout": 30}
 
 
+OTHER_HOOKS = ("whimwren_work_claim_guard.py", "whimwren_key_", "whimwren_decision_")
+
+
 class PluginWiringTest(unittest.TestCase):
     """How the Claude Code plugin registers these hooks. Here, so a required suite runs it."""
 
@@ -1135,7 +1138,7 @@ class PluginWiringTest(unittest.TestCase):
         for event, matcher in (("UserPromptSubmit", None), ("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit")):
             with self.subTest(event=event):
                 ((found, handler),) = [(m, h) for m, h in handlers(event) if h["type"] == "command"
-                                       and "whimwren_work_claim_guard.py" not in h["command"]]
+                                       and not any(name in h["command"] for name in OTHER_HOOKS)]
                 self.assertEqual(found, matcher)
                 self.assertIn("hooks/whimwren_rules.py", handler["command"])
                 # This repository's own settings do not register these events: no "already runs here" prefix.
@@ -1154,9 +1157,9 @@ class PluginCommandTest(unittest.TestCase):
         self.data = self.base / "data with space"
 
     def run_command(self, event: str, payload: dict, matcher: str | None = None, **extra) -> subprocess.CompletedProcess:
-        # The work-claim guard has its own tests (test_claude_code_plugin.PluginWorkClaimGuardTest).
+        # Those have their own tests (test_claude_code_plugin, test_whimwren_key_hooks, test_whimwren_decision_reminder).
         (handler,) = [h for m, h in handlers(event) if h["type"] == "command" and (matcher is None or m == matcher)
-                      and "whimwren_work_claim_guard.py" not in h["command"]]
+                      and not any(name in h["command"] for name in OTHER_HOOKS)]
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("WHIMWREN_", "CLAUDE_"))}
         env.update(CLAUDE_PLUGIN_ROOT=self.plugin.as_posix(), CLAUDE_PLUGIN_DATA=self.data.as_posix(),
