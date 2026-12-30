@@ -579,13 +579,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 调 Whimwren；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
 # Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，whimwren-work-adopt 作业与 closed 触发删除，债务减一个作业
 # （workflow was 19f3c47d…，control was d9d0caee…，whimwren-work-admission was 250ee13b…：其后的 adopt 注释随作业删去）。
+# Task 9a248591 c: admission job passes ADMISSION_REASONS to the App check summary; control, triggers and
+# permissions unchanged, job count unchanged (whimwren-work-admission was 82c8fea5...).
  'whimwren-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
-                              'workflow_sha256': 'db5cb83aedd6ce426049d032b811cd30968966fcc5920b6c2a0b3b67e1965b0b',
+                              'workflow_sha256': 'c99fb7116b85e53bb1fd88fbd7460ac4d85ab33be21a4da510c3f717bcadc6c3',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
                                               'jobs': {'whimwren-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
                               'successor': {'control_sha256': '5b5fa51c064229e5918c917c89d2941163f443773daf2cd50b012ed9ebe61294',
-                                            'jobs': {'whimwren-work-admission': '82c8fea5a2cdd400f9d066f46613e844dd0ec99ad142cacc2b56392f7da37772'}}}}
+                                            'jobs': {'whimwren-work-admission': 'ad56cde2ffc2d7f5c1e3b907cb826b19675da305e8b8c7735694cd5ccd485690'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a
