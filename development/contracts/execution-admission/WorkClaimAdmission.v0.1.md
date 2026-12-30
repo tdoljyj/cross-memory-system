@@ -353,10 +353,10 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
 **L0a：`main` required check `whimwren-work-admission`**
 
 - 一个无路径过滤的 workflow，GitHub 托管 runner，只做一次 HTTPS 调用 `whimwren_work_verify`（只读 Binding 放在 GitHub secret）。
-- 输入：PR head SHA、base SHA、变更文件集（`gh api .../files`）、PR body 或最后一个 commit trailer 中的 `Clued-Work-Claim: <claim_id>`。
+- 输入：PR head SHA、base SHA、变更文件集（`gh api .../files`）、PR body 或最后一个 commit trailer 中的 `Whimwren-Work-Claim: <claim_id>`。
 - 判定：claim ACTIVE 或 DRAINING 且未过期；holder 不校验 GitHub 身份（都是 Owner），校验 fence 为该 task 当前最大；变更文件集 ⊆ write_set；base_sha 等于或晚于 claim.base_commit。任一不满足 → 失败并写明原因。
   - **实现（Owner Decision `36b50981`，Task `d95ee6ea`、`3576b29c`）**：claim 的 base_commit 比 PR 的 base 新时，检查摘要写 `base_behind_claim` 提示。GitHub compare 返回 404 时写 `claim_base_unknown` 提示。两条提示均不改变准入结论。base_commit 由 Agent 自报，这项比较无法识别认领错配。
-- **Owner 在 GitHub 网页直接改文件开的 PR**（Owner Decision `36b50981`）：同样需要 claim，没有豁免。Agent 与 Owner 共用一个 GitHub 账号，CI 分不出是谁改的，豁免会被 Agent 用来绕过。做法：网页改动前让任一 Agent 为该 Task 建 claim，把 `Clued-Work-Claim: <claim_id>` 贴进 PR 正文；改正文会重跑检查。
+- **Owner 在 GitHub 网页直接改文件开的 PR**（Owner Decision `36b50981`）：同样需要 claim，没有豁免。Agent 与 Owner 共用一个 GitHub 账号，CI 分不出是谁改的，豁免会被 Agent 用来绕过。做法：网页改动前让任一 Agent 为该 Task 建 claim，把 `Whimwren-Work-Claim: <claim_id>` 贴进 PR 正文；改正文会重跑检查。
 - 范围扩张（变更文件超出 write_set）→ 失败，提示先 `whimwren_work_renew` 携带扩大的 write_set（扩大时重新做冲突判定）。
 - 加入 ruleset required 列表后，这条和 gitleaks、trivy 一样是无过滤 check，不会出现"等不到"的问题。
 - 同一 check 顺带输出一张汇总表：按本 PR 变更路径判定哪些路径过滤的 workflow **适用**、各自在当前 head 上的结论、哪些**不适用**。这就是 2026-10-01 根因审计第 4 项要的"始终返回结果的汇总检查"，不必另开一个。
@@ -414,7 +414,7 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
 
 - agent-contract §1 增加："任何会修改仓库文件、运行构建或测试、派发子任务的工作，先 `whimwren_work_claim`。返回冲突时停止，向 Owner 报告冲突 claim；不得换标题、换 Task、换 request key 重试。"
 - `whimwren_session_resume` 返回 `contract_version`；Skill 比对本地 `agent-contract.md` 版本行，不一致则拒绝开工并说明。
-- Agent 在 PR body 与最后一个 commit 的 trailer 写 `Clued-Work-Claim: <id>`。
+- Agent 在 PR body 与最后一个 commit 的 trailer 写 `Whimwren-Work-Claim: <id>`。
 
 **L3：Claude Code SessionStart + PreToolUse hook**
 
@@ -423,7 +423,7 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
 - PreToolUse hook：匹配 Bash 中的 `git push`、`gh pr create`、`npm (ci|install|run build|test)`、`pytest`、`node --test`，以及 `mcp__github__create_pull_request`、`push_files`。2026-10-02 起（Task `27b4f5e8` 第 10 条）另匹配：任意 `npm run` 与 `npx` 脚本；`gh workflow run`、`gh run rerun` 与 MCP `actions_run_trigger`（启动 CI）；远程会话 `create_session`、`Workflow` 与非只读的 `Agent` 子任务（Explore、Plan 等只读子代理除外）；对仓库文件的 `Edit`／`Write`／`NotebookEdit`（`.whimwren/`、`.git/` 与仓库外路径除外）。没有 `$CLAUDE_PROJECT_DIR/.whimwren/work-claim.json`（由 `whimwren_work_claim` 成功后写入）则阻止一次并提示先 claim。
 - 与 Stop hook 同样可关、可删；标为 L3，不进任何"不可绕过"声明。
 - **实现（第 6 步，2026-10-01，Owner Decision `9297922c`）**：`scripts/hooks/whimwren_work_claim_guard.py` 一个脚本按 `hook_event_name` 服务三个事件，由 `.claude/settings.json` 注册。SessionStart 注入 §1.7 规则与本 checkout 记录的有效认领；设了只读 Binding token `WHIMWREN_CONTEXT_READ_TOKEN` 时，另经 PostgREST `whimwren_work_claims_active_v1`（公开配置读自 `app/supabase-public-config.ts`，只发 token 的 SHA-256）读取该用户全部有效认领，失败只降级为提示。PostToolUse 在 `whimwren_work_claim`／`renew`／`takeover`／`release` 成功后更新 `.whimwren/work-claim.json`（已 gitignore）。PreToolUse 在上述命令与 `mcp__*__create_pull_request`／`push_files`／`create_or_update_file` 前检查：没有有效认领时，「发布」与「花钱」两类各在每个会话拦一次。2026-12-30 起（Task `683d1308`）没有关闭开关，也不再认 `WHIMWREN_WORK_CLAIM` 环境变量；同一脚本随 Whimwren 插件安装，插件里的副本只在 git 远端是本仓库的文件夹里起作用，其他项目不拦也不提醒。PreToolUse 不校验认领是否覆盖改动路径，这由 CI 的 `whimwren-work-admission` 负责。
-- **发布前 trailer 检查（2026-10-23，Owner Decision `349f6e42` 第 2a 项，hook 1.1.8）**：「发布」类调用（`git push`、`gh pr create`、改正文的 `gh pr edit`，以及上述 GitHub PR／推文件工具）之前，PreToolUse 在本地按 CI 第 1 段 `parseClaimReference` 的读法检查：被推送分支的 head 提交说明（`git log -1 --format=%B`，同一命令里先 `git commit -m` 的读该说明）和 `--body`／`--body-file` 正文都要有 `Clued-Work-Claim: <id>`，且点名的是本 checkout 记录的认领；该认领在项目里时还要有 `Clued-Work-Scope: project:<id>`；该认领须为 ACTIVE 或 DRAINING，且按本机时钟未过期。每个发现在每个会话拦一次，stderr 写明缺哪一行和要加的原文。只调用本地 git、不发网络请求；要运行命令才知道的内容（变量展开、编辑器、同一命令先写的文件、merge 等移动 HEAD 之后的 push）不猜，直接放行。起因是 PR #912 正文缺 Scope 行被第 1 段按 global 拒绝，并用掉同一 head 每 24 小时 2 次的放回额度（note `3d28423c`）。
+- **发布前 trailer 检查（2026-10-23，Owner Decision `349f6e42` 第 2a 项，hook 1.1.8）**：「发布」类调用（`git push`、`gh pr create`、改正文的 `gh pr edit`，以及上述 GitHub PR／推文件工具）之前，PreToolUse 在本地按 CI 第 1 段 `parseClaimReference` 的读法检查：被推送分支的 head 提交说明（`git log -1 --format=%B`，同一命令里先 `git commit -m` 的读该说明）和 `--body`／`--body-file` 正文都要有 `Whimwren-Work-Claim: <id>`，且点名的是本 checkout 记录的认领；该认领在项目里时还要有 `Whimwren-Work-Scope: project:<id>`；该认领须为 ACTIVE 或 DRAINING，且按本机时钟未过期。每个发现在每个会话拦一次，stderr 写明缺哪一行和要加的原文。只调用本地 git、不发网络请求；要运行命令才知道的内容（变量展开、编辑器、同一命令先写的文件、merge 等移动 HEAD 之后的 push）不猜，直接放行。起因是 PR #912 正文缺 Scope 行被第 1 段按 global 拒绝，并用掉同一 head 每 24 小时 2 次的放回额度（note `3d28423c`）。
 
 **P0-4认证与运输边界（随ERRATA-005最终接受及实际阶段2生效）：** CI/钩子仍只提交 Binding 令牌的SHA-256证明值，不提交已存`cv1:`校验值；其独立anon直连集合须与当时`scripts/ci/**`及`scripts/hooks/**`实际调用的精确RPC签名一致，当前为8项。Worker80中仅`whimwren_work_verify_v1(text,jsonb)`、`whimwren_work_claims_active_v1(text,jsonb)`与该集合重叠；重叠不使其他Worker RPC可被CI直调，G6不在CI集合。Worker认领工具经GW运输仍须原Binding、Task/fence、write_set、lease、预算及准入校验；Native Owner批准仍须直接人类会话。凭据内部proof映射只支持原事务内的Binding校验，不产生GW身份、Owner批准或合并位。未知签名、角色或ACL漂移拒绝；阶段1不得提前声称anon面已关闭。不得借本说明改变门口、runner、FIFO、重跑额度、审批消费或Owner复核规则。
 
