@@ -1,6 +1,6 @@
 -- New task board, step 3 (Task 4a303e9d, PLAN-503ec706-step3 §7): the signed-in Owner moves one project from the board
--- kept as text to the board_* task fields and back. Applies with or without the claim-needs-occupancy migration
--- (20261231100000): nothing here reads anything it adds.
+-- kept as text to the board_* task fields and back. Follows the claim-needs-occupancy migration
+-- (20261231100000): a task state has a kind only while the switch is on, so kinds are read after it is turned on.
 --
 -- Lock order: the board row, then the user's work claim lock. An accepted run writes one audit receipt, which is also
 -- what a replay of its idempotency_key answers from; a refused run and a dry run leave nothing behind.
@@ -45,7 +45,7 @@ declare
   v_winner jsonb:='{}'::jsonb;
   v_written jsonb:='{}'::jsonb;
   v_without jsonb:='[]'::jsonb;
-  v_tasks jsonb;
+  v_tasks jsonb; v_kinds jsonb;
   l record; t record; c record;
   v_short text; v_ids uuid[]; v_row integer;
   v_now text; v_fields jsonb; v_old jsonb; v_depends jsonb; v_new_depends jsonb; v_external boolean;
@@ -114,7 +114,7 @@ begin
           when v_winner->t.id::text->>'level' like '%🔵%' then 'P3' end,
         'board_lane',case v_winner->t.id::text->>'section_key' when 'queue' then 'queue' when 'later' then 'later'
           else 'tool' end,
-        'board_progress',nullif(v_now,''));
+        'board_progress',nullif(pg_catalog.regexp_replace(v_now,'^▶️ 占住：[^；]*(；|$)',''),''));
       if v_now like '⏸%' then
         v_fields:=v_fields||jsonb_build_object('board_pause',jsonb_build_object('note',v_now));
       elsif v_now like '🙋%' then
@@ -158,6 +158,7 @@ begin
   insert into whimwren_private.task_board_policy_v1(project_id,user_id,live,updated_at)
     values(p_project,p_owner,true,pg_catalog.clock_timestamp())
     on conflict (project_id) do update set user_id=excluded.user_id,live=true,updated_at=excluded.updated_at;
+  v_kinds:=whimwren_private.task_board_switch_states_v1(p_owner,p_project);
 
   -- Whoever holds a live claim goes on holding the task: one occupancy per task, from the claim that lasts longest.
   for c in select distinct on (w.task_id) w.* from whimwren_private.work_claims_v1 w
@@ -177,7 +178,7 @@ begin
     insert into whimwren_private.task_occupancies_v1(user_id,task_id,project_id,binding_id,session_ref,holder_label,
       holder_client,holder_session_title,kind,idempotency_key,request_hash,confirmed_at,expires_at,last_active_at)
     values(p_owner,c.task_id,p_project,c.holder_binding_id,c.holder_session_ref,c.holder_label,c.holder_client,
-      c.holder_session_title,v_tasks->c.task_id::text->>'kind','switch:'||pg_catalog.gen_random_uuid(),
+      c.holder_session_title,v_kinds->c.task_id::text->>'kind','switch:'||pg_catalog.gen_random_uuid(),
       pg_catalog.encode(extensions.digest(pg_catalog.convert_to(c.claim_id::text,'UTF8'),'sha256'),'hex'),
       pg_catalog.clock_timestamp(),
       greatest(c.expires_at,pg_catalog.clock_timestamp()+interval '7200 seconds'),pg_catalog.clock_timestamp());
@@ -204,7 +205,7 @@ declare
   v_named text[]:='{}';
   v_bodies jsonb:='{}'::jsonb;
   s record; t record; a record;
-  v_lines text[]; v_cell text[]; v_ids text[]; i integer; v_at integer; v_max integer;
+  v_lines text[]; v_cell text[]; v_ids text[]; v_all text[]; v_mine text[]; v_level text; v_old text; i integer; v_at integer; v_max integer;
   v_task text; v_fields jsonb; v_text text; v_key text; v_row text; v_body text;
   v_appended integer:=0; v_ended integer; v_changed boolean:=false; v_answer jsonb; v_version integer:=p_version;
   v_problems jsonb:='[]'::jsonb;
@@ -254,31 +255,61 @@ begin
     end if;
     v_before:=pg_catalog.jsonb_set(v_before,array[t.id],t.state||jsonb_build_object(
       'now',btrim(pg_catalog.regexp_replace(pg_catalog.replace(v_text,'|','／'),E'[\r\n]+',' ','g')),
-      'lane',t.fields->>'board_lane','new',(select m.created_at>v_switched_at from public.whimwren_memories m
+      'lane',t.fields->>'board_lane','board_level',t.fields->>'board_level',
+      'says',jsonb_strip_nulls(coalesce(t.fields,'{}'::jsonb)) ?| array['board_pause','board_waiting','board_progress']
+        or v_holder ? t.id,'new',(select m.created_at>v_switched_at from public.whimwren_memories m
         where m.id=t.id::uuid)));
   end loop;
 
   for s in select x.section_key,x.body from whimwren_private.project_board_sections_v1 x
-      where x.project_id=p_project and x.section_key in ('queue','later','tool_backlog') order by x.position loop
+      where x.project_id=p_project and x.section_key in ('queue','later','tool_backlog')
+      order by pg_catalog.array_position(array['queue','later','tool_backlog'],x.section_key) loop
     v_lines:=pg_catalog.string_to_array(s.body,E'\n');
     for i in 1..coalesce(pg_catalog.array_length(v_lines,1),0) loop
       if v_lines[i] !~ '^\| *[0-9]+ *\|' then continue; end if;
       v_cell:=pg_catalog.string_to_array(v_lines[i],'|');
       if cardinality(v_cell)<>8 then continue; end if;
-      v_ids:='{}';
+      v_ids:='{}'; v_all:='{}'; v_mine:='{}';
       for v_task in select k.key from pg_catalog.regexp_matches(v_cell[7],
             '(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])','g') with ordinality r(m,n)
           join jsonb_each(v_before) k on left(k.key,8)=r.m[1] order by r.n loop
+        if v_task=any(v_all) then continue; end if;
+        v_all:=v_all||v_task;
+        -- The first row that names a task is the one the old board reads: a later one keeps its own words and level.
+        if v_task=any(v_named) then continue; end if;
         v_named:=v_named||v_task;
-        if v_before->v_task->>'lane' is not null then v_ids:=v_ids||v_task; end if;
+        v_mine:=v_mine||v_task;
+        if v_before->v_task->>'lane' is not null or (v_before->v_task->>'says')::boolean then v_ids:=v_ids||v_task; end if;
       end loop;
+      -- The level of a row that names one task. Without a lane the task was never read from a row, so only a level
+      -- it was given since is written.
+      if cardinality(v_all)=1 and cardinality(v_mine)=1 and (v_before->v_all[1]->>'lane' is not null
+          or v_before->v_all[1]->>'board_level' is not null) then
+        v_level:=coalesce(case v_before->v_all[1]->>'board_level' when 'P0' then '🔴' when 'P1' then '🟠'
+          when 'P2' then '🟡' when 'P3' then '🔵' end,'');
+        if v_level<>coalesce(pg_catalog.substring(v_cell[3],'🔴|🟠|🟡|🔵'),'') then
+          v_cell[3]:=case when v_level='' then ' ' else ' '||v_level||' ' end;
+          v_lines[i]:=pg_catalog.array_to_string(v_cell,'|');
+        end if;
+      end if;
       if cardinality(v_ids)=0 then continue; end if;
-      -- A row of several tasks shows the one that stops it first: paused, then waiting, then held.
+      -- A row of several tasks starts with the one that stops it first: paused, then waiting, then held. What the
+      -- others say follows, once each.
       select u.id into v_task from pg_catalog.unnest(v_ids) with ordinality u(id,n)
         order by case when v_before->u.id->>'now' like '⏸%' then 0 when v_before->u.id->>'now' like '🙋%' then 1
           when v_before->u.id->>'now' like any(array['⛔%','📏%','🔔%']) then 2
           when v_holder ? u.id then 3 else 4 end,u.n limit 1;
       v_text:=v_before->v_task->>'now';
+      for v_old in select pg_catalog.regexp_replace(v_before->u.id->>'now','^▶️ 占住：[^；]*(；|$)','')
+          from pg_catalog.unnest(v_ids) with ordinality u(id,n) where u.id<>v_task order by u.n loop
+        if pg_catalog.strpos(v_text,v_old)=0 then v_text:=v_text||'；'||v_old; end if;
+      end loop;
+      -- Without a lane the words of the row were never moved into the task, so they stay behind the new ones.
+      if v_before->v_task->>'lane' is null then
+        v_old:=pg_catalog.regexp_replace(btrim(v_cell[6]),'^▶️ 占住：[^；]*(；|$)','');
+        v_text:=case when pg_catalog.starts_with(v_old,v_text) then v_old when pg_catalog.strpos(v_text,v_old)>0 then v_text
+          else v_text||'；'||v_old end;
+      end if;
       if v_text<>btrim(v_cell[6]) then
         v_cell[6]:=' '||v_text||' ';
         v_lines[i]:=pg_catalog.array_to_string(v_cell,'|');
@@ -290,7 +321,8 @@ begin
   for a in select k.key as id,k.value as state from jsonb_each(v_before) k
       join public.whimwren_memories m on m.id=k.key::uuid and m.user_id=p_owner
       where not (k.value->>'completed')::boolean and not k.key=any(v_named)
-        and ((k.value->>'new')::boolean or k.value->>'lane' is not null)
+        and ((k.value->>'new')::boolean or k.value->>'lane' is not null or k.value->>'board_level' is not null
+          or (k.value->>'says')::boolean)
       order by m.created_at,k.key loop
     v_key:=case a.state->>'lane' when 'later' then 'later' when 'tool' then 'tool_backlog' else 'queue' end;
     if not v_bodies ? v_key then

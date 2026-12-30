@@ -246,7 +246,84 @@ test('切换：每条任务的状态和级别与切换前逐条一致，旧看�
   for (const o of held) {
     assert.equal(o.binding_id, who.id);
     assert.ok(o.confirmed_at && !o.ended_at);
+    assert.equal(o.kind, o.task_id === t.merging ? 'fix_pr' : 'resume');
   }
+});
+
+test('预演和确认用同一把 idempotency_key：预演不占用它，确认照常执行；不带 key 的预演被拒', async () => {
+  const id = await project();
+  await board(id, { queue: [row(1, '🔴', '一件事', '', short(await task(id, 'one')))] });
+  const { idempotency_key: key, ...keyless } = request(id, 'to_new', true);
+  await assert.rejects(() => call(keyless), /invalid_input/);
+  const dry = await call(request(id, 'to_new', true, key));
+  assert.deepEqual([dry.status, dry.switched], ['ok', false], JSON.stringify(dry));
+  const real = await call(request(id, 'to_new', false, key));
+  assert.deepEqual([real.status, real.switched, real.replayed], ['ok', true, undefined], JSON.stringify(real));
+  assert.equal(await live(id), true);
+});
+
+test('旧看板没有行的老任务：切换期间设的暂停和级别，退回后写成行，再切换仍在；没动过的不追加', async () => {
+  const id = await project();
+  const listed = await task(id, 'listed');
+  const paused = await task(id, 'unlisted paused');
+  const untouched = await task(id, 'unlisted untouched');
+  await board(id, { queue: [row(1, '🔴', '有行的', '', short(listed))] });
+  await switched(id);
+  await admin.query(`update public.whimwren_memories set type_fields=type_fields||
+    '{"board_pause":{"note":"等年后"},"board_level":"P1"}'::jsonb where id=$1`, [paused]);
+  await admin.query(`update public.whimwren_memories set type_fields=type_fields||'{"board_level":"P2"}'::jsonb
+    where id=$1`, [listed]);
+  const back = await switched(id, 'to_old');
+  assert.equal(back.counts.rows_appended, 1);
+  const body = await sectionBody(id, 'queue');
+  assert.match(body, new RegExp(`\\| 🟠 \\| unlisted paused \\|[^\\n]*⏸️ 等年后 \\| ${short(paused)} \\|`));
+  assert.ok(!body.includes(short(untouched)));
+  const old = await states(id);
+  assert.deepEqual([old[paused].state, old[paused].level, old[listed].level], ['paused', 1, 2]);
+  await switched(id);
+  const again = await states(id);
+  assert.deepEqual([again[paused].state, again[paused].level, again[listed].level], ['paused', 1, 2]);
+});
+
+test('一行写了几个任务：切换期间其中一个被暂停或改了级别，退回后原来的文字还在，级别不动，来回切换不堆叠', async () => {
+  const id = await project();
+  const first = await task(id, 'first');
+  const second = await task(id, 'second');
+  const third = await task(id, 'third');
+  await board(id, { queue: [row(1, '🔴', '两件一起', '先做甲再做乙', `${short(first)}、${short(second)}`),
+    row(2, '🟠', '又两件', '原样', `${short(third)}、${short(second)}`),
+    row(3, '🟡', '再提一次', '另一段话', short(second))] });
+  const key = uuid();
+  const refused = await call(request(id, 'to_new', false, key));
+  if (refused.status !== 'ok') {
+    assert.equal(refused.error_code, 'switch_rows_unread', JSON.stringify(refused));
+    await admin.query(`insert into whimwren_private.task_board_policy_v1(project_id,user_id,live,updated_at)
+      values($1,$2,true,clock_timestamp()) on conflict (project_id) do update set live=true`, [id, owner]);
+  }
+  await admin.query(`update public.whimwren_memories set type_fields=type_fields||
+    '{"board_pause":{"note":"等年后"}}'::jsonb where id=$1`, [first]);
+  await admin.query(`update public.whimwren_memories set type_fields=type_fields||'{"board_level":"P3"}'::jsonb
+    where id=$1`, [third]);
+  await switched(id, 'to_old');
+  const body = await sectionBody(id, 'queue');
+  assert.ok(body.includes('| 1 | 🔴 | 两件一起 | Claude | ⏸️ 等年后；先做甲再做乙 |'), body);
+  assert.ok(body.includes('| 2 | 🟠 | 又两件 | Claude | 原样 |'), body);
+  // A later row that names a task again was never read: its words and level stay.
+  assert.ok(body.includes('| 3 | 🟡 | 再提一次 | Claude | 另一段话 |'), body);
+  await admin.query('update whimwren_private.task_board_policy_v1 set live=true where project_id=$1', [id]);
+  await switched(id, 'to_old');
+  assert.equal(await sectionBody(id, 'queue'), body);
+});
+
+test('旧格式的任务记录：照常切换，或者列进没读懂的行，不会整次报错', async () => {
+  const id = await project();
+  const legacy = await task(id, 'legacy');
+  await admin.query('update public.whimwren_memories set record_schema_version=null,canonical_scope=null where id=$1', [legacy]);
+  await board(id, { queue: [row(1, '🔴', '旧格式', '', short(legacy))] });
+  const dry = await call(request(id, 'to_new', true));
+  assert.equal(dry.status, 'ok', JSON.stringify(dry));
+  assert.ok(dry.problems.length === 0 || dry.problems.every(p => p.kind === 'write_refused' && p.text.startsWith(short(legacy))),
+    JSON.stringify(dry.problems));
 });
 
 test('看不懂或对不上的行：预演和正式切换都一次列全，正式切换拒绝且什么都不写', async () => {

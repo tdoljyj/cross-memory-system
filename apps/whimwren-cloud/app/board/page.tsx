@@ -179,6 +179,7 @@ const PROBLEM_NAMES: Record<string, string> = { columns: "列数不对", level_u
 const SWITCH_REFUSED: Record<string, string> = {
   board_not_sections: "这个项目的看板还不是分段看板，不能切换。",
   board_already_switched: "这个项目已经在用新看板了。要换回去请用“预演退回旧看板”。",
+  idempotency_conflict: "这次确认已经用过了，请重新预演。",
   board_not_switched: "这个项目现在用的还是旧看板，不需要退回。",
   project_not_found: "找不到这个项目。",
 };
@@ -481,19 +482,20 @@ function ProjectBoard() {
     if (changed && epoch.current === generation) await readParts([]);
   }
 
-  // A preview writes nothing. Its confirmation carries one key, so asking again cannot apply it twice.
+  // A preview writes nothing. Its confirmation carries the same key, so asking again cannot apply it twice.
   async function switchBoard(direction: Direction, confirmed?: Receipt) {
     if (pending) return;
     const generation = epoch.current;
     setPending(true); setSwitchMessage("");
     if (!confirmed) setReceipt(null);
     let changed = false;
+    const key = confirmed?.key ?? crypto.randomUUID();
     try {
       const value = await call("whimwren_task_board_switch_v1", { project_id: project, direction, dry_run: !confirmed,
-        ...(confirmed ? { idempotency_key: confirmed.key } : {}) });
+        idempotency_key: key });
       if (epoch.current !== generation) return;
       if (value.status === "ok" || value.error_code === "switch_rows_unread") {
-        const next = parseReceipt(value, direction, confirmed?.key ?? crypto.randomUUID());
+        const next = parseReceipt(value, direction, key);
         setReceipt(next);
         changed = next.done;
         if (value.status !== "ok") setSwitchMessage("没有执行，什么都没有改动。");

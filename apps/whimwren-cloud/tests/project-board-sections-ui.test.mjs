@@ -321,7 +321,7 @@ test('switching the board is previewed first, then confirmed, and nothing is ask
   assert.equal(f.calls.length, 2);
   assert.equal(f.buttons('确认切换').length, 0);
   f.click('预演切换到新看板', f.section(SWITCH_CARD));
-  assert.deepEqual(args(f, 2), change('to_new', true));
+  assert.deepEqual(args(f, 2), change('to_new', true, 'uuid-1'));
   await f.answer(2, receipt());
   const card = () => f.text(f.section(SWITCH_CARD));
   assert.match(card(), /预演结果（还没有改动任何东西）/);
@@ -366,16 +366,16 @@ test('going back is previewed and confirmed the same way, and a refusal is said 
   assert.match(f.text(f.section(SWITCH_CARD)), /这个项目已经在用新看板了/);
   assert.equal(f.buttons('确认切换').length, 0);
   f.click('预演退回旧看板');
-  assert.deepEqual(args(f, 3), change('to_old', true));
+  assert.deepEqual(args(f, 3), change('to_old', true, 'uuid-2'));
   await f.answer(3, receipt({ direction: 'to_old', counts: { tasks: 2, occupancies_ended: 2, rows_appended: 3 } }));
   assert.match(f.text(f.section(SWITCH_CARD)), /结束正在做的任务登记 2 条，旧看板补写 3 行/);
   f.click('确认退回');
-  assert.deepEqual(args(f, 4), change('to_old', false, 'uuid-1'));
+  assert.deepEqual(args(f, 4), change('to_old', false, 'uuid-2'));
   // A lost answer is retried with the same key, so it cannot be applied twice.
   await f.answer(4, { data: null, error: { message: 'boom' } });
   assert.match(f.text(f.section(SWITCH_CARD)), /没有收到结果/);
   f.click('确认退回');
-  assert.deepEqual(args(f, 5), change('to_old', false, 'uuid-1'));
+  assert.deepEqual(args(f, 5), change('to_old', false, 'uuid-2'));
   await f.answer(5, receipt({ direction: 'to_old', dry_run: false, replayed: true,
     counts: { tasks: 2, occupancies_ended: 2, rows_appended: 3 } }));
   assert.match(f.text(f.section(SWITCH_CARD)), /已退回旧看板/);
