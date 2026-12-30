@@ -14,6 +14,8 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261226002000_whimwren_b8_resource_role_dual_v1.sql';
+// The stored-names migration ends the dual acceptance this file tests; the last subtest applies it.
+const STORED_NAMES = '20261231040000_whimwren_stored_names_v1.sql';
 const hash = () => crypto.randomBytes(32).toString('hex');
 const json = JSON.stringify;
 const PRIVATE = ['storage_cloud_job_mutation_v2', 'storage_conflict_verified_v1', 'storage_current_registration_plan_v1',
@@ -62,6 +64,7 @@ test('B8 Resource Center artifact role: both values accepted, authority echoes t
     let before;
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql')).sort()) {
       if (name === MIGRATION) before = await bodies();
+      if (name === STORED_NAMES) break;
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
@@ -139,6 +142,9 @@ test('B8 Resource Center artifact role: both values accepted, authority echoes t
         assert.equal(v.status, 'denied', 'an unbound token is still denied');
         assert.notEqual(v.reason, 'request_invalid', `${role} passes the request check`);
       }
+      await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', STORED_NAMES), 'utf8'));
+      assert.deepEqual(await call('clued_resource'), { status: 'denied', reason: 'request_invalid' }, 'afterwards the old value is refused');
+      assert.notEqual((await call('whimwren_resource')).reason, 'request_invalid', 'and the new one still passes');
     });
   } finally {
     await admin?.end().catch(() => {});

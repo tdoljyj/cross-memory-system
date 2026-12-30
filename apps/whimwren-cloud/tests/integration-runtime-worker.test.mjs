@@ -169,7 +169,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
         assert.equal(body.contract_version, version);
         assert.equal(body.agent_contract_sha256, sha256);
         assert.equal(body.whimwren_components.versions['agent-contract'], String(version));
-        assert.deepEqual(body.clued_components, body.whimwren_components);
+        assert.equal('clued_components' in body, false);
         assert.equal('active_work_claims' in body, flag === 'true');
       }
     }
@@ -300,8 +300,8 @@ test('T-W-2 flag off: bootstrap carries no integration_runtime key; /v1/integrat
       const on = JSON.parse(await read(enabled, pathname));
       assert.equal(off.includes('integration'), false, pathname);
       assert.deepEqual(on.capabilities.integration_runtime, {
-        enabled: true, contract: 'clued.integration-runtime.v1', derivation_contract: 'clued.integration-derivation.v1',
-        facts_schema: 'clued.integration-facts.v1',
+        enabled: true, contract: 'whimwren.integration-runtime.v1', derivation_contract: 'whimwren.integration-derivation.v1',
+        facts_schema: 'whimwren.integration-facts.v1',
         capability_vocabulary: ['context.read', 'context.write', 'audit.read', 'project.read', 'project.write', 'evidence.write',
           'development_history.read'],
         // 489152fa B8-G: the bootstrap names the public tool names an Agent can call.

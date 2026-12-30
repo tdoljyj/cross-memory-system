@@ -9,15 +9,9 @@ import contract from './ci-hosted-identity.contract.json';
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from './database-gateway';
 
 export const CI_HOSTED_RPC_PREFIX = new URL(contract.endpoint).pathname + '/';
-// 489152fa B8-C: every answer carries the door header under both names. The Whimwren name is current;
-// the Whimwren name stays exported (CI_HOSTED_DOOR_HEADER, read by scripts/ci/whimwren-work-admission.mjs) and
-// is still sent until B8 removes the legacy entry from this table only.
-export const CI_HOSTED_DOOR_HEADER_CURRENT = 'x-whimwren-hosted-identity';
-export const CI_HOSTED_DOOR_HEADER = 'x-clued-hosted-identity';
-export const CI_HOSTED_DOOR_HEADERS = [CI_HOSTED_DOOR_HEADER_CURRENT, CI_HOSTED_DOOR_HEADER] as const;
-function doorHeaders(): Record<string, string> {
-  return Object.fromEntries(CI_HOSTED_DOOR_HEADERS.map(name => [name, '1']));
-}
+// Every answer carries this header, so the gate can tell a refusal by this door from any other 4xx.
+export const CI_HOSTED_DOOR_HEADER = 'x-whimwren-hosted-identity';
+function doorHeaders(): Record<string, string> { return { [CI_HOSTED_DOOR_HEADER]: '1' }; }
 // The usual JWKS client defaults: keys are reused for ten minutes, and an unknown key id asks GitHub again
 // at most once every thirty seconds.
 const JWKS_MAX_AGE_MS = 600000, JWKS_COOLDOWN_MS = 30000;

@@ -373,6 +373,15 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     // assertions there, then install both successors and prove current races.
     for (const name of migrations.filter((name) => name > GRANTS)) {
       if (name === SOURCE_MIGRATIONS[0]) await historicalWriterBoundaries();
+      if (name === '20261231040000_whimwren_stored_names_v1.sql') {
+        // The stored-names migration refuses a store that already holds claim keys, because the old name is part of
+        // their hash; production has none. The historical stage above left some, so that finished stage is cleared.
+        await assert.rejects(admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')),
+          /whimwren_stored_names_claim_key_exists/);
+        await admin.query('rollback');
+        await admin.query(`begin; set local session_replication_role = replica;
+          truncate whimwren_private.integrations_v1 cascade; commit;`);
+      }
       await apply(name);
     }
     const gateway=await connect();
@@ -661,7 +670,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(await tool(binding), 'ok');
     });
 
-    await t.test('T-A11-1 a real revocation is not cleared by an ordinary OAuth retry (test.complete + clued.oauth.v12)', async () => {
+    await t.test('T-A11-1 a real revocation is not cleared by an ordinary OAuth retry (test.complete + whimwren.oauth.v12)', async () => {
       const client = `c-${uid()}`;
       const { user, binding, id } = await active({}, { client });
       const r = await revoke(user, id);
@@ -705,7 +714,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(await state(id), 'REVOKED');
       assert.ok(await revoked(b));
       assert.equal((await bindTo(fresh, id, 'REBIND')).error_code, 'integration_revoked_requires_explicit_restore');
-      // clued.binding.v1: a new raw Binding is a new provider connection, hence a new key
+      // whimwren.binding.v1: a new raw Binding is a new provider connection, hence a new key
       const raw = await rawBinding(user);
       const rid = await install(raw);
       assert.equal((await revoke(user, rid)).status, 'committed');
@@ -1194,7 +1203,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       await admin.query('set local session_replication_role = replica');
       await admin.query(`insert into whimwren_private.integration_connections_v1(integration_id, binding_id, connection_kind, link_status,
           unlinked_at, scopes_at_link, provider, provider_connection_id, link_authority, link_receipt_id)
-        values ($1, $2, 'OAUTH_V12', 'HISTORICAL', clock_timestamp(), '{context:read}', 'clued.oauth.v12', $3, 'CREATE', gen_random_uuid())`,
+        values ($1, $2, 'OAUTH_V12', 'HISTORICAL', clock_timestamp(), '{context:read}', 'whimwren.oauth.v12', $3, 'CREATE', gen_random_uuid())`,
       [id, stranger.id, sha(stranger.client)]);
       await admin.query(`insert into whimwren_private.integration_binding_owners_v1(binding_id, integration_id, owner_id, acquired_via,
           acquired_receipt_id) values ($1, $2, $3, 'FIRST_LINK', gen_random_uuid())`, [stranger.id, id, user]);
@@ -1839,7 +1848,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     // ---- G-A9 (§13.6) -------------------------------------------------------------------------------
     const nativeCreate = async (user, host, phase) => {
       const request = await native(user, { op: 'request_open', request_key: key('native'), intent: 'create_or_bind', host,
-        host_surface: 'default', provider: 'clued.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0',
+        host_surface: 'default', provider: 'whimwren.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0',
         installation_phase: phase });
       const created = await native(user, { op: 'create_or_bind', idempotency_key: key(), request_id: request.request_id,
         binding_intent: 'CREATE_OR_BIND' });

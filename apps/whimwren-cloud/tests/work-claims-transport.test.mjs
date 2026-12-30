@@ -568,7 +568,6 @@ test('resume folds in contract_version and the live claims; a failed claims read
   const expected = {
     ...resume,
     whimwren_components: WHIMWREN_COMPONENTS,
-    clued_components: WHIMWREN_COMPONENTS,
     authority_capture_completeness: { state: 'unknown', basis: 'server_observes_only_writes_that_reached_whimwren', independent_of: 'currentness' },
     contract_version: CONTRACT_VERSION,
     agent_contract_sha256: CONTRACT_SHA256,
@@ -647,7 +646,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
       assert.equal(result.agent_contract_sha256, CONTRACT_SHA256);
       assert.equal('active_work_claims' in result, false);
       assert.deepEqual(result.whimwren_components, WHIMWREN_COMPONENTS, 'component versions do not depend on the work-claims flag');
-      assert.deepEqual(result.clued_components, WHIMWREN_COMPONENTS, 'the old field name carries the same versions until readers move');
+      assert.equal('clued_components' in result, false, 'component versions have one field name');
       assert.equal(calls.length, 1);
     } finally { restore(); }
   }

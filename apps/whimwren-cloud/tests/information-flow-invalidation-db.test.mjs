@@ -54,9 +54,10 @@ const item = (local, itemType) => ({
   confidence: 0.9, uncertainties: [], sensitivity_hint: 'none',
 });
 const documentOf = (segmentId, items) => ({ schema_version: 'candidate_information.v1', segment_id: segmentId, items });
+// The old name exists only before the stored-names migration; the whole chain then accepts the new one alone.
+let policySchema = 'clued.context-policy.v1';
 const policyDoc = (taskClass, scopes, overrides = {}) => ({
-  // The old schema spelling is still accepted on input (B8 slice B); this fixture keeps it on purpose.
-  schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
+  schema: policySchema, task_class: taskClass, allowed_scopes: scopes,
   allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: false,
   fields: { required: ['title'], optional: ['content', 'rationale'] }, max_items: 50, token_budget: 32768,
   tokenizer: TOKENIZER, freshness: { mode: 'current' }, ...overrides,
@@ -218,6 +219,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     assert.deepEqual([m0Valid.status, m0Valid.revalidation, m0Valid.pack_digest], ['ok', 'VALID', m0.pack_digest],
       JSON.stringify(m0Valid));
     for (const name of migrations.slice(b8Index)) await apply(name);
+    policySchema = 'whimwren.context-policy.v1';
     // After the rename the same manifest recompiles to a different digest and is reported stale.
     const m0Renamed = await nativeOne('whimwren_user_context_pack', { manifest_id: m0.manifest.id });
     assert.deepEqual([m0Renamed.status, m0Renamed.revalidation, m0Renamed.reason], ['stale', 'STALE', 'pack_changed'],
