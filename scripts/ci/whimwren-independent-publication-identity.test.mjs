@@ -77,26 +77,25 @@ test('B7 rename step 3: new identities carry the new names; a stored old-name id
     ['gitleaks', 'kooyumi-work-admission'], ['work-admission', 'clued-work-admission'], ['control-admission', 'whimwren-merge-slot']])
     assert.throws(() => validate(stored(role, name)), /independent_publication_identity_invalid/, `${name} for ${role}`);
 });
-// Whimwren rename (B4, database contract names): readers take the job/3 contract and the identity schema under either name; the
-// job id is the formula under the job's own contract, so a job made under either name keeps its id. A new identity still carries
-// the old schema until the switch.
-test('rename transition: job/3 and the identity schema are read under either name, written under the old one', async () => {
-  const { IDENTITY_SCHEMA, IDENTITY_SCHEMA_NEW, JOB_CONTRACTS } = await import('./whimwren-independent-publication-identity.mjs');
-  assert.equal(IDENTITY_SCHEMA, 'clued.independent-ci.publication-identity/1');
-  assert.equal(IDENTITY_SCHEMA_NEW, 'whimwren.independent-ci.publication-identity/1');
-  assert.deepEqual(JOB_CONTRACTS, ['clued.independent-ci.job/3', 'whimwren.independent-ci.job/3']);
-  assert.equal(identity('gitleaks').schema, IDENTITY_SCHEMA);
+// Whimwren rename (B4): a job made before the rename keeps its id and gets the identity it always had, schema included, so a
+// publication begun before the switch still compares equal after it. A new job gets the new names. The two never mix.
+test('an identity follows the job contract: a job made before the rename keeps its old identity, a new job gets the new one', async () => {
+  const { IDENTITY_SCHEMA, IDENTITY_SCHEMA_BEFORE_RENAME, JOB_CONTRACT, JOB_CONTRACT_BEFORE_RENAME } = await import('./whimwren-independent-publication-identity.mjs');
+  assert.deepEqual([IDENTITY_SCHEMA, JOB_CONTRACT], ['whimwren.independent-ci.publication-identity/1', 'whimwren.independent-ci.job/3']);
+  assert.deepEqual([IDENTITY_SCHEMA_BEFORE_RENAME, JOB_CONTRACT_BEFORE_RENAME], ['clued.independent-ci.publication-identity/1', 'clued.independent-ci.job/3']);
   const ids = ['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt'];
-  const renamed = role => { const old = job(role), next = { ...old, contract: 'whimwren.independent-ci.job/3' };
+  const before = role => { const next = { ...job(role), contract: JOB_CONTRACT_BEFORE_RENAME };
     next.id = createHash('sha256').update(JSON.stringify([next.contract, ...ids.map(k => next[k])])).digest('hex'); return next; };
   for (const role of Object.keys(CHECKS)) {
-    const next = renamed(role), value = make({ job: next, claim, controller_id });
-    assert.notEqual(next.id, job(role).id);
+    assert.equal(job(role).contract, JOB_CONTRACT); assert.equal(identity(role).schema, IDENTITY_SCHEMA);
+    const old = before(role), value = make({ job: old, claim, controller_id });
+    assert.notEqual(old.id, job(role).id); assert.equal(value.schema, IDENTITY_SCHEMA_BEFORE_RENAME);
     assert.deepEqual(validate(value), value);
-    assert.deepEqual(validate({ ...value, schema: IDENTITY_SCHEMA_NEW }), { ...value, schema: IDENTITY_SCHEMA_NEW });
-    // an id made under one name never passes under the other, nor does a third name
+    // neither schema passes with the other job contract, an id made under one name never passes under the other, nor does a third name
+    assert.throws(() => validate({ ...value, schema: IDENTITY_SCHEMA }));
+    assert.throws(() => validate({ ...identity(role), schema: IDENTITY_SCHEMA_BEFORE_RENAME }));
     assert.throws(() => validate(changed(value, v => { v.job.id = job(role).id; })));
-    assert.throws(() => validate(changed(identity(role), v => { v.job.contract = 'whimwren.independent-ci.job/3'; })));
+    assert.throws(() => validate(changed(identity(role), v => { v.job.contract = JOB_CONTRACT_BEFORE_RENAME; })));
     assert.throws(() => validate(changed(identity(role), v => { v.job.contract = 'other.independent-ci.job/3'; })));
     assert.throws(() => validate({ ...value, schema: 'other.independent-ci.publication-identity/1' }));
   }

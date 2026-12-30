@@ -21,7 +21,7 @@ def render(manager, registry_path, binding_path, platform, executable=None):
     executable = Path(executable or sys.executable).resolve()
     args = [str(script), "--registry", str(Path(registry_path).resolve()),
             "--registry-sha256", manager.registry_sha, "--binding", str(Path(binding_path).resolve()), "worker"]
-    name = "clued-cache-" + manager.node
+    name = "whimwren-cache-" + manager.node
     if platform == "windows":
         m.require(os.name == "nt", "WINDOWS_RENDER_REQUIRES_WINDOWS_IDENTITY")
         # S4U runs without an interactive desktop/password. It has no network or
@@ -72,7 +72,7 @@ def render(manager, registry_path, binding_path, platform, executable=None):
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
     command = " ".join(quote(v) for v in [executable, *args])
     return {name + ".service": "\n".join([
-        "[Unit]", "Description=Clued registered local cache maintenance", "",
+        "[Unit]", "Description=Whimwren registered local cache maintenance", "",
         "[Service]", "Type=simple", "ExecStart=" + command, "Restart=on-failure", "RestartSec=60",
         "UMask=0077", "NoNewPrivileges=true", "StandardOutput=journal", "StandardError=journal", "",
         "[Install]", "WantedBy=default.target", ""])}
@@ -95,7 +95,7 @@ def main():
     for name, content in outputs.items():
         with (args.out / name).open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(content)
-    m.write_json(args.out / "manifest.json", {"schema": "clued.cache-schedule/1", "node_id": manager.node,
+    m.write_json(args.out / "manifest.json", {"schema": "whimwren.cache-schedule/1", "node_id": manager.node,
         "registry_sha256": manager.registry_sha, "binding_sha256": manager.binding_sha,
         "files": {name: m.hashlib.sha256(content.encode()).hexdigest() for name, content in outputs.items()},
         "installed": False}, exclusive=True)

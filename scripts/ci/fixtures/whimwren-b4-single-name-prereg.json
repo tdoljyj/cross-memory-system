@@ -1,0 +1,145 @@
+{
+  "schema": "whimwren.b4-gated-prereg-fixture/1",
+  "note": "Whimwren 改名 B4（第四轮预登记）：五个门控工作流只认新名的下一版，逐字替换（from, to, 出现次数）。installed=false：盘上仍是 before；工作流 PR 装上 after 后改成 true。",
+  "installed": false,
+  "rows": [
+    {
+      "file": ".github/workflows/contract-placement.yml",
+      "before": "1360f654a972420766ff05008a7d93b3e30d4758",
+      "after": "6385408a320e4e780feefc6bd9bcc7178ed2b607",
+      "sha256": "890a314e67346b1538cc50fc2128cb987eafbedf09b7800ce06d45b484434b4a",
+      "gate": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+      "gate_after": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+      "roles": [
+        [
+          "contract-placement",
+          "ab7b7aba94afd2d38de957e8f9d2781b183575a65ed06789fb7265c14c86deed"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": false,
+      "placement": true,
+      "swaps": [
+        [
+          "5368905 kooyumi-work-admission",
+          "5368905 whimwren-work-admission",
+          1
+        ],
+        [
+          "--define:__CLUED_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --define:__WHIMWREN_BUILD_SHA__=",
+          "--define:__WHIMWREN_BUILD_SHA__=",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/gitleaks.yml",
+      "before": "4e1e50c8583a9ef5c970f058f216ee7e37260775",
+      "after": "6647e4cca9451bf7986ccd71d8f1f1fe120465a1",
+      "sha256": "176c4bb0b24e4f417c820dd2c7f1cb6160a4b0c7e4c36749fe581db3dd0c0930",
+      "gate": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+      "gate_after": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+      "roles": [
+        [
+          "gitleaks-trusted-self-hosted",
+          "1449261716581109e4aee92313767fb263281744288423b831857805827f9da7"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "5368905 kooyumi-work-admission",
+          "5368905 whimwren-work-admission",
+          1
+        ],
+        [
+          "'s/^# (clued|whimwren)-reviewed-finding: \\{\"fingerprint\":\"([0-9a-f]{40}):.*$/\\2/p'",
+          "'s/^# whimwren-reviewed-finding: \\{\"fingerprint\":\"([0-9a-f]{40}):.*$/\\1/p'",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/public-mcp-protocol.yml",
+      "before": "95a1cab52361f9d26254158120ee80e0818c2393",
+      "after": "4158cb22071576933ab8a00f276f47778ebdf0ea",
+      "sha256": "1a55706a0b52ae2858cbd9b2b9e6be9e9e666ca8761ba9ffcc666b85b68cfe8b",
+      "gate": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+      "gate_after": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+      "roles": [
+        [
+          "trusted-self-hosted",
+          "413bde5bf7eec34eae2ea1ce14ca6498fb292435d252e158fd5cbf991aa18490"
+        ],
+        [
+          "untrusted-hosted",
+          "4ed864f7022d0d2e7cf3a301bb9273051bb687b6606a56a7672386e49eb853d3"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "--define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --define \"__WHIMWREN_BUILD_SHA__:",
+          "--define \"__WHIMWREN_BUILD_SHA__:",
+          2
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/trivy.yml",
+      "before": "57b2dca597dcef3278653e4d54ba4b317f0244ef",
+      "after": "187a26fbbdef173772a59a95175068c28be2f7d1",
+      "sha256": "032078b4d1a010ffbaa59e399555e784d23021ab15c7faa502cf0c9c585829c1",
+      "gate": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+      "gate_after": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+      "roles": [
+        [
+          "trivy-trusted-self-hosted",
+          "a23e793de9465283c47f6486e6427ec719bf166e23be8ae8e184e76e6d43e367"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "5368905 kooyumi-work-admission",
+          "5368905 whimwren-work-admission",
+          1
+        ]
+      ]
+    },
+    {
+      "file": ".github/workflows/whimwren-g4-database.yml",
+      "before": "ddf6397a6259068fd01ffee4ca49af6924363253",
+      "after": "709d3eda9b9288248300a6a430d5f2567fa243a0",
+      "sha256": "e82ba847ca8fa5d160af75d2117e1c521eefe5e74e47a5b799d390ef7587e3e9",
+      "gate": "69d93e3c1040c0e620c10e56911fe81a05553e32aa5c9727461fb06973ad8a95",
+      "gate_after": "423f786e3875d679f9a39f06c42067cc0b3aeaf1ce87cd075c5686d993f70c78",
+      "roles": [
+        [
+          "database-gate-trusted-self-hosted",
+          "476414bb18ece5c78283e4af4152f53c316e8b6118c46bf9c04336d4d641b6a8"
+        ],
+        [
+          "database-gate-untrusted-hosted",
+          "bb637b53741ec8522c1d15ffe1a4d6023d9d90001c5a513d409ca20192d3ee6e"
+        ]
+      ],
+      "definitions": false,
+      "ordinary": false,
+      "placement": false,
+      "swaps": [
+        [
+          "5368905 kooyumi-work-admission",
+          "5368905 whimwren-work-admission",
+          1
+        ]
+      ]
+    }
+  ]
+}

@@ -88,13 +88,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-02"
               },
               "name": "Probe the runner",
-              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "d8d1fa22f98b276d12cd9b49b661029b73c150aa0224c5e037221096468e589e",
+        "definition_sha256": "f6253b0efee02bf2c37d6fbc780738d5182bd0bccb1494554e4c3546bf3730ac",
         "job_id": "probe-company-linux-02"
       },
       {
@@ -127,13 +127,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-03"
               },
               "name": "Probe the runner",
-              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "1933ea892664861cd066ec266292dbfbeefcb7dccf73cff7e5983bbccd192e34",
+        "definition_sha256": "afe6d68f12ca72a4a4565a370c8cf2af22e737e347786cd3e5cbf201e5fc1e03",
         "job_id": "probe-company-linux-03"
       },
       {
@@ -166,13 +166,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-04"
               },
               "name": "Probe the runner",
-              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+              "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "e08c80dddb327b47487de882c8e97928f93ea4b36b54f6c2b779ddb19df16272",
+        "definition_sha256": "1bc05f8c5465fb9b235d570416e1124c5121a4c9380224b14d51832ddc3ae83a",
         "job_id": "probe-company-linux-04"
       },
       {
@@ -206,13 +206,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-company-win-01"
               },
               "name": "Probe the runner",
-              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "28dc45277ba81d1fdecf1a679f7333de94f9843490ed2674e2b27661690a60c4",
+        "definition_sha256": "1c7e957ed1c4cd88114dd289a0e79bd7fa98df1d4d9e155a90eaf56c35bb819c",
         "job_id": "probe-company-win-01"
       },
       {
@@ -246,13 +246,13 @@
                 "EXPECTED_RUNNER_NAME": "whimwren-ci-home-win-01"
               },
               "name": "Probe the runner",
-              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+              "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "12f9c555fa9011a2d2950e18d594fa4bc5e03201e8a199a2e5e7c4ba6c92abd6",
+        "definition_sha256": "5cdb2c7427411ba592f2ddd67a6b743857a82a05eac27e6bec1dcc6a12466e6e",
         "job_id": "probe-home-win-01"
       },
       {
@@ -384,7 +384,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Windows)",
-              "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+              "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:whimwren-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             },
             {
@@ -397,13 +397,13 @@
               },
               "if": "failure()",
               "name": "Remove what this run left (Windows)",
-              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "b1dcc2b69bd9e8395819b1c0bb2132fd426822bbc514d8eb0baf4cb6cdfa2389",
+        "definition_sha256": "a0c6f19a57e6ccdebad5edfda964c15303aa515d52f5fcf41d301cfbfb8c6763",
         "job_id": "leave-company-win-01"
       },
       {
@@ -434,7 +434,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Windows)",
-              "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+              "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:whimwren-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential whimwren-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             },
             {
@@ -447,13 +447,13 @@
               },
               "if": "always()",
               "name": "Remove what this run left (Windows)",
-              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "29ea0514a945bdccf98bc15f715bdebc56c1d49c49d30130fefdbf67bf978a45",
+        "definition_sha256": "f282ed3f00f98f52ab38225c1e35bc04e70ee642d8757ccfea2b0f7be29478e5",
         "job_id": "check-company-win-01"
       },
       {
@@ -481,7 +481,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Windows)",
-              "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+              "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:whimwren-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             },
             {
@@ -494,13 +494,13 @@
               },
               "if": "failure()",
               "name": "Remove what this run left (Windows)",
-              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "6969796737e84b0734233aee2488ce15b0f723e45e41b765e9c710302dcc7967",
+        "definition_sha256": "7a501d025096e7da7f170b53220465018eb1ba31f895a321ae1e70b453a0002f",
         "job_id": "leave-home-win-01"
       },
       {
@@ -531,7 +531,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Windows)",
-              "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+              "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:whimwren-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential whimwren-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             },
             {
@@ -544,13 +544,13 @@
               },
               "if": "always()",
               "name": "Remove what this run left (Windows)",
-              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+              "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
               "shell": "powershell"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "bf7151de8084d61e60b411f8eb32aea4f63b0db5126fa55fa59a8077237d5016",
+        "definition_sha256": "38750f73897c3506e47cd260e0e83a5e358ff8a13c7eda2b630f6e32a03dd214",
         "job_id": "check-home-win-01"
       },
       {
@@ -578,7 +578,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
-              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -591,13 +591,13 @@
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "ac640652e6328555714c010fc0b011b7af0b3fde53fb49ecaf951ccd18d01290",
+        "definition_sha256": "58b0ddbaee6dc0c6121e2f0ba6377fd66cfb470e92917aa2644ac4e473abb94a",
         "job_id": "leave-company-linux-01"
       },
       {
@@ -640,7 +640,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
-              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -653,7 +653,7 @@
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -666,13 +666,13 @@
               },
               "if": "always()",
               "name": "Report disk, memory and governance for the compute panel (Linux)",
-              "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
+              "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "cc2782d1b94b16a90d97c284756b18793a1df6c0798996a0a0b5b8a8112cc9cd",
+        "definition_sha256": "8bd3f35041abe844a8acdec82341170da551861e2c3f739f1dd3591451752ef0",
         "job_id": "check-company-linux-01"
       },
       {
@@ -701,7 +701,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
-              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -714,13 +714,13 @@
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "04cad36acedb5a66878a627adef6776c78c50b4d4c349615cb5bca0fc672e42e",
+        "definition_sha256": "a9cc1f9609a05697cace10a27a79072957d99494536a6fc71467123ebd369e23",
         "job_id": "leave-company-linux-02"
       },
       {
@@ -752,7 +752,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
-              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -765,13 +765,13 @@
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "34a0687dd585ffa21e60a104811f90a60b4da31bfa171ccef003699a1692481e",
+        "definition_sha256": "4e41bfe7e67536856edddfa12d34dde070028d9a040a80566e3e8f2c9556c161",
         "job_id": "check-company-linux-02"
       },
       {
@@ -800,7 +800,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
-              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -813,13 +813,13 @@
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "b49dcb17a90b48547ce5518b373778bda920b7024e5e39484c7f4cf493656af2",
+        "definition_sha256": "f44891d5d2f5425b3557a54d6d64513ffe8abf34630df15734e4f75fd60cb1b2",
         "job_id": "leave-company-linux-03"
       },
       {
@@ -851,7 +851,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
-              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -864,13 +864,13 @@
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "6659c67bd938ab2a2eb3669c65eab5dd9fd4734fc8d8605de8a5eba02216be57",
+        "definition_sha256": "e2c1bca33d491db57415a999156c42538fcf955c6eba083c4b058fda6d2a45a1",
         "job_id": "check-company-linux-03"
       },
       {
@@ -899,7 +899,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Leave markers (Linux)",
-              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+              "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -912,13 +912,13 @@
               },
               "if": "failure()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "51bb438cdb1b6692e623ee8ef0d0b2997edbec6b693b92c782e8cd511229ccb4",
+        "definition_sha256": "648b546805cafd6135901fb5110030275a89a47f7bfdab896f76d7286b2d5445",
         "job_id": "leave-company-linux-04"
       },
       {
@@ -950,7 +950,7 @@
                 "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
               },
               "name": "Nothing of job 1 is left (Linux)",
-              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
               "shell": "bash"
             },
             {
@@ -963,23 +963,23 @@
               },
               "if": "always()",
               "name": "Remove what this run left (Linux)",
-              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+              "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "e981508ae0b150532c605940fb694eea4c6093f1beda0db0ed4056ab5ee2209f",
+        "definition_sha256": "669777c96f0c186cca01ab8029529e26726ad2495cf13789c03aa0bb7761901a",
         "job_id": "check-company-linux-04"
       }
     ]
   },
-  "schema": "clued.non-pr-control-sources/1",
+  "schema": "whimwren.non-pr-control-sources/1",
   "source_acceptance": null,
   "workflows": {
     ".github/workflows/whimwren-compute-panel.yml": {
       "family": "compute_panel",
-      "source_sha256": "cad9fb10364997e4aa2248a46c087ef62716246521bb7354d44b31f53074a71b",
+      "source_sha256": "8c9bf69596b621fd9a59213703f1b38d383f3135223a3f24b486543c3508a5c5",
       "source_yaml_lines": [
         "# Compute panel (Task 679a0c2b, Owner Decision 183ee67c): every five minutes",
         "# each general-pool runner answers a route probe (its name, free disk,",
@@ -1012,11 +1012,11 @@
         "",
         "jobs:",
         "  # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when",
-        "  # Clued admits this pull request. The gate does not call Clued and gets no",
-        "  # Clued token (this job runs PR code): it waits for the trusted",
-        "  # pull_request_target run of clued-work-admission.yml on this head and reads",
+        "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no",
+        "  # Whimwren token (this job runs PR code): it waits for the trusted",
+        "  # pull_request_target run of whimwren-work-admission.yml on this head and reads",
         "  # its result, always enforced (Merge Admission step 6 retired the advisory",
-        "  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.",
+        "  # switch WHIMWREN_WORK_ADMISSION_ENFORCE); non-PR events are admitted.",
         "  # Self-hosted Linux pool, pinned Node (Decision f86179b3).",
         "  admission-gate:",
         "    name: admission-gate",
@@ -1077,7 +1077,7 @@
         "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
         "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
         "          # Node governance level from the node's one status file; never fails the probe.",
-        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||",
         "          import json, os, sys",
         "          level, written = \"unknown\", None",
         "          try:",
@@ -1120,7 +1120,7 @@
         "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
         "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
         "          # Node governance level from the node's one status file; never fails the probe.",
-        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||",
         "          import json, os, sys",
         "          level, written = \"unknown\", None",
         "          try:",
@@ -1163,7 +1163,7 @@
         "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
         "            \"$RUNNER_NAME\" \"$disk\" \"$memory\"",
         "          # Node governance level from the node's one status file; never fails the probe.",
-        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||",
         "          import json, os, sys",
         "          level, written = \"unknown\", None",
         "          try:",
@@ -1208,7 +1208,7 @@
         "          # Node governance level from the node's one status file; never fails the probe.",
         "          $level = 'unknown'; $written = $null",
         "          try {",
-        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
+        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
         "            if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }",
         "            if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }",
         "            elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }",
@@ -1244,7 +1244,7 @@
         "          # Node governance level from the node's one status file; never fails the probe.",
         "          $level = 'unknown'; $written = $null",
         "          try {",
-        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
+        "            $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json",
         "            if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }",
         "            if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }",
         "            elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }",
@@ -1280,7 +1280,7 @@
         "        run: python3 -I scripts/ci/self-hosted/compute_panel.py",
         ""
       ],
-      "workflow_blob": "ec552f434e83698eeaff2c02973b86edc9ae0b5e",
+      "workflow_blob": "952b1e5bb875145bf5e4e8eede481f407f1e5469",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": true,
@@ -1410,7 +1410,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-02"
                 },
                 "name": "Probe the runner",
-                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
                 "shell": "bash"
               }
             ],
@@ -1445,7 +1445,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-03"
                 },
                 "name": "Probe the runner",
-                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
                 "shell": "bash"
               }
             ],
@@ -1480,7 +1480,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-linux-04"
                 },
                 "name": "Probe the runner",
-                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
+                "run": "set -euo pipefail\nif [[ \"$RUNNER_NAME\" != \"$EXPECTED_RUNNER_NAME\" ]]; then\n  echo \"Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME\" >&2\n  exit 1\nfi\ndisk=$(df -Pk \"$GITHUB_WORKSPACE\" | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"$disk\" \"$memory\"\n# Node governance level from the node's one status file; never fails the probe.\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\n",
                 "shell": "bash"
               }
             ],
@@ -1516,7 +1516,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-company-win-01"
                 },
                 "name": "Probe the runner",
-                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
                 "shell": "powershell"
               }
             ],
@@ -1552,7 +1552,7 @@
                   "EXPECTED_RUNNER_NAME": "whimwren-ci-home-win-01"
                 },
                 "name": "Probe the runner",
-                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json', 'C:\\ProgramData\\Clued\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
+                "run": "if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {\n  throw \"Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME\"\n}\n$drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name\n$disk = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)\n$memory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)\n$line = @{ runner = $env:RUNNER_NAME; os = 'Windows'; disk_free_gb = $disk; mem_available_gb = $memory } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_PROBE $line\"\n# Node governance level from the node's one status file; never fails the probe.\n$level = 'unknown'; $written = $null\ntry {\n  $row = Get-Content -Raw -LiteralPath (@('C:\\ProgramData\\Whimwren\\node-governance\\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json\n  if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }\n  if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }\n  elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }\n} catch { }\n$governance = [ordered]@{ level = $level; writtenAt = $written } | ConvertTo-Json -Compress\nWrite-Output \"COMPUTE_PANEL_GOVERNANCE $governance\"\n",
                 "shell": "powershell"
               }
             ],
@@ -1572,11 +1572,11 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "2a5ae5b52afeff43a9a26571e79421983e48ff570924a01a2fec3e225e0aeaee"
+      "workflow_definition_sha256": "ff8a411989f52e5ec984f85b952b0f4bdb435ee1c963fc9e3a346715df264043"
     },
     ".github/workflows/whimwren-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
-      "source_sha256": "f506d78677c638d0874f516c12d2baf82795998c11eedc431c1bcca94c089240",
+      "source_sha256": "14210abb0e7e85b420c8af1fb08073b39f1777b35f783661dd04ee7bb8187339",
       "source_yaml_lines": [
         "# Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the",
         "# work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows",
@@ -1615,11 +1615,11 @@
         "",
         "jobs:",
         "  # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when",
-        "  # Clued admits this pull request. The gate does not call Clued and gets no",
-        "  # Clued token (this job runs PR code): it waits for the trusted",
-        "  # pull_request_target run of clued-work-admission.yml on this head and reads",
+        "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no",
+        "  # Whimwren token (this job runs PR code): it waits for the trusted",
+        "  # pull_request_target run of whimwren-work-admission.yml on this head and reads",
         "  # its result, always enforced (Merge Admission step 6 retired the advisory",
-        "  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.",
+        "  # switch WHIMWREN_WORK_ADMISSION_ENFORCE); non-PR events are admitted.",
         "  # Self-hosted Linux pool, pinned Node (Decision f86179b3).",
         "  admission-gate:",
         "    name: admission-gate",
@@ -1670,10 +1670,10 @@
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'",
+        "            Set-Content -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Value 'left by job 1'",
         "          }",
-        "          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"",
-        "          cmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null",
+        "          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run\"",
+        "          cmdkey \"/generic:whimwren-isolation-probe-$run\" /user:probe /pass:probe | Out-Null",
         "          Write-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"",
         "      - name: Remove what this run left (Windows)",
         "        if: failure()",
@@ -1688,12 +1688,12 @@
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
         "          }",
-        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"",
         "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
         "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
-        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          cmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null",
         "          $global:LASTEXITCODE = 0",
         "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
         "",
@@ -1717,13 +1717,13 @@
         "          $left = @()",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }",
+        "            if (Test-Path -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }",
         "          }",
-        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"",
         "          $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })",
         "          if ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }",
-        "          $creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)",
-        "          if ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }",
+        "          $creds = (cmdkey \"/list:whimwren-isolation-probe-$run\" | Out-String)",
+        "          if ($creds -match 'Target:') { $left += \"stored credential whimwren-isolation-probe-$run\" }",
         "          if ($left.Count -gt 0) {",
         "            $left | ForEach-Object { Write-Output \"LEFT: $_\" }",
         "            throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"",
@@ -1742,12 +1742,12 @@
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
         "          }",
-        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"",
         "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
         "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
-        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          cmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null",
         "          $global:LASTEXITCODE = 0",
         "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
         "",
@@ -1772,10 +1772,10 @@
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'",
+        "            Set-Content -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Value 'left by job 1'",
         "          }",
-        "          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"",
-        "          cmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null",
+        "          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run\"",
+        "          cmdkey \"/generic:whimwren-isolation-probe-$run\" /user:probe /pass:probe | Out-Null",
         "          Write-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"",
         "      - name: Remove what this run left (Windows)",
         "        if: failure()",
@@ -1790,12 +1790,12 @@
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
         "          }",
-        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"",
         "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
         "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
-        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          cmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null",
         "          $global:LASTEXITCODE = 0",
         "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
         "",
@@ -1819,13 +1819,13 @@
         "          $left = @()",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }",
+        "            if (Test-Path -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }",
         "          }",
-        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"",
         "          $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })",
         "          if ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }",
-        "          $creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)",
-        "          if ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }",
+        "          $creds = (cmdkey \"/list:whimwren-isolation-probe-$run\" | Out-String)",
+        "          if ($creds -match 'Target:') { $left += \"stored credential whimwren-isolation-probe-$run\" }",
         "          if ($left.Count -gt 0) {",
         "            $left | ForEach-Object { Write-Output \"LEFT: $_\" }",
         "            throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"",
@@ -1844,12 +1844,12 @@
         "          $run = $env:GITHUB_RUN_ID",
         "          $workRoot = Split-Path -Parent $env:RUNNER_TEMP",
         "          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {",
-        "            Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
+        "            Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue",
         "          }",
-        "          $needle = 'clued-isolation-probe-' + \"sleeper-$run\"",
+        "          $needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"",
         "          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |",
         "            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
-        "          cmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null",
+        "          cmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null",
         "          $global:LASTEXITCODE = 0",
         "          Write-Output \"removed what run $run left on $env:RUNNER_NAME\"",
         "",
@@ -1872,12 +1872,12 @@
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "            echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"",
         "          done",
         "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
-        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          setsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
         "          # The image is the one the gitleaks job already pins.",
-        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "          docker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
         "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
         "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
         "      - name: Remove what this run left (Linux)",
@@ -1892,9 +1892,9 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         "",
@@ -1949,14 +1949,14 @@
         "          left=0",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "            if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
         "          done",
-        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
-        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          if docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
         "          fi",
         "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
-        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
-        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          if pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
         "          fi",
         "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
         "          echo \"clean on $RUNNER_NAME\"",
@@ -1972,9 +1972,9 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         "      # The compute panel's row for this dedicated runner (scripts/ci/self-hosted/compute_panel.py, dedicated_health): the",
@@ -1995,7 +1995,7 @@
         "          memory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)",
         "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
         "            \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"",
-        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||",
         "          import json, os, sys",
         "          level, written = \"unknown\", None",
         "          try:",
@@ -2031,12 +2031,12 @@
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "            echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"",
         "          done",
         "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
-        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          setsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
         "          # The image is the one the gitleaks job already pins.",
-        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "          docker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
         "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
         "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
         "      - name: Remove what this run left (Linux)",
@@ -2051,9 +2051,9 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         "",
@@ -2077,14 +2077,14 @@
         "          left=0",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "            if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
         "          done",
-        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
-        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          if docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
         "          fi",
         "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
-        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
-        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          if pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
         "          fi",
         "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
         "          echo \"clean on $RUNNER_NAME\"",
@@ -2100,9 +2100,9 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         "",
@@ -2125,12 +2125,12 @@
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "            echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"",
         "          done",
         "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
-        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          setsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
         "          # The image is the one the gitleaks job already pins.",
-        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "          docker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
         "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
         "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
         "      - name: Remove what this run left (Linux)",
@@ -2145,9 +2145,9 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         "",
@@ -2171,14 +2171,14 @@
         "          left=0",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "            if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
         "          done",
-        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
-        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          if docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
         "          fi",
         "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
-        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
-        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          if pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
         "          fi",
         "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
         "          echo \"clean on $RUNNER_NAME\"",
@@ -2194,9 +2194,9 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         "",
@@ -2219,12 +2219,12 @@
         "          set -euo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"",
+        "            echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"",
         "          done",
         "          # argv[0] carries a marker with this run's id; the check looks for that marker only.",
-        "          setsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
+        "          setsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &",
         "          # The image is the one the gitleaks job already pins.",
-        "          docker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
+        "          docker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\",
         "            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600",
         "          echo \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"",
         "      - name: Remove what this run left (Linux)",
@@ -2239,9 +2239,9 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         "",
@@ -2265,14 +2265,14 @@
         "          left=0",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
         "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do",
-        "            if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
+        "            if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi",
         "          done",
-        "          if docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
-        "            echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
+        "          if docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then",
+        "            echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))",
         "          fi",
         "          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).",
-        "          if pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
-        "            echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
+        "          if pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then",
+        "            echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))",
         "          fi",
         "          if (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi",
         "          echo \"clean on $RUNNER_NAME\"",
@@ -2288,14 +2288,14 @@
         "        run: |",
         "          set -uo pipefail",
         "          work_root=\"$(dirname \"$RUNNER_TEMP\")\"",
-        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
-        "          docker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
-        "          pids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
+        "          for dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done",
+        "          docker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true",
+        "          pids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         ""
       ],
-      "workflow_blob": "3612c9a0709d733457ce389b0c1b61075405f87b",
+      "workflow_blob": "09d4489ad759a14fa7c81452ce1c3bbcfffd34df",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -2390,7 +2390,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
-                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2403,7 +2403,7 @@
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2416,7 +2416,7 @@
                 },
                 "if": "always()",
                 "name": "Report disk, memory and governance for the compute panel (Linux)",
-                "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
+                "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
                 "shell": "bash"
               }
             ],
@@ -2450,7 +2450,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
-                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2463,7 +2463,7 @@
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               }
             ],
@@ -2497,7 +2497,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
-                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2510,7 +2510,7 @@
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               }
             ],
@@ -2544,7 +2544,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Linux)",
-                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container clued-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nleft=0\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  if [[ -e \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\" ]]; then echo \"LEFT: marker in $dir\"; left=$((left + 1)); fi\ndone\nif docker container inspect \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1; then\n  echo \"LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID\"; left=$((left + 1))\nfi\n# The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).\nif pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" > /dev/null; then\n  echo \"LEFT: background process: $(pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"; left=$((left + 1))\nfi\nif (( left > 0 )); then echo \"job 1 left $left thing(s) behind on $RUNNER_NAME\" >&2; exit 1; fi\necho \"clean on $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2557,7 +2557,7 @@
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               }
             ],
@@ -2590,7 +2590,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Windows)",
-                "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+                "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:whimwren-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential whimwren-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               },
               {
@@ -2603,7 +2603,7 @@
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Windows)",
-                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               }
             ],
@@ -2636,7 +2636,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Nothing of job 1 is left (Windows)",
-                "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:clued-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential clued-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
+                "run": "$run = $env:GITHUB_RUN_ID\n$left = @()\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  if (Test-Path -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\")) { $left += \"marker in $dir\" }\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\n$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" })\nif ($procs.Count -gt 0) { $left += \"background process $($procs.ProcessId -join ',')\" }\n$creds = (cmdkey \"/list:whimwren-isolation-probe-$run\" | Out-String)\nif ($creds -match 'Target:') { $left += \"stored credential whimwren-isolation-probe-$run\" }\nif ($left.Count -gt 0) {\n  $left | ForEach-Object { Write-Output \"LEFT: $_\" }\n  throw \"job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME\"\n}\nWrite-Output \"clean on $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               },
               {
@@ -2649,7 +2649,7 @@
                 },
                 "if": "always()",
                 "name": "Remove what this run left (Windows)",
-                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               }
             ],
@@ -2679,7 +2679,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
-                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2692,7 +2692,7 @@
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               }
             ],
@@ -2723,7 +2723,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
-                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2736,7 +2736,7 @@
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               }
             ],
@@ -2767,7 +2767,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
-                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2780,7 +2780,7 @@
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               }
             ],
@@ -2811,7 +2811,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Linux)",
-                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"clued-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"clued-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
+                "run": "set -euo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do\n  echo 'left by job 1' > \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"\ndone\n# argv[0] carries a marker with this run's id; the check looks for that marker only.\nsetsid nohup bash -c 'exec -a \"whimwren-isolation-probe-sleeper-$1\" sleep 3600' _ \"$GITHUB_RUN_ID\" > /dev/null 2>&1 < /dev/null &\n# The image is the one the gitleaks job already pins.\ndocker run -d --name \"whimwren-isolation-probe-$GITHUB_RUN_ID\" --entrypoint sleep \\\n  ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600\necho \"left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME\"\n",
                 "shell": "bash"
               },
               {
@@ -2824,7 +2824,7 @@
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Linux)",
-                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"whimwren-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$( { pgrep -f \"whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" || true; } | xargs )\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
                 "shell": "bash"
               }
             ],
@@ -2854,7 +2854,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Windows)",
-                "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+                "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:whimwren-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               },
               {
@@ -2867,7 +2867,7 @@
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Windows)",
-                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               }
             ],
@@ -2897,7 +2897,7 @@
                   "WRANGLER_LOG_PATH": "${{ runner.temp }}/whimwren-wrangler-logs"
                 },
                 "name": "Leave markers (Windows)",
-                "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:clued-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
+                "run": "$ErrorActionPreference = 'Stop'\n$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\n# $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Set-Content -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Value 'left by job 1'\n}\nStart-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', \"Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run\"\ncmdkey \"/generic:whimwren-isolation-probe-$run\" /user:probe /pass:probe | Out-Null\nWrite-Output \"left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               },
               {
@@ -2910,7 +2910,7 @@
                 },
                 "if": "failure()",
                 "name": "Remove what this run left (Windows)",
-                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"clued-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'clued-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:clued-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
+                "run": "$run = $env:GITHUB_RUN_ID\n$workRoot = Split-Path -Parent $env:RUNNER_TEMP\nforeach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {\n  Remove-Item -LiteralPath (Join-Path $dir \"whimwren-isolation-probe-$run.marker\") -Force -ErrorAction SilentlyContinue\n}\n$needle = 'whimwren-isolation-probe-' + \"sleeper-$run\"\nGet-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like \"*$needle*\" } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\ncmdkey \"/delete:whimwren-isolation-probe-$run\" 2>&1 | Out-Null\n$global:LASTEXITCODE = 0\nWrite-Output \"removed what run $run left on $env:RUNNER_NAME\"\n",
                 "shell": "powershell"
               }
             ],
@@ -2941,7 +2941,7 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "64aa329ba892930757ddba4a839f2bb415c5e4d7b4ef7e38d235514758cbc80f"
+      "workflow_definition_sha256": "de060bd1a0777bd2d2caf40173b0f7e821f3b5f9c6a0649b14b36e3d92a47072"
     }
   }
 }

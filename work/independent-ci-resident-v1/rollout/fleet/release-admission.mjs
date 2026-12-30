@@ -183,7 +183,7 @@ export const githubApi = token => async endpoint => {
 
 // 谁在叫发布准入（任务 9d29171f 逐项报全；任务 51776de0 加 push 链）。两条路，逐项判完一次报全；GH_TOKEN 只记有无，token 本身不进 detail。
 //  - push 链：main 上的 push 触发 whimwren-migrate-on-main.yml，由它自己调用；提交取本次运行自己的 GITHUB_SHA（EXPECTED_RELEASE_SHA 若给了必须相同）。
-//    调用方工作流只认 main 上的那一份（GITHUB_WORKFLOW_REF 是调用方，clued-test/** 上的同名工作流不是）；只认第 1 次尝试（不接受人手重跑）。
+//    调用方工作流只认 main 上的那一份（GITHUB_WORKFLOW_REF 是调用方，whimwren-test/** 上的同名工作流不是）；只认第 1 次尝试（不接受人手重跑）。
 //  - workflow_dispatch：Owner 手动触发，提交取 EXPECTED_RELEASE_SHA，与运行的 GITHUB_SHA 相同；触发人与发起人都是 Owner。
 export function fleetSubject(env) {
   const refused = 'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED';

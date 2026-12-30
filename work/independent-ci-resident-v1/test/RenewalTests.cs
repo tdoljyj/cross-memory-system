@@ -739,7 +739,7 @@ public static class RenewalTests {
             Func<Dictionary<string,object>> swap=delegate {swapped=true;return new Dictionary<string,object>{{"ok",true}};};
             Denies(()=>SwapBroker.Dispatch(Encoding.UTF8.GetBytes("{\"kind\":\"ci\"}"),
                 kind=>{throw new BrokerRefusal("RENEW_GATEWAY_REFUSED");},swap),"RENEW_GATEWAY_REFUSED");
-            var result=SwapBroker.Dispatch(Encoding.UTF8.GetBytes("{\"contract\":\"clued.independent-ci.swap-broker-request/2\",\"stage\":11,\"nonce\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"configSha256\":\""+new string('a',64)+"\",\"deadline\":\"2026-11-19T00:00:00Z\"}"),
+            var result=SwapBroker.Dispatch(Encoding.UTF8.GetBytes("{\"contract\":\"whimwren.independent-ci.swap-broker-request/2\",\"stage\":11,\"nonce\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"configSha256\":\""+new string('a',64)+"\",\"deadline\":\"2026-11-19T00:00:00Z\"}"),
                 kind=>{throw new Exception("wrong lane");},swap);
             Check(swapped && (bool)result["ok"],"swap after refusal");
             foreach (string kind in new[]{"ci","upgrade"}) {

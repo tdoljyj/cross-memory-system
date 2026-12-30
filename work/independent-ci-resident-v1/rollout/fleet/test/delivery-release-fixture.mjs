@@ -4,7 +4,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { buildInput } from '../../../../../scripts/ci/clued-fleet-accept.mjs';
+import { buildInput } from '../../../../../scripts/ci/whimwren-fleet-accept.mjs';
 import { firstInstallKitOf, installedFleetMaterial } from '../install.mjs';
 import { DEFAULT_REPO, prepare } from '../publish.mjs';
 import { writeTar } from '../tar.mjs';

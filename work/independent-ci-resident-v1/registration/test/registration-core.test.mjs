@@ -87,7 +87,7 @@ test('a built registration passes every page rule and contains no private key fi
   assert.deepEqual(Object.keys(registration), [...REGISTRATION_KEYS]);
   validateRegistration(registration, ['0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0']);
   assert.ok(publicDocument(registration) && publicDocument(report));
-  assert.deepEqual(registration.profile, { schema: 'clued.ci-node-profile/1', slot_count: 2, identity_key_origin: 'software',
+  assert.deepEqual(registration.profile, { schema: 'whimwren.ci-node-profile/1', slot_count: 2, identity_key_origin: 'software',
     capabilities: ['linux', 'docker', 'scan'], exclusions: [], site_id: 'office-a', environment_kinds: ['E1-Linux'], memory_limit_mb: 32000 });
   assert.equal(registration.profile_sha256, canonicalDigest(registration.profile));
   assert.equal(registration.qualification_digest, canonicalDigest(report));
@@ -141,7 +141,7 @@ test('canonical JSON and fingerprints are byte-identical to the stage-1 Worker c
   const source = fs.readFileSync(path.join(app, 'worker/ci-scheduling-v1.ts'), 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const worker = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
-  const samples = [{ b: [1, true, null], a: 'x', c: { z: 1, y: 'é', '': [] } }, { slot_count: 3, capabilities: ['linux', 'scan'], schema: 'clued.ci-node-profile/1' },
+  const samples = [{ b: [1, true, null], a: 'x', c: { z: 1, y: 'é', '': [] } }, { slot_count: 3, capabilities: ['linux', 'scan'], schema: 'whimwren.ci-node-profile/1' },
     'string', -42, [[], {}], { 'Z': 1, 'a': 2, 'é': 3, '\u{1F600}': 4 }];
   for (const sample of samples) assert.equal(canonicalJson(sample), worker.ciCanonicalJson(sample));
   const jwk = newKey().publicJwk;

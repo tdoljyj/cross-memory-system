@@ -65,7 +65,6 @@ export const HOSTED_STAGING_FULL_REFS = Object.freeze(['refs/heads/clued-train/s
 export const ABSENT_OID = '0'.repeat(40);
 // ADR 0018 §8 item 3: a required check pinned to App 5368905 that no code ever publishes, so nobody without the ruleset bypass can merge
 // on the PR page. requiredCheckFailure knows it (absent is neither a failure nor an unknown provider).
-// Whimwren rename B7 step 3: the ruleset pins the seal under the new name only; the old name kooyumi-train-landed is refused.
 export const TRAIN_ONLY_CHECK = 'whimwren-train-landed';
 export const TRAIN_ONLY_CHECKS = Object.freeze([TRAIN_ONLY_CHECK]);
 export const ACTIONS_APP_ID = 15368;

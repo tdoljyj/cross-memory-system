@@ -143,15 +143,15 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
  public static void NoLegacy(object v){var m=v as Dictionary<string,object>;if(m!=null)foreach(var p in m){if(p.Key=="ciTokenSha256"||p.Key=="currentClaim")Deny("REPLAYABLE_OR_CLAIM_BOUND_INPUT_REFUSED");NoLegacy(p.Value);}var a=v as object[];if(a!=null)foreach(var x in a)NoLegacy(x);}
  static readonly string[] PlanFields={"contract","enabled","stage","entryRole","batchKey","batchId","ownerPackageAcceptanceRef","nodeSha256","nodeProfileSha256","entrySha256","acceptanceSha256","sourceManifestSha256","installationSha256","runtimeConfigPinSha256","jobSha256"};
  public static int PlanStage(Dictionary<string,object> plan){
-  Fields(plan,PlanFields);Exact(plan,"contract","clued.independent-ci.fixed-formal-windows-entry/3");True(plan,"enabled");long stage=Int(plan,"stage");if(!Runnable(stage))Deny("FIXED_FORMAL_STAGE_REQUIRED");
+  Fields(plan,PlanFields);Exact(plan,"contract","whimwren.independent-ci.fixed-formal-windows-entry/3");True(plan,"enabled");long stage=Int(plan,"stage");if(!Runnable(stage))Deny("FIXED_FORMAL_STAGE_REQUIRED");
   if(Text(plan,"entryRole")!=StageRole[stage-1])Deny("FIXED_FORMAL_ENTRY_ROLE_REQUIRED");Ref(plan,"ownerPackageAcceptanceRef");Sha(plan,"batchKey");
   string id=Text(plan,"batchId");if(id.Length!=29||id[16]!='-'||!LowerHex(id.Substring(0,16))||!LowerHex(id.Substring(17)))Deny("FIXED_BATCH_ID_REQUIRED");
   foreach(string f in new[]{"nodeSha256","nodeProfileSha256","entrySha256","acceptanceSha256","sourceManifestSha256","installationSha256","runtimeConfigPinSha256","jobSha256"})Sha(plan,f);return (int)stage;
  }
- // Job contract /3 (quota phase 2 step 3b): id = sha256(JSON(["clued.independent-ci.job/3",repo,pr,headSha,baseSha,testSha,sourceManifestSha256,role,attempt])).
+ // Job contract /3 (quota phase 2 step 3b): id = sha256(JSON(["whimwren.independent-ci.job/3",repo,pr,headSha,baseSha,testSha,sourceManifestSha256,role,attempt])).
  // testSha is the tested commit S (S = H outside the train). The method keeps its V2 (Source v2) name.
  public static string JobIdV2(Dictionary<string,object> job){
-  var identity=new List<object>{"clued.independent-ci.job/3",At(job,"repo"),At(job,"pr"),At(job,"headSha"),At(job,"baseSha"),At(job,"testSha"),At(job,"sourceManifestSha256"),At(job,"role"),At(job,"attempt")};
+  var identity=new List<object>{"whimwren.independent-ci.job/3",At(job,"repo"),At(job,"pr"),At(job,"headSha"),At(job,"baseSha"),At(job,"testSha"),At(job,"sourceManifestSha256"),At(job,"role"),At(job,"attempt")};
   byte[] raw=new UTF8Encoding(false).GetBytes(new JavaScriptSerializer().Serialize(identity));using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(raw)).Replace("-","").ToLowerInvariant();
  }
  // Train run /2 (step 3c-2b, DESIGN §41.7; train-run.mjs is the same table, test/fixtures/train-run-cases.json runs on both):
@@ -214,7 +214,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
   if(RevocationRunId(job)!=Text(job,"id"))Deny("DETERMINISTIC_JOB_ID_REQUIRED");return job;
  }
  public static Dictionary<string,object> ValidateJobV2(Dictionary<string,object> job,string expectedRole,string sourceManifest){
-  Fields(job,new[]{"contract","id","repo","pr","headSha","baseSha","testSha","role","sourceManifestSha256","createdAt","attempt"});Exact(job,"contract","clued.independent-ci.job/3");Exact(job,"repo","tdoljyj/cross-memory-system");
+  Fields(job,new[]{"contract","id","repo","pr","headSha","baseSha","testSha","role","sourceManifestSha256","createdAt","attempt"});Exact(job,"contract","whimwren.independent-ci.job/3");Exact(job,"repo","tdoljyj/cross-memory-system");
   if(Text(job,"role")!=expectedRole)Deny("FIXED_FORMAL_JOB_ROLE_REQUIRED");Sha(job,"id");
   long pr=Int(job,"pr"),attempt=Int(job,"attempt");
   if(!Commit(Text(job,"headSha"))||!Commit(Text(job,"baseSha"))||!Commit(Text(job,"testSha"))||Sha(job,"sourceManifestSha256")!=sourceManifest||pr<1||attempt<1||attempt>2)Deny("FIXED_FORMAL_JOB_SUBJECT_REQUIRED");
@@ -234,7 +234,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
  }
  public uint RemainingRunMilliseconds(){double ms=(RuntimeDeadlineUtc-DateTimeOffset.UtcNow).TotalMilliseconds;if(ms<1||ms>StageMilliseconds[Stage-1])Deny("ACTUAL_FORMAL_RUNTIME_WINDOW_EXPIRED");return (uint)Math.Floor(ms);}
  static void SixChecks(Dictionary<string,object> config){
-  var checks=At(config,"checks") as Dictionary<string,object>;string[] roles={"gitleaks","trivy","work-admission","contract-placement","control-admission","control-merge-slot"};string[] names={"gitleaks","trivy","kooyumi-work-admission","contract-placement","kooyumi-admission-verified","kooyumi-merge-slot"};Fields(checks,roles);
+  var checks=At(config,"checks") as Dictionary<string,object>;string[] roles={"gitleaks","trivy","work-admission","contract-placement","control-admission","control-merge-slot"};string[] names={"gitleaks","trivy","whimwren-work-admission","contract-placement","whimwren-admission-verified","whimwren-merge-slot"};Fields(checks,roles);
   for(int n=0;n<roles.Length;n++){var d=At(checks,roles[n]) as Dictionary<string,object>;Fields(d,new[]{"name","appId"});Exact(d,"name",names[n]);if(Int(d,"appId")!=5368905)Deny("SIX_FIXED_APP_MAPPINGS_REQUIRED");}
  }
  public void Validate(string nonce,string configSha256){

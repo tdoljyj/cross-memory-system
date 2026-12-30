@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The one way CI installs an application's npm dependencies. Tests never touch
 // the network: what they install comes out of one npm cache per runner host
-// (the runner account's ~/.npm, or WHIMWREN_CI_NPM_CACHE, old name CLUED_CI_NPM_CACHE as fallback), shared by every runner
+// (the runner account's ~/.npm, or WHIMWREN_CI_NPM_CACHE), shared by every runner
 // instance of the account. check-ci-deps-entry.mjs fails CI on any other
 // npm ci / npm install in the CI scripts and workflows.
 //
@@ -33,7 +33,7 @@ import { existingCloudDir } from './cloud-app.mjs';
 
 export const EXIT_PREPARE_FAILED = 75; // EX_TEMPFAIL: the store could not be filled (network); no test ran
 export const EXIT_STORE_MISSING = 78; // EX_CONFIG: the store lacks a package after preparing
-const STATE = '_clued-ci-deps';
+const STATE = '_whimwren-ci-deps';
 const COMMON = ['--ignore-scripts', '--no-audit', '--no-fund'];
 // Measured on DESK through Clash TUN, empty cache, this lockfile (2026-11-12): npm's defaults (15 sockets,
 // 2 retries) failed 3 of 3 with ECONNRESET "network aborted" after ~8 minutes; 4 sockets and 6 retries passed
@@ -60,10 +60,9 @@ export class DepsError extends Error {
 
 export function sha256(data) { return createHash('sha256').update(data).digest('hex'); }
 
-// The npm cache every CI install of this runner host uses. Whimwren 改名 B4: the new name first, the old one still counts
-// (a runner account set before the rename has only CLUED_CI_NPM_CACHE).
+// The npm cache every CI install of this runner host uses.
 export function cacheRoot(env = process.env, home = os.homedir()) {
-  return path.resolve(env.WHIMWREN_CI_NPM_CACHE || env.CLUED_CI_NPM_CACHE || path.join(home, '.npm'));
+  return path.resolve(env.WHIMWREN_CI_NPM_CACHE || path.join(home, '.npm'));
 }
 
 // What decides which packages npm ci fetches: the lockfile, the platform (optional

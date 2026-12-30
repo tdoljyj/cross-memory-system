@@ -8,7 +8,7 @@ Production migration and release use the existing exact-resource Owner doors.
 ## Stage 1: add the role and switch the Worker
 
 `20261009070002_worker_gateway_transition_v1.sql` adds the NOLOGIN,
-non-superuser, non-BYPASSRLS `clued_worker_gateway` role and its explicit RPC
+non-superuser, non-BYPASSRLS `whimwren_worker_gateway` role and its explicit RPC
 EXECUTE grants. `authenticator` receives `SET` membership without `ADMIN` or
 `INHERIT`. PostgreSQL also automatically grants a non-superuser `postgres`
 creator an administrative membership from the bootstrap superuser (OID 10):
@@ -53,7 +53,7 @@ at most three previously used keys, so free a slot first. Do not rotate the
 current key used by Supabase Auth for users.
 
 Mint a JWT with that imported key and its `kid`, the project's expected issuer
-and audience, `role = clued_worker_gateway`, and the one-year expiry accepted
+and audience, `role = whimwren_worker_gateway`, and the one-year expiry accepted
 by the design. Verify the target Data API accepts the actual key and role;
 do not infer acceptance from a successful import. Store only the resulting
 JWT as the Worker secret through the admitted production configuration path.

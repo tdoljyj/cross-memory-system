@@ -5,7 +5,7 @@
     "temporary": "TMPDIR/TMP/TEMP, Python bytecode and Wrangler logs are job-owned; built-in job lifecycle handles hard-kill leftovers subject to permissions.",
     "retained": "Builds, qualification bundles, encrypted backups and evidence keep their existing artifact paths and retention.",
     "caches": "Existing npm/pip/tool caches and explicit action/Trivy caches remain persistent; no host-wide sweep or prune.",
-    "shared_lock": "scripts/ci/self-hosted/host-port-lock.sh deliberately keeps the stable /tmp/clued-ci-NAME.lock inode for cross-runner flock; a tiny coordination file, not transient extraction data. G4 also keeps /tmp/clued-g4-docker-<daemon-hash>.lock through scripts/ci/whimwren-g4-fresh-start.mjs: a stable tiny flock inode only for qualified native runners sharing the same Docker daemon and /tmp filesystem; an equal daemon ID across separate mounts does not establish coordination. The kernel releases the startup lock when its last owning descriptor closes.",
+    "shared_lock": "scripts/ci/self-hosted/host-port-lock.sh deliberately keeps the stable /tmp/whimwren-ci-NAME.lock inode for cross-runner flock; a tiny coordination file, not transient extraction data. G4 also keeps /tmp/whimwren-g4-docker-<daemon-hash>.lock through scripts/ci/whimwren-g4-fresh-start.mjs: a stable tiny flock inode only for qualified native runners sharing the same Docker daemon and /tmp filesystem; an equal daemon ID across separate mounts does not establish coordination. The kernel releases the startup lock when its last owning descriptor closes.",
     "vendor_bootstrap": "Official checkout/setup-node/setup-python/cache/upload-artifact actions manage workspace, tool cache and runner temporary transfers; they may run before repository bootstrap."
   },
   "local_actions": {
@@ -18,8 +18,8 @@
       "scope": "Validates the job directory; exports environment only; removes its own exclusive write probe; never sweeps other jobs.",
       "source_sha256": {
         ".github/actions/ci-temporary-storage/action.yml": "a41e32538ac28a3e28fc482f2e4d93d83223c9f0a10b02103cdea52c86c30106",
-        ".github/actions/ci-temporary-storage/setup.mjs": "6f0ac1c4a3a7fb770adc54b3b21fc30beb29aaaee6f31d6bd856c0dc16a3c1c0",
-        ".github/actions/ci-temporary-storage/setup.py": "0c22ca84ca9fb90967b1bc8c70e170a9a837baf9d3563043118e22d98fe5a326"
+        ".github/actions/ci-temporary-storage/setup.mjs": "5638bb976bc2846d25910002698de322712d858d8bf64b46d163b2a9d5693793",
+        ".github/actions/ci-temporary-storage/setup.py": "ab600889f1f7ef6439f58bcda247657d5bbb6ca8ca3d04e8217c175e6d8e9fa2"
       }
     }
   },
@@ -377,7 +377,7 @@
           ],
           "retained_artifacts": [
             "apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json",
-            "apps/whimwren-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/whimwren-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/whimwren-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/whimwren-cloud/.sites-runtime/release-evidence/connect-build.json\napps/whimwren-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json\napps/whimwren-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc\napps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/whimwren-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/whimwren-cloud/.sites-runtime/storage-client-source/registration.json\n",
+            "apps/whimwren-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/whimwren-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/whimwren-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/whimwren-cloud/.sites-runtime/release-evidence/connect-build.json\napps/whimwren-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json\napps/whimwren-cloud/.sites-runtime/release-evidence/whimwren-production-pre-migration.dump.enc\napps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/whimwren-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/whimwren-cloud/.sites-runtime/storage-client-source/registration.json\n",
             "apps/whimwren-cloud/.sites-runtime/release-evidence/migrate-halt.json",
             "apps/whimwren-cloud/.sites-runtime/production-applied/production-applied.json"
           ],
@@ -900,7 +900,7 @@
     },
     "whimwren-work-admission.yml": {
       "jobs": {
-        "clued-work-admission": {
+        "whimwren-work-admission": {
           "mode": "job-temp",
           "purpose": "application or repository control",
           "action": "./.github/actions/ci-temporary-storage",
@@ -1610,7 +1610,7 @@
           "retained_artifacts": [],
           "persistent_action_caches": []
         },
-        "clued-cloud-tests": {
+        "whimwren-cloud-tests": {
           "mode": "job-temp",
           "purpose": "application or repository control",
           "action": "./trusted/.github/actions/ci-temporary-storage",
@@ -1624,7 +1624,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-flaky-record"
+            "${{ runner.temp }}/whimwren-flaky-record"
           ],
           "persistent_action_caches": []
         },
@@ -1642,7 +1642,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-flaky-record"
+            "${{ runner.temp }}/whimwren-flaky-record"
           ],
           "persistent_action_caches": []
         },
@@ -1660,11 +1660,11 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-flaky-record"
+            "${{ runner.temp }}/whimwren-flaky-record"
           ],
           "persistent_action_caches": []
         },
-        "clued-cloud-tests-verdict": {
+        "whimwren-cloud-tests-verdict": {
           "mode": "step-env",
           "purpose": "summary of the whimwren-cloud-tests shards (one result comparison; no checkout, no repository code)",
           "retained_artifacts": [],
@@ -1860,7 +1860,7 @@
             }
           ],
           "retained_artifacts": [
-            "${{ runner.temp }}/clued-flaky-record"
+            "${{ runner.temp }}/whimwren-flaky-record"
           ],
           "persistent_action_caches": [
             "${{ runner.temp }}/whimwren-ci-mingit.zip"

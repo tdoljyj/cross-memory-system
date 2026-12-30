@@ -65,9 +65,7 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.project = Path(self.tmp.name) / "project"
         self.project.mkdir()
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project)}
-        for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
-                     "WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM",
-                     "WHIMWREN_CONTEXT_READ_TOKEN", "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY",
+        for name in ("WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN",
                      "WHIMWREN_SUPABASE_URL", "WHIMWREN_SUPABASE_PUBLISHABLE_KEY"):
             self.env.pop(name, None)
 
@@ -476,7 +474,6 @@ class WorkClaimGuardTest(unittest.TestCase):
                 self.assertIn("changes a repository file", result.stderr)
         outside = str(Path(self.tmp.name) / "scratch" / "notes.md")
         for tool_input in ({"file_path": outside}, {"file_path": str(self.project / ".whimwren" / "x.json")},
-                           {"file_path": str(self.project / ".clued" / "x.json")},
                            {"file_path": str(self.project / ".git" / "config")},
                            {"file_path": str(self.project / ".." / "elsewhere.txt")}, {}):
             with self.subTest(tool_input=tool_input):
@@ -556,12 +553,11 @@ class WorkClaimGuardTest(unittest.TestCase):
         self.assertNotIn("holder_edit_authorized",json.dumps(self.stored()))
 
     def test_no_environment_variable_allows_or_switches_off(self):
-        for prefix in ("WHIMWREN_", "CLUED_"):
-            for name, value in (("WORK_CLAIM", CLAIM_ID), ("WORK_CLAIM_GUARD", "off")):
-                with self.subTest(name=prefix + name):
-                    env = {**self.env, prefix + name: value}
-                    self.assertEqual(self.bash("git push", session=prefix + name, env=env).returncode, 2)
-                    self.assertNotIn(prefix + name, self.bash("git push", session="text", env=env).stderr)
+        for name, value in (("WHIMWREN_WORK_CLAIM", CLAIM_ID), ("WHIMWREN_WORK_CLAIM_GUARD", "off")):
+            with self.subTest(name=name):
+                env = {**self.env, name: value}
+                self.assertEqual(self.bash("git push", session=name, env=env).returncode, 2)
+                self.assertNotIn(name, self.bash("git push", session="text", env=env).stderr)
 
     # PostToolUse -> PreToolUse ----------------------------------------------
 
@@ -611,24 +607,12 @@ class WorkClaimGuardTest(unittest.TestCase):
         # The claim's private lease key (contract §1.7, migration 20261005190000)
         # stays in the session: neither the answer's key nor a renewal's input
         # reaches .whimwren/work-claim.json.
-        key = "clued_lk_" + "a" * 64
+        key = "whimwren_lk_" + "a" * 64
         self.post("mcp__Whimwren__whimwren_work_claim", {**committed(claim()), "lease_key": key})
         self.post("mcp__Whimwren__whimwren_work_renew", {**committed({**claim(), "lease_version": 2}), "transferred": True},
                   {"claim_id": CLAIM_ID, "lease_key": key})
         self.assertEqual(self.stored()[CLAIM_ID]["lease_version"], 2)
         self.assertNotIn(key, (self.project / ".whimwren" / "work-claim.json").read_text(encoding="utf-8"))
-
-    def test_old_claim_file_is_read_until_the_new_one_is_written(self):
-        # Whimwren rename B7: an older checkout's .clued/work-claim.json is still read; removed in the final clean-up batch.
-        old = self.project / ".clued" / "work-claim.json"
-        old.parent.mkdir()
-        old.write_text(json.dumps({"claims": {CLAIM_ID: {**claim(), "session_id": "s1"}}}), encoding="utf-8")
-        self.assertEqual(self.bash("git push", session="old-file").returncode, 0)
-        renewed = {**claim(), "lease_version": 2}
-        self.post("mcp__Whimwren__whimwren_work_renew", committed(renewed))
-        self.assertEqual(self.stored()[CLAIM_ID]["lease_version"], 2)
-        old.unlink()
-        self.assertEqual(self.bash("git push", session="new-file").returncode, 0)
 
     def test_other_tools_are_ignored(self):
         self.post("mcp__Whimwren__whimwren_record_mutate", committed(claim()))
@@ -674,27 +658,14 @@ class WorkClaimGuardTest(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test",
-               "CLUED_SUPABASE_URL": f"http://127.0.0.1:{server.server_port}",
-               "CLUED_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}
+        env = {**self.env, "WHIMWREN_CONTEXT_READ_TOKEN": "whimwren_bnd_test",
+               "WHIMWREN_SUPABASE_URL": f"http://127.0.0.1:{server.server_port}",
+               "WHIMWREN_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test"}
         text = self.session_start(env)
         self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", text)
         self.assertEqual(seen["path"], "/rest/v1/rpc/whimwren_work_claims_active_v1")
         self.assertEqual(seen["apikey"], "sb_publishable_test")
-        self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"clued_bnd_test").hexdigest())
-        # Whimwren rename B4: the new name WHIMWREN_CONTEXT_READ_TOKEN is read first, the old one is the fallback.
-        both = {**env, "WHIMWREN_CONTEXT_READ_TOKEN": "whimwren_bnd_test"}
-        self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(both))
         self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"whimwren_bnd_test").hexdigest())
-        only_new = {**both, "CLUED_CONTEXT_READ_TOKEN": ""}
-        self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(only_new))
-        self.assertEqual(seen["body"]["p_token_hash"], hashlib.sha256(b"whimwren_bnd_test").hexdigest())
-        # Whimwren 改名 B4: the Supabase address and key under the new names first; a non-empty new name wins.
-        renamed = {**only_new, "CLUED_SUPABASE_URL": "http://127.0.0.1:9", "CLUED_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_old",
-                   "WHIMWREN_SUPABASE_URL": f"http://127.0.0.1:{server.server_port}",
-                   "WHIMWREN_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_new"}
-        self.assertIn("3bd72d4d-d2f8-4459-b3a7-c0521258e405", self.session_start(renamed))
-        self.assertEqual(seen["apikey"], "sb_publishable_new")
 
     def test_session_start_degrades_when_whimwren_is_unreachable(self):
         env = {**self.env, "WHIMWREN_CONTEXT_READ_TOKEN": "whimwren_bnd_test",
@@ -742,7 +713,6 @@ class AgentInboxTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": self.tmp.name}
         self.env.pop("WHIMWREN_WORK_CLAIM_GUARD", None)
-        self.env.pop("CLUED_WORK_CLAIM_GUARD", None)
         self.transcript = Path(self.tmp.name) / "session.jsonl"
 
     def run_hook(self, payload: dict) -> subprocess.CompletedProcess:
@@ -938,7 +908,7 @@ class AgentInboxTest(unittest.TestCase):
         stop = [hook["command"] for group in hooks["Stop"] for hook in group["hooks"]]
         self.assertTrue(any(command.endswith('whimwren_work_claim_guard.py"') for command in stop))
         resume = [hook["command"] for group in hooks["PostToolUse"]
-                  if group["matcher"] == "mcp__.*__(clued|whimwren)_session_resume" for hook in group["hooks"]]
+                  if group["matcher"] == "mcp__.*__whimwren_session_resume" for hook in group["hooks"]]
         self.assertTrue(any(command.endswith('whimwren_work_claim_guard.py"') for command in resume))
 
 
@@ -967,7 +937,7 @@ class HookLauncherTest(unittest.TestCase):
         path.chmod(0o755)
 
     def launch(self, **overrides: str) -> subprocess.CompletedProcess:
-        env = {k: v for k, v in os.environ.items() if k not in {"WHIMWREN_HOOK_PYTHON", "CLUED_HOOK_PYTHON"}}
+        env = {k: v for k, v in os.environ.items() if k != "WHIMWREN_HOOK_PYTHON"}
         env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "")
         env.update(overrides)
         return subprocess.run([self.sh, str(LAUNCHER), str(self.script)], input="payload", text=True,
@@ -1070,7 +1040,6 @@ class RuntimeBoundaryTest(unittest.TestCase):
                            **committed(value), "agent_inbox": INBOX, "lease_key": "private-capability-must-not-appear"}}
             env = {**os.environ, "CLAUDE_PROJECT_DIR": directory}
             env.pop("WHIMWREN_WORK_CLAIM_GUARD", None)
-            env.pop("CLUED_WORK_CLAIM_GUARD", None)
             result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True,
                                     capture_output=True, env=env, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -1120,8 +1089,7 @@ class PublishBindingTest(unittest.TestCase):
         self.project.mkdir()
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project),
                     "GIT_CEILING_DIRECTORIES": self.tmp.name}
-        for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
-                     "WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN"):
+        for name in ("WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN"):
             self.env.pop(name, None)
         self.git("init", "-q")
         for key, value in (("user.name", "Test"), ("user.email", "test@example.invalid"),
@@ -1290,9 +1258,7 @@ class ExpiredClaimBlockTest(unittest.TestCase):
         for name in ("a.py", "b.py"):
             (self.project / "src" / name).write_text("x = 1\n", encoding="utf-8")
         self.env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PROJECT_DIR": str(self.project)}
-        for name in ("CLUED_WORK_CLAIM_GUARD", "CLUED_WORK_CLAIM", "CLUED_CONTEXT_READ_TOKEN",
-                     "WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN",
-                     "CLUED_SUPABASE_URL", "CLUED_SUPABASE_PUBLISHABLE_KEY",
+        for name in ("WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN",
                      "WHIMWREN_SUPABASE_URL", "WHIMWREN_SUPABASE_PUBLISHABLE_KEY"):
             self.env.pop(name, None)
 

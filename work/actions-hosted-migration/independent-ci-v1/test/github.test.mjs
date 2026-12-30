@@ -509,7 +509,7 @@ function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, staging
     const parsed = new URL(route, 'https://api.github.com');
     if (parsed.pathname === '/actions/runs/11') {
       return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: headBranch,
-        path: runPath, status: 'completed', actor: { login: actorLogin ?? 'clued-ci-checks-turing-20261018[bot]', id: 337003645 },
+        path: runPath, status: 'completed', actor: { login: actorLogin ?? 'whimwren-ci-checks-turing-20261018[bot]', id: 337003645 },
         triggering_actor: { id: runAttempt >= 2 ? 41898282 : 337003645 } };
     }
     if (parsed.pathname === '/actions/runs/11/attempts/2/jobs') {
@@ -536,7 +536,7 @@ function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, staging
 }
 
 test('readTrainRun accepts the hosted executor actor, attempt 2, and returns status/attempt/triggering actor', async () => {
-  const { port } = actionsTrainPort({ actorLogin: 'clued-admission[bot]', trainActorLogin: 'clued-admission[bot]' });
+  const { port } = actionsTrainPort({ actorLogin: 'whimwren-admission[bot]', trainActorLogin: 'whimwren-admission[bot]' });
   const run = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW });
   assert.equal(run.runAttempt, 2);
   assert.equal(run.status, 'completed');
@@ -545,20 +545,19 @@ test('readTrainRun accepts the hosted executor actor, attempt 2, and returns sta
 });
 
 test('readTrainRun still refuses an S run whose actor is not the caller the port was built for', async () => {
-  const { port } = actionsTrainPort({ actorLogin: 'clued-admission[bot]' });
+  const { port } = actionsTrainPort({ actorLogin: 'whimwren-admission[bot]' });
   await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
     { code: 'train_run_unconfirmed' });
 });
 
-// Whimwren 改名 B7（App 登录名双认）：App 改名后 run.actor.login 会变。节点列车（默认）认 App 5368905 的新旧两个登录名，
-// 托管列车认 App 5164952 的新旧两个登录名；第三个名字、另一个 App 的名字都拒。修前红：新名报 train_run_unconfirmed。
-test('B7 双登录名：节点列车默认收 clued-ci-checks-turing / whimwren-ci-checks-turing 两个登录名，第三个名字拒', async () => {
-  assert.deepEqual([...NODE_TRAIN_ACTOR_LOGINS], ['clued-ci-checks-turing-20261018[bot]', 'whimwren-ci-checks-turing-20261018[bot]']);
+// 列车运行的 run.actor.login：节点列车（默认）只认 App 5368905 的登录名，托管列车只认 App 5164952 的登录名；别的名字、另一个 App 的名字都拒。
+test('执行者登录名：节点列车默认只收 whimwren-ci-checks-turing，别的名字拒', async () => {
+  assert.deepEqual([...NODE_TRAIN_ACTOR_LOGINS], ['whimwren-ci-checks-turing-20261018[bot]']);
   for (const actorLogin of NODE_TRAIN_ACTOR_LOGINS) {
     const { port } = actionsTrainPort({ actorLogin });
     assert.equal((await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW })).runAttempt, 2, actorLogin);
   }
-  for (const actorLogin of ['whimwren-ci-checks-turing-20261019[bot]', 'whimwren-ci-checks-turing-20261018', 'clued-admission[bot]',
+  for (const actorLogin of ['whimwren-ci-checks-turing-20261019[bot]', 'whimwren-ci-checks-turing-20261018', 'other-ci-checks-turing-20261018[bot]',
     'whimwren-admission[bot]']) {
     const { port } = actionsTrainPort({ actorLogin });
     await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
@@ -566,20 +565,20 @@ test('B7 双登录名：节点列车默认收 clued-ci-checks-turing / whimwren-
   }
 });
 
-test('B7 双登录名：托管列车传 HOSTED_TRAIN_ACTOR_LOGINS，收 clued-admission / whimwren-admission，第三个名字和节点 App 的名字拒', async () => {
-  assert.deepEqual([...HOSTED_TRAIN_ACTOR_LOGINS], ['clued-admission[bot]', 'whimwren-admission[bot]']);
+test('执行者登录名：托管列车传 HOSTED_TRAIN_ACTOR_LOGINS，只收 whimwren-admission，别的名字和节点 App 的名字拒', async () => {
+  assert.deepEqual([...HOSTED_TRAIN_ACTOR_LOGINS], ['whimwren-admission[bot]']);
   for (const actorLogin of HOSTED_TRAIN_ACTOR_LOGINS) {
     const { port } = actionsTrainPort({ actorLogin, trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS });
     assert.equal((await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW })).runAttempt, 2, actorLogin);
   }
-  for (const actorLogin of ['whimwren-admissions[bot]', 'kooyumi-admission[bot]', ...NODE_TRAIN_ACTOR_LOGINS]) {
+  for (const actorLogin of ['whimwren-admissions[bot]', 'other-admission[bot]', ...NODE_TRAIN_ACTOR_LOGINS]) {
     const { port } = actionsTrainPort({ actorLogin, trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS });
     await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
       { code: 'train_run_unconfirmed' }, actorLogin);
   }
 });
 
-test('B7 双登录名：trainActorLogin 只收非空字符串或非空的字符串数组', () => {
+test('执行者登录名：trainActorLogin 只收非空字符串或非空的字符串数组', () => {
   for (const trainActorLogin of [[], [''], ['ok[bot]', 7], 7, {}, ''])
     assert.throws(() => createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
       privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no request'), trainActorLogin }),
@@ -677,7 +676,7 @@ test('readRuleBypass: 名单隐藏时回答 current_user_can_bypass，名单原�
 });
 
 // 块 C（PLAN-train-f-leftovers-20261203 项 C）：评论端口删除，本模块没有任何一个端口写 PR 评论（上车门、退回、认领到期只写
-// kooyumi-train-status）。修前红：评论标记仍导出、托管执行者端口仍有 upsertBoardingComment。
+// whimwren-train-status）。修前红：评论标记仍导出、托管执行者端口仍有 upsertBoardingComment。
 import * as githubSrc from '../src/github.mjs';
 
 test('块 C：没有评论端口——不导出评论标记，托管执行者端口也没有 upsertBoardingComment', () => {
@@ -687,10 +686,10 @@ test('块 C：没有评论端口——不导出评论标记，托管执行者端
   assert.equal(port.upsertBoardingComment, undefined);
 });
 
-// 块 H（任务 1c677eab，12-03 #1475 现场缺陷）：带条件的运行列表会滞后（同一 head 的 clued-boarding 运行 30 分钟后
+// 块 H（任务 1c677eab，12-03 #1475 现场缺陷）：带条件的运行列表会滞后（同一 head 的 whimwren-boarding 运行 30 分钟后
 // 仍 total_count 0），而 `GET /commits/<sha>/check-runs` 立刻就有它的作业。readHeadWorkflowJobs 因此在带条件列表之外
 // 从该 head 的检查运行取运行号，两路取并集。
-const BOARDING_WORKFLOW = '.github/workflows/clued-boarding.yml';
+const BOARDING_WORKFLOW = '.github/workflows/whimwren-boarding.yml';
 const runRow = (id, runNumber, extra = {}) => ({ id, run_number: runNumber, run_attempt: 1, head_sha: HEAD,
   event: 'pull_request', path: BOARDING_WORKFLOW, ...extra });
 const jobRow = (runId, name, conclusion) => ({ run_id: runId, name, status: 'completed', conclusion });
@@ -700,7 +699,7 @@ function headJobsPort({ listRuns = [], runs = {}, jobs = {}, missing = [], faili
   const actionsRequest = async (route) => {
     calls.push(route);
     const parsed = new URL(route, 'https://api.github.com');
-    if (parsed.pathname === '/actions/workflows/clued-boarding.yml/runs') return { total_count: listRuns.length, workflow_runs: listRuns };
+    if (parsed.pathname === '/actions/workflows/whimwren-boarding.yml/runs') return { total_count: listRuns.length, workflow_runs: listRuns };
     const listed = parsed.pathname.match(/^\/actions\/workflows\/([^/]+)\/runs$/)?.[1];
     if (listed && missing.includes(listed)) throw Object.assign(new Error('actions_github_404'), { status: 404 });
     if (listed && failing.includes(listed)) throw Object.assign(new Error('actions_github_502'), { status: 502 });
@@ -760,17 +759,17 @@ test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async ()
   assert.deepEqual(b, a, '404 的运行被跳过，答案与只有列表时一致');
 });
 
-// 审查 M2（B4 批三 PR-α 双认）：上车门把新旧两个文件名都传进来，此刻新文件不存在，托管端口答 404（只带 status）。
+// 审查 M2：上车门可以传多个工作流文件名，其中一个不存在时托管端口答 404（只带 status）。
 // 修前红：readHeadWorkflowJobs 不处理 404，整次读抛错，托管上车门对每个成员都判未就绪。别的错误照抛。
-test('双认：上车门读作业时，不存在的别名文件按没有运行（null），旧文件的作业照常读到；502 照抛', async () => {
-  const NEW_BOARDING = '.github/workflows/whimwren-boarding.yml';
+test('上车门读作业时，不存在的工作流文件按没有运行（null），别的文件的作业照常读到；502 照抛', async () => {
+  const OTHER = '.github/workflows/other-boarding.yml';
   const world = { listRuns: [runRow(5, 2)], jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'success')] } } };
-  const result = await headJobsPort({ ...world, missing: ['whimwren-boarding.yml'] }).port
-    .readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW, NEW_BOARDING] });
-  assert.equal(result.runs[NEW_BOARDING], null);
+  const result = await headJobsPort({ ...world, missing: ['other-boarding.yml'] }).port
+    .readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW, OTHER] });
+  assert.equal(result.runs[OTHER], null);
   assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 2);
-  await assert.rejects(headJobsPort({ ...world, failing: ['whimwren-boarding.yml'] }).port
-    .readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW, NEW_BOARDING] }), /actions_github_502/);
+  await assert.rejects(headJobsPort({ ...world, failing: ['other-boarding.yml'] }).port
+    .readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW, OTHER] }), /actions_github_502/);
 });
 
 // T6（任务 caa4e357，D:/w/tmp/PLAN-gate-red-train-verdict-20261204.md §2.1 第 1 行）：readHeadWorkflowJobs 带回运行标识
@@ -815,7 +814,7 @@ test('T6b readHeadWorkflowJobs 的作业带出 startedAt；原始作业没有 st
   assert.equal(Object.hasOwn(bare, 'startedAt'), false, '原始作业没有 started_at 时返回对象里没有 startedAt 这个键');
 });
 
-// 块 V1（任务 ab7ceb75，PLAN-train-verdict-on-pr-20261203 §2.1）：列车状态检查 kooyumi-train-status 的端口。按 external_id（PR 号＋head）
+// 块 V1（任务 ab7ceb75，PLAN-train-verdict-on-pr-20261203 §2.1）：列车状态检查 whimwren-train-status 的端口。按 external_id（PR 号＋head）
 // 认本 PR 的那几条、读 id 最大的一条；最新一条未完成就 PATCH 它，已完成或没有就 POST 新的一条（带 head_sha）。只有托管执行者有这个端口。
 // 修前红：端口没有 readTrainStatus / upsertTrainStatus。
 test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条、已完成则 POST 新的；别的 PR 的不认；非托管拒', async () => {
@@ -868,9 +867,9 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
 });
 
 // Whimwren rename B7 step 3 (readers accept only the new name): the train's own previous status check is found under the new name
-// only; the newest of the PR's decides, a check under the old name kooyumi-train-status or another name of this App is not one,
+// only; the newest of the PR's decides, a check under another name of this App is not one,
 // and the port posts under TRAIN_STATUS_CHECK_NAME.
-test('列车状态检查端口：上一条只认新名（最新一条定），旧名和别的名字不认，写用新名', async () => {
+test('列车状态检查端口：上一条只认列车状态检查名（最新一条定），别的名字不认，写也用它', async () => {
   const HOSTED = 5164952, ext = n => githubSrc.trainStatusExternalId(n, HEAD);
   assert.deepEqual([...githubSrc.TRAIN_STATUS_CHECK_NAMES], ['whimwren-train-status']);
   const row = (id, name, status) => ({ id, name, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
@@ -879,15 +878,15 @@ test('列车状态检查端口：上一条只认新名（最新一条定），�
     const f = github({ checks, faults: { 'GET /app': [reply({ id: HOSTED })] } });
     return { f, port: f.port({ appId: HOSTED, hostedExecutor: true }) };
   };
-  const renamed = hosted([row(600, 'whimwren-train-status', 'completed'), row(601, 'whimwren-train-status', 'queued'), row(700, 'whimwren-merge-slot', 'queued')]);
-  assert.equal((await renamed.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
-  assert.deepEqual(await renamed.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' }),
+  const named = hosted([row(600, 'whimwren-train-status', 'completed'), row(601, 'whimwren-train-status', 'queued'), row(700, 'whimwren-merge-slot', 'queued')]);
+  assert.equal((await named.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
+  assert.deepEqual(await named.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' }),
     { changed: true, id: 601, method: 'PATCH' });
-  const legacy = hosted([row(602, 'kooyumi-train-status', 'queued')]);
-  assert.equal(await legacy.port.readTrainStatus({ pr: 7, headSha: HEAD }), null, 'the old name is refused');
-  await legacy.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' });
-  assert.equal(legacy.f.state.checks.find(check => check.id === 602).name, 'kooyumi-train-status', 'the old-name check is left alone');
-  assert.equal(legacy.f.state.checks.at(-1).name, githubSrc.TRAIN_STATUS_CHECK_NAME);
+  const foreign = hosted([row(602, 'other-train-status', 'queued')]);
+  assert.equal(await foreign.port.readTrainStatus({ pr: 7, headSha: HEAD }), null, 'another name is refused');
+  await foreign.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' });
+  assert.equal(foreign.f.state.checks.find(check => check.id === 602).name, 'other-train-status', 'the other check is left alone');
+  assert.equal(foreign.f.state.checks.at(-1).name, githubSrc.TRAIN_STATUS_CHECK_NAME);
   const other = hosted([row(700, 'whimwren-merge-slot', 'queued')]);
   assert.equal(await other.port.readTrainStatus({ pr: 7, headSha: HEAD }), null);
   await other.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'queued', title: 't', summary: 's', text: '{}' });

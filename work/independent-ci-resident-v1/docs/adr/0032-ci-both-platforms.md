@@ -11,7 +11,7 @@
 
 - #1092 推送前跑了本地验证（默认模式，只跑 Windows），全绿；推上去后 Linux 的 `ci-suites` 失败。根因：`tools/build-package.mjs` 用手拼的 `file:///` URL 判断自己是不是入口，POSIX 路径永远对不上，命令行在 Linux 上什么也不做却返回 0（已在 `3e2da768` 修好）。
 - 查实的现状是两个平台各缺一半：
-  - 三项测试检查 `ci-suites`、`clued-cloud-tests`、`migration-verify` 只在自建 Linux 池上跑（`whimwren-required-tests.yml`）。常驻层和 Source v2 在生产里跑在 Windows 上的代码，CI 从来不在 Windows 上测。
+  - 三项测试检查 `ci-suites`、`whimwren-cloud-tests`、`migration-verify` 只在自建 Linux 池上跑（`whimwren-required-tests.yml`）。常驻层和 Source v2 在生产里跑在 Windows 上的代码，CI 从来不在 Windows 上测。
   - 本地验证默认只跑 Windows，Linux 侧的问题本地发现不了。
 - 所以“推送前本地验证”这条规矩挡不住这类错：它靠人记得跑、靠人跑对模式，而且就算跑了也只覆盖一半。
 
@@ -88,7 +88,7 @@
    - `whimwren-work-admission.test.mjs` 的“用独立 Linux 准入门的工作流”名单加这个文件（门作业摘要 `9c582144…` 已登记，不变）；
    - `whimwren-gated-proof-profiles.json` 与 `whimwren-gated-proof-role-specs.json` 登记它的 Source 和角色（`compileRegisteredWorkflow`，一个 primary `ci-suites-windows`）；`whimwren-workflow-profile-codec.test.mjs`、`whimwren-scan-start-prereg.test.mjs` 还原历史目录时把它剔除，`whimwren-gated-proof.test.mjs` 的适用工作流名单加上它；
    - `merge-admission-four-sources.test.mjs` 的 Full 夹具（“五个原有工作流加 required-tests”）要按新的适用集合改；
-   - `clued-merge-slot-ci.yml` 的 `workflow_run.workflows` 名单：它是登记过的 control Source（`whimwren-control-workflow-source.mjs:802`），改它的 PR 只有在 main 的目录里已有这次变更时才被准入（`whimwren-work-admission.mjs:789-796`、`1514-1516`，`control_Source_not_registered`）。报告器已停用（Decision `928e6638`，GitHub 上 `disabled_manually`），所以 PR 2 不改它，在 `whimwren-merge-slot-ci.test.mjs` 里写明这一个名字暂不在名单里；
+   - `whimwren-merge-slot-ci.yml` 的 `workflow_run.workflows` 名单：它是登记过的 control Source（`whimwren-control-workflow-source.mjs:802`），改它的 PR 只有在 main 的目录里已有这次变更时才被准入（`whimwren-work-admission.mjs:789-796`、`1514-1516`，`control_Source_not_registered`）。报告器已停用（Decision `928e6638`，GitHub 上 `disabled_manually`），所以 PR 2 不改它，在 `whimwren-merge-slot-ci.test.mjs` 里写明这一个名字暂不在名单里；
    - reconcile、R9 登记与组件版本由自动生成器重算；
    - 都是受保护路径，需要 Owner 的 `repo.protected_change` Grant 和 Source 接受。
    - 规则集里此时**没有**这项检查，本地验证的规则仍不动。
@@ -97,7 +97,7 @@
    - 常驻包不改，不出新包，两台节点不用升级。
 
    **为什么并不进 PR 1（硬性原因）：**
-   - **新工作流必须有登记过的 Source。** `apps/whimwren-cloud/tests/ci-proof-profiles.test.mjs:47-49` 要求 `ciWorkflows()` 列出的每个带准入门的工作流都有登记的 Source 身份；没有就过不了 `clued-cloud-tests`。
+   - **新工作流必须有登记过的 Source。** `apps/whimwren-cloud/tests/ci-proof-profiles.test.mjs:47-49` 要求 `ciWorkflows()` 列出的每个带准入门的工作流都有登记的 Source 身份；没有就过不了 `whimwren-cloud-tests`。
    - **登记了就进入 Merge Admission 的 Full 证明集合。** `whimwren-gated-proof.mjs` 的 `applicableCI` 把登记过、没有路径过滤的工作流算作每个 PR 都适用（`whimwren-gated-proof.test.mjs:301-308`）；`merge-admission-four-sources.test.mjs:382-386`、`592` 的夹具写死了这个集合的大小。也就是说，工作流一登记，它的运行就成了那套证明的一员，不等规则集。
    - **而引入它的那个 PR 自己的 Windows 运行必然失败。** 作业跑的是 trusted base 上的选择文件（工作流里的 `node trusted/scripts/ci/ci-required-selection.mjs --run-selected …`），base 上的这个文件还不认识 `--run-selected`，退出码 2。两件事放进同一个 PR，这个 PR 自己的 Full 证明里就有一个注定失败的成员。先合 PR 1（入口先到 main），PR 2 的 Windows 运行才可能是绿的。
    - 另外，这也是观察的前提：PR 2 自己的那次运行就是第一次真实结果，它红了就不合。
@@ -105,7 +105,7 @@
    - 两台宿主机的 Windows runner 各至少一次全绿，main 的 push 运行也绿；记下用时。
    - **Windows 作业不让路给常驻批次（待观察项）。** 它和常驻批次同时跑在同一台宿主机上。观察期内看它会不会挤占生产：常驻第 2 段转发放弃（`e0a5630d` 那一类）、批次用时变长、看门狗暂停 runner、宿主机内存或 C: 余量告警。出现任何一项，就先加有界让路（`local-verify.mjs#yieldToResident` 已有实现；先实证 `whimwren-runner` 账户能读 `status.json`），再进第 4 步。
    - runner 上的 job-started 钩子放行这个新工作流的作业（看实际作业日志）。
-   - Windows 上的既有失败：修，或在 `SUITE_PLATFORMS` 里写明理由暂时移出；已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），Windows 结果照它自动入列、出列。
+   - Windows 上的既有失败：修，或在 `SUITE_PLATFORMS` 里写明理由暂时移出；已知失败名单只在库里（`whimwren_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），Windows 结果照它自动入列、出列。
    - 登记进 Full 证明集合之后，Merge Admission 那一侧的实际表现（消费者已查实，见第 2 步最后两项）。
 
    **通过标准（全部满足才进第 4 步）：**
@@ -128,7 +128,7 @@
 ## 9. 手拼 `file://` 的静态检查
 
 - 规则（`main-entry-realpath.test.mjs#buildsFileUrlByHand`）：源码里不许出现带引号的 `file://` 前缀后面直接收尾或接模板表达式（`'file://' + x`、`` `file:///${x}` ``）。URL 用 `pathToFileURL` 生成；判断入口用 `import.meta.main`，装机的旧 Node 可能不支持的地方用 `realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)`（`notifier-main.mjs` 已有的写法，链接后面也成立）。
-- 它在 `clued-cloud-tests` 里对每个改动都跑（`apps/whimwren-cloud/tests/local-dev-tools.test.mjs` 引入这个文件），不用另加套件。
+- 它在 `whimwren-cloud-tests` 里对每个改动都跑（`apps/whimwren-cloud/tests/local-dev-tools.test.mjs` 引入这个文件），不用另加套件。
 - 修掉的三处：`src/service-main.mjs`、`src/companion-main.mjs`（Windows 写法，Linux 上不成立）、`work/twentyfirst-forward/derive-getter-module.mjs`（POSIX 写法，Windows 上不成立）。三个文件同时从 `main-entry-legacy.json` 里删掉。
 - 一处按**确切字节**放行（`FILE_URL_BY_HAND_PINNED`：路径加 sha256）。文件只要有任何改动，放行就失效，必须连同这个写法一起改掉；这个路径上别的内容永远不被放行：
   - `scripts/phase2-qualification/RuntimeMaterialPreparation/prepare.mjs`：已接受的交接证据，字节被 `config/clued-handover-external-acceptance.json` 钉住，改它要重新走接受。

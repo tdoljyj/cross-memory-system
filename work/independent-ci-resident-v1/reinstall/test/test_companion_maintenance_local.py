@@ -158,7 +158,7 @@ class CompanionMaintenanceLocal(unittest.TestCase):
                 'opId': op, 'seq': 900, 'step': 'terminal', 'kind': 'terminal', 'outcome': 'SUCCEEDED'})
             request = '20000000-0000-0000-0000-000000000002'
             put(f'broker/requests/{request}.json', {'requestId': request})
-            put(f'broker/responses/{request}.json', {'contract': 'clued.independent-ci.swap-broker-response/2',
+            put(f'broker/responses/{request}.json', {'contract': 'whimwren.independent-ci.swap-broker-response/2',
                 'requestId': request, 'restored': True, 'accountUnchanged': True,
                 'stableAfter': True, 'configurationConflict': False})
             mutate(root)

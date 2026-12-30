@@ -32,7 +32,7 @@ test('all actual current formal/train producers bind the same complete-node hash
   const tr=deriveTrainRun({recordDocs:r.docs,runId:rk.slice(0,16)+'-abcdef012345',runKey:rk,mode:'shadow',now:NOW});
   const plans=Object.entries({...d.files,...tr.files}).filter(([n])=>n.endsWith('/formal-service-entry.json')).map(([,v])=>JSON.parse(v));
   assert.equal(plans.length,9);
-  for(const p of plans){assert.equal(p.contract,'clued.independent-ci.fixed-formal-windows-entry/3');assert.equal(p.nodeProfileSha256,digest(r.inputs.node));assert.equal(p.acceptanceSha256,r.recordManifest.acceptanceSha256);}
+  for(const p of plans){assert.equal(p.contract,'whimwren.independent-ci.fixed-formal-windows-entry/3');assert.equal(p.nodeProfileSha256,digest(r.inputs.node));assert.equal(p.acceptanceSha256,r.recordManifest.acceptanceSha256);}
   const publisher=fs.readFileSync(new URL('../src/independent-control-checks-v2/publisher.mjs',import.meta.url),'utf8');
   assert.doesNotMatch(publisher,/(?:import\(|from\s*)['"][^'"]*independent-control-checks-v1/);
   assert.equal(canonical(r.inputs.node),JSON.stringify(JSON.parse(canonical(r.inputs.node))));
@@ -47,7 +47,7 @@ test('the actual v2 admission environment cannot inherit an ambient request for 
   let seen=null;
   const port=createFullAdmissionPortV2({protectedConfig:config,clock:()=>NOW,
     tokenProvider:async()=>({githubToken:'fixture-github',ciAdmissionToken:['whimwren','bnd','fixture123'].join('_'),ciPrincipalBindingId:uuid,ciPrincipalQualificationRef:config.ciPrincipalQualificationRef}),
-    modeProvider:async()=>({complete:true,repository:repo,variable:'CLUED_MERGE_ADMISSION_STATE',source:'github-repository-variables',exists:false,observedAt:new Date(NOW).toISOString(),proofRef:'fixture-mode'}),
+    modeProvider:async()=>({complete:true,repository:repo,variable:'WHIMWREN_MERGE_ADMISSION_STATE',source:'github-repository-variables',exists:false,observedAt:new Date(NOW).toISOString(),proofRef:'fixture-mode'}),
     recorderProvider:async()=>({domain:'fixture',kind:'independent-controller',observedAt:new Date(NOW).toISOString(),observationRef:'fixture',recorder:{newId:()=>uuid,record(){}}}),
     fetchImpl:async url=>{assert.ok(new URL(url).pathname.endsWith(`/pulls/${job.pr}`));return {ok:true,status:200,json:async()=>({number:job.pr,state:'open',body:`Clued-Work-Claim: ${uuid}\nClued-Work-Scope: ${scope}`,head:{sha:job.headSha,repo:{full_name:repo}},base:{sha:job.baseSha,ref:'main',repo:{full_name:repo}}})};},
     fixtureHooks:{evaluatorReader:()=>'FIXTURE_EVALUATOR',evaluateImpl:async({env})=>{seen=env;return {admitted:false,verdict:'DENIED',reasons:[]};}}});

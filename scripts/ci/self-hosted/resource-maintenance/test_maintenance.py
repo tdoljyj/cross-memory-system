@@ -23,8 +23,8 @@ class Fixture(unittest.TestCase):
         # A runner's ordinary job TMPDIR may have a replaceable shared ancestor.
         # Test only freshly created private children of a checked base; do not
         # relax the product's rejection to accommodate the runner workspace.
-        # Whimwren 改名 B4: WHIMWREN_CACHE_TEST_BASE first, the old CLUED_CACHE_TEST_BASE as fallback.
-        base = Path(os.environ.get("WHIMWREN_CACHE_TEST_BASE") or os.environ.get("CLUED_CACHE_TEST_BASE")
+        # Whimwren 改名 B4: WHIMWREN_CACHE_TEST_BASE first.
+        base = Path(os.environ.get("WHIMWREN_CACHE_TEST_BASE") or os.environ.get("WHIMWREN_CACHE_TEST_BASE")
                     or (str(Path.home()) if os.name == "nt" else "/tmp"))
         m.require(base.is_absolute(), "TEST_BASE_ABSOLUTE")
         base = base.resolve()
@@ -36,7 +36,7 @@ class Fixture(unittest.TestCase):
         self.registry["policy"].update(drain_wait_seconds=0, max_seconds=5, free_trigger_fraction=0.000001)
         self.registry["profiles"]["generic"].update(idle_seconds=10, pressure_idle_seconds=0,
                                                     rotate_seconds=0, keep_generations=0)
-        self.binding = {"schema": "clued.cache-node/1", "node_id": "fixture-node",
+        self.binding = {"schema": "whimwren.cache-node/1", "node_id": "fixture-node",
                         "state_root": str(self.root / "state"),
                         "caches": {"packages": {"profile": "generic", "root": str(self.root / "cache")}}}
         self.now = time.time() + 1000
@@ -210,7 +210,7 @@ class MaintenanceTests(Fixture):
         self.assertEqual(m.stable_stagger("node-9999", 600), values[-1])
 
     def test_hyphenated_cache_ids_do_not_share_catalogs(self):
-        binding = {"schema": "clued.cache-node/1", "node_id": "fixture-node",
+        binding = {"schema": "whimwren.cache-node/1", "node_id": "fixture-node",
                    "state_root": str(self.root / "state-ab"), "caches": {
                        "p": {"profile": "generic", "root": str(self.root / "cache-a")},
                        "p-long": {"profile": "generic", "root": str(self.root / "cache-b")}}}
