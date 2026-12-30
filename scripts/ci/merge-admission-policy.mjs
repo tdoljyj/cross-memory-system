@@ -54,6 +54,12 @@ export const CORE_PROTECTED_PATHS = Object.freeze([
   ".github/**",
   "scripts/ci/**",
   "scripts/runner/**",
+  // The directory before 2026-12-23. whimwren-work-admission.test.mjs still lists these five; both go together.
+  "apps/clued-cloud/scripts/**",
+  "apps/clued-cloud/package.json",
+  "apps/clued-cloud/package-lock.json",
+  "apps/clued-cloud/wrangler*.jsonc",
+  "apps/clued-cloud/app/supabase-public-config.ts",
   "apps/whimwren-cloud/scripts/**",
   "apps/whimwren-cloud/package.json",
   "apps/whimwren-cloud/package-lock.json",

@@ -62,6 +62,8 @@ import {
 // The contract's §3.1 list, written out once more so that a change to the
 // constant is a change to this test too.
 const CONTRACT_CORE = [".github/**", "scripts/ci/**", "scripts/runner/**",
+  "apps/clued-cloud/scripts/**", "apps/clued-cloud/package.json", "apps/clued-cloud/package-lock.json", "apps/clued-cloud/wrangler*.jsonc",
+  "apps/clued-cloud/app/supabase-public-config.ts",
   "apps/whimwren-cloud/scripts/**", "apps/whimwren-cloud/package.json", "apps/whimwren-cloud/package-lock.json",
   "apps/whimwren-cloud/wrangler*.jsonc", "apps/whimwren-cloud/app/supabase-public-config.ts", ".gitattributes", "**/.gitattributes", ".gitmodules", ".npmrc", "**/.npmrc"];
 
