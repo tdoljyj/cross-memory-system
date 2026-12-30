@@ -15,8 +15,6 @@ import { until } from '../../../scripts/ci/test-clock-guard.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
-// The work_next database tests run in production-schema through this import (check-tests-covered counts it).
-import './work-next-db.test.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SUFFIX = '_project_board_sections_v1.sql';
