@@ -2,11 +2,14 @@
 """Claude Code hook, SessionStart after a compaction: give this session its own lease keys back.
 
 The keys come from this session's own transcript, which already holds them, and go back only into
-this session's context. Nothing is written: no file, no log, and an error says nothing about its
-cause. Tested with Claude Code 2.1.358: the Host stores a hook's output in that same transcript
-and nowhere else, except in its debug log. So nothing is restored while a debug log or another
-recording is on, in a remote session, or when others may read the transcript; then this session is
-only reminded.
+this session's context. This script writes no file and no log, and an error says nothing about its
+cause. What the Host does with a hook's output, tested with Claude Code 2.1.358: it adds one more
+copy to that same transcript; with --output-format stream-json it also prints it to the program that
+started it, which already received the key in the claim's answer; and it writes it to its debug log
+when one is on. So nothing is restored while a debug log or another
+recording is on or cannot be ruled out, in a remote session, or when others may read the transcript;
+then this session is only reminded. A subagent, which compacts too, is told nothing: the claims are
+its parent's.
 
 Only claims this session made or took over itself are looked for (whimwren_key_state.py), so a fork
 gets none of its parent's keys and a session gets none of its subagents'.
@@ -47,19 +50,27 @@ def is_on(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() not in ("", "0", "false", "no", "off")
 
 
-def host_arguments() -> list[str]:
-    """The command line of the Claude Code process, where the system shows it."""
+def host_arguments() -> list[str] | None:
+    """The command line of the Claude Code process; None when the system does not show it."""
     pid = os.environ.get("CLAUDE_PID", "")
-    if not pid.isdigit() or os.name == "nt":
-        return []
+    if not pid.isdigit():
+        return None
+    if os.name == "nt":
+        return command_output(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                               f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"], 6)
     try:
         return Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
     except OSError:
         pass
+    return command_output(["ps", "-ww", "-o", "args=", "-p", pid], 2)
+
+
+def command_output(command: list[str], seconds: int) -> list[str] | None:
     try:
-        return subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, timeout=2).stdout.split()
+        output = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, timeout=seconds).stdout
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
+    return output.decode("utf-8", "replace").replace('"', " ").split() or None
 
 
 def recorded_elsewhere(transcript: Path, session: str) -> bool:
@@ -67,13 +78,14 @@ def recorded_elsewhere(transcript: Path, session: str) -> bool:
         return True
     if (transcript.parent.parent.parent / "debug" / f"{session}.txt").exists():
         return True
-    return any(word.startswith("--debug") or word in ("-d", "-d2e") for word in host_arguments())
+    words = host_arguments()
+    return words is None or any(word.startswith("--debug") or word in ("-d", "-d2e") for word in words)
 
 
 def private(transcript: Path) -> bool:
-    if any(part.lower().startswith(SYNCED) for part in transcript.parts):
-        return False
     try:
+        if any(part.lower().startswith(SYNCED) for path in (transcript, transcript.resolve()) for part in path.parts):
+            return False
         return os.name == "nt" or not transcript.stat().st_mode & 0o077
     except FileNotFoundError:
         return True  # a new session has no transcript yet
@@ -88,7 +100,8 @@ def may_restore(payload: dict) -> bool:
     if os.environ.get("WHIMWREN_KEY_RESTORE", "").strip().lower() == "off":
         return False
     path = Path(transcript)
-    return path.stem == session and private(path) and not recorded_elsewhere(path, session)
+    return (path.stem == session and private(path) and key_state.can_keep(session)
+            and not recorded_elsewhere(path, session))
 
 
 # --- reading the transcript --------------------------------------------------
@@ -177,9 +190,14 @@ def find_keys(path: Path, session: str, claims: dict, wait: float = WAIT_SECONDS
         if not behind or tick() >= deadline:
             break
         sleep(0.5)
-    # An older key would be the wrong one: a claim whose last key call is still missing gets none.
-    return {key: found for key in claims if (found := keys_of(key, calls))
-            and not (key in behind and claims[key]["call"] not in calls)}
+
+    def unknown(claim: dict) -> bool:
+        """Its last key call is still missing, or its answer cannot be read: an older key may be dead."""
+        last = calls.get(claim.get("call"))
+        return bool(claim.get("call")) and (last is None or bool(last["result"])
+                                            and key_state.response_body(last["result"]) is None)
+
+    return {key: found for key, claim in claims.items() if not unknown(claim) and (found := keys_of(key, calls))}
 
 
 # --- what the session is told ------------------------------------------------
@@ -236,7 +254,8 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-        if payload.get("hook_event_name") != "SessionStart" or payload.get("source") != "compact":
+        if (payload.get("hook_event_name") != "SessionStart" or payload.get("source") != "compact"
+                or payload.get("agent_id")):
             return 0
         text = after_compaction(payload)
         if text:

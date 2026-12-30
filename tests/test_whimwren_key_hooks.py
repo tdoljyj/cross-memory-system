@@ -24,6 +24,7 @@ import whimwren_key_reminder as reminder  # noqa: E402
 import whimwren_key_restore as restore  # noqa: E402
 import whimwren_key_state as key_state  # noqa: E402
 
+HOST_ARGUMENTS = restore.host_arguments
 NOW = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
 ONE = "11111111-1111-4111-8111-111111111111"
 TWO = "22222222-2222-4222-8222-222222222222"
@@ -67,9 +68,11 @@ class Case(unittest.TestCase):
         kept = {name: value for name, value in os.environ.items()
                 if name not in restore.RECORDING and not name.startswith(("WHIMWREN_", "CLAUDE"))}
         self.env = {**kept, "TMPDIR": str(self.home / "tmp"), "TEMP": str(self.home / "tmp"),
-                    "TMP": str(self.home / "tmp"), "CLAUDE_PROJECT_DIR": str(self.project)}
+                    "TMP": str(self.home / "tmp"), "CLAUDE_PROJECT_DIR": str(self.project),
+                    "CLAUDE_PID": str(os.getpid())}
         for patch in (mock.patch.dict(os.environ, self.env, clear=True),
-                      mock.patch.object(tempfile, "tempdir", str(self.home / "tmp"))):
+                      mock.patch.object(tempfile, "tempdir", str(self.home / "tmp")),
+                      mock.patch.object(restore, "host_arguments", return_value=["claude"])):
             patch.start()
             self.addCleanup(patch.stop)
         folder = self.home / ".claude" / "projects" / "-project"
@@ -113,6 +116,9 @@ class Case(unittest.TestCase):
     def ack(self, letter: str = "a", claim_id: str = ONE, **more) -> str:
         return self.call(RENEW, {"action": "ack_key", "claim_id": claim_id, "lease_key": key(letter)},
                          answer(view(claim_id)), **more)
+
+    def near_expiry(self, now: datetime, **more) -> str | None:
+        return key_state.near_expiry(self.payload("UserPromptSubmit", **more), now)
 
     def claims(self) -> dict:
         return key_state.load(SESSION)["claims"]
@@ -175,26 +181,65 @@ class StateTest(Case):
 
     def test_near_expiry_is_said_once_per_lease(self):
         self.claim()
-        self.assertIsNone(key_state.near_expiry(SESSION, NOW + timedelta(minutes=80)))
-        text = key_state.near_expiry(SESSION, NOW + timedelta(minutes=91))
+        self.assertIsNone(self.near_expiry(NOW + timedelta(minutes=80)))
+        text = self.near_expiry(NOW + timedelta(minutes=91))
         self.assertIn("ends 14:00Z", text)
         self.assertNotIn("whimwren_lk_", text)
-        self.assertIsNone(key_state.near_expiry(SESSION, NOW + timedelta(minutes=95)))
+        self.assertIsNone(self.near_expiry(NOW + timedelta(minutes=95)))
         self.call(RENEW, {"claim_id": ONE}, answer(view(expires_at=at(hours=3))))
-        self.assertIn("ends 15:00Z", key_state.near_expiry(SESSION, NOW + timedelta(minutes=151)))
-        self.assertIsNone(key_state.near_expiry(SESSION, NOW + timedelta(hours=4)))
+        self.assertIn("ends 15:00Z", self.near_expiry(NOW + timedelta(minutes=151)))
+        self.assertIsNone(self.near_expiry(NOW + timedelta(hours=4)))
 
     def test_near_expiry_is_silent_for_holds_short_leases_and_subagents(self):
         self.claim(confirmed=False, confirm_by=at(minutes=5), expires_at=at(minutes=5))
-        self.assertIsNone(key_state.near_expiry(SESSION, NOW))
+        self.assertIsNone(self.near_expiry(NOW))
         self.claim(expires_at=at(minutes=20))
-        self.assertIsNone(key_state.near_expiry(SESSION, NOW))
+        self.assertIsNone(self.near_expiry(NOW))
         self.call(CLAIM, {}, answer(view(TWO), lease_key=key("b")), agent_id="agent-1")
-        self.assertIsNone(key_state.near_expiry(SESSION, NOW + timedelta(minutes=100)))
+        self.assertIsNone(self.near_expiry(NOW + timedelta(minutes=100)))
+
+    def test_a_subagent_neither_hears_nor_uses_up_the_expiry_reminder(self):
+        self.claim()
+        late = NOW + timedelta(minutes=100)
+        self.assertIsNone(self.near_expiry(late, agent_id="agent-1"))
+        with mock.patch.dict(os.environ, {"WHIMWREN_KEY_REMINDER": "off"}):
+            self.assertIsNone(self.near_expiry(late))
+        self.assertIn("ends 14:00Z", self.near_expiry(late))
+
+    def test_a_claim_that_went_to_another_session_is_forgotten(self):
+        for change in ({"holder_session_ref": "another"}, {"fence": 2}):
+            with self.subTest(change=change):
+                self.claim(holder_session_ref="mine")
+                self.call(RESUME, {}, {"context_key": SCOPE, "active_work_claims": [view(holder_session_ref="mine")]})
+                self.assertIn(ONE, self.claims())
+                self.call(RESUME, {}, {"context_key": SCOPE, "active_work_claims": [
+                    view(**{"holder_session_ref": "mine", **change})]})
+                self.assertEqual(self.claims(), {})
+
+    def test_a_resume_settles_a_waiting_move(self):
+        def move() -> None:
+            self.call(TAKEOVER, {"claim_id": ONE}, answer(view(holder_session_ref="old"), lease_key=key("b"),
+                                                          key_status="confirm_to_move", confirm_by=at(minutes=5)))
+
+        def resume(**changes) -> dict:
+            self.call(RESUME, {}, {"context_key": SCOPE, "active_work_claims": [
+                view(**{"holder_session_ref": "old", **changes})]})
+            return key_state.load(SESSION)
+        move()
+        self.assertIn(ONE, resume(confirmed=True, pending_move={"mode": "takeover"})["waiting"])
+        self.assertEqual(resume(), {"claims": {}, "waiting": {}})  # the switch was turned off, or it was dropped
+        move()
+        state = resume(fence=2, holder_session_ref="new")  # it was made, but the answer did not arrive
+        self.assertEqual((list(state["claims"]), state["waiting"]), ([ONE], {}))
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX users")
+    def test_each_user_has_an_own_folder(self):
+        with mock.patch.object(os, "getuid", return_value=4242):
+            self.assertEqual(key_state.state_path(SESSION).parent.name, "whimwren-keys-4242")
 
     def test_the_latest_end_is_not_offered_for_renewal(self):
         self.claim(hard_deadline_at=at(hours=2))
-        self.assertIn("cannot be extended", key_state.near_expiry(SESSION, NOW + timedelta(minutes=100)))
+        self.assertIn("cannot be extended", self.near_expiry(NOW + timedelta(minutes=100)))
 
 
 class ReminderTest(Case):
@@ -277,6 +322,15 @@ class RestoreTest(Case):
         self.assertIn(key("a"), text)
         self.assertNotIn(key("b"), text)
 
+    def test_a_subagent_that_compacts_is_told_nothing(self):
+        self.claim("a", expires_at=FAR, hard_deadline_at=FAR)
+        for event, script in (("PreCompact", "reminder"), ("SessionStart", "restore")):
+            for agent in (None, "agent-1"):
+                result = subprocess.run([sys.executable, str(HOOKS / f"whimwren_key_{script}.py")], text=True,
+                                        capture_output=True, env=self.env,
+                                        input=json.dumps(self.payload(event, source="compact", agent_id=agent)))
+                self.assertEqual((bool(result.stdout), result.stderr), (agent is None, ""))
+
     def test_nothing_without_a_claim_of_this_session(self):
         self.assertEqual(self.after(), reminder.RESTORES)
         self.claim("a")
@@ -338,9 +392,43 @@ class RestoreTest(Case):
                 self.reminded(self.after())
         with mock.patch.object(restore, "host_arguments", return_value=["claude", "--debug-file", "x"]):
             self.reminded(self.after())
+        with mock.patch.object(restore, "host_arguments", return_value=None):
+            self.reminded(self.after())
+        with mock.patch.object(key_state, "can_keep", return_value=False):
+            self.reminded(self.after())
         debug = self.home / ".claude" / "debug"
         debug.mkdir()
         (debug / f"{SESSION}.txt").touch()
+        self.reminded(self.after())
+
+    def test_the_command_line_of_the_host(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": ""}):
+            self.assertIsNone(HOST_ARGUMENTS())
+        self.assertIsNone(restore.command_output([str(self.home / "no-such-program")], 1))
+        self.assertIsNone(restore.command_output([sys.executable, "-c", ""], 20))
+        line = '"C:\\\\Program Files\\\\claude.exe" "--debug-file" x'
+        words = restore.command_output([sys.executable, "-c", f"print('{line}')"], 20)
+        self.assertIn("--debug-file", words)
+        with mock.patch.object(restore.os, "name", "nt"), mock.patch.object(restore, "command_output",
+                                                                            return_value=words) as asked:
+            self.assertEqual(HOST_ARGUMENTS(), words)
+        self.assertIn(f"ProcessId={os.getpid()}", asked.call_args.args[0][-1])
+
+    def test_an_answer_that_cannot_be_read_gives_no_older_key(self):
+        self.claim("a")
+        self.ack("a")
+        use = self.call(RENEW, {"claim_id": ONE, "lease_key": key("a")}, answer(view(), lease_key=key("b")), answered=False)
+        self.write({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": "Output too large, saved elsewhere"}]}})
+        self.reminded(self.after())
+
+    @unittest.skipIf(os.name == "nt", "POSIX links")
+    def test_a_transcript_linked_into_a_synced_folder(self):
+        self.claim("a")
+        synced = self.home / "Dropbox"
+        synced.mkdir()
+        self.transcript.rename(synced / self.transcript.name)
+        self.transcript.symlink_to(synced / self.transcript.name)
         self.reminded(self.after())
 
     @unittest.skipIf(os.name == "nt", "POSIX file modes")
@@ -431,6 +519,24 @@ class UnconfirmedGuardTest(Case):
         self.assertIn("action=ack_key", self.tried()["push"].stderr)
         self.post(RENEW, {"action": "ack_key", "claim_id": ONE}, answer(moving))
         self.assertEqual(self.tried()["push"].returncode, 0)
+
+    def test_a_subagents_hold_stops_only_the_subagent(self):
+        self.assertEqual(self.hook("PostToolUse", tool_name=CLAIM, tool_input={}, agent_id="agent-1", tool_use_id="toolu_1",
+                                   tool_response=answer(self.hold(), lease_key=key("a"))).returncode, 0)
+        push = {"tool_name": "Bash", "tool_input": {"command": "git push origin HEAD"}}
+        self.assertEqual(self.hook("PreToolUse", **push).returncode, 0)
+        own = self.hook("PreToolUse", agent_id="agent-1", **push)
+        self.assertEqual(own.returncode, 2)
+        self.assertIn("action=ack_key", own.stderr)
+
+    def test_a_subagent_waits_for_its_parents_confirmation(self):
+        self.post(CLAIM, {}, answer(self.hold(), lease_key=key("a")))
+        self.assertEqual(self.hook("PreToolUse", agent_id="agent-1", tool_name="Bash",
+                                   tool_input={"command": "git push origin HEAD"}).returncode, 2)
+
+    def test_an_edit_outside_a_hold_is_told_to_confirm_first(self):
+        self.post(CLAIM, {}, answer(self.hold(write_set=["src/b.py"]), lease_key=key("a")))
+        self.assertIn("action=ack_key", self.tried()["edit"].stderr)
 
     def test_without_the_field_nothing_changes(self):
         self.post(CLAIM, {}, answer(view(expires_at=FAR, hard_deadline_at=FAR), lease_key=key("a")))

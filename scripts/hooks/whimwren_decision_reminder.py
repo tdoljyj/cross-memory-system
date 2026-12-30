@@ -71,11 +71,12 @@ def shown(refs: dict) -> str:
 
 def reminder(payload: dict) -> str | None:
     event, session = payload.get("hook_event_name"), str(payload.get("session_id") or "")
+    for_subagent = event == "SubagentStart" or bool(payload.get("agent_id"))  # it compacts too
     path = key_state.state_path(session, FOLDER)
     state = key_state.read(path)
     unanswered = state.get("open") if isinstance(state.get("open"), dict) else {}
     told = state.get("told") if isinstance(state.get("told"), list) else []
-    if event == "UserPromptSubmit":
+    if event == "UserPromptSubmit" and not for_subagent:
         unanswered = {ref: title for ref, title in unanswered.items() if ref not in told}
     elif event != "SubagentStart" and not (event == "SessionStart" and payload.get("source") == "compact"):
         return None
@@ -84,7 +85,7 @@ def reminder(payload: dict) -> str | None:
     import whimwren_work_claim_guard as guard
     if not guard.uses_claims(payload):
         return None
-    if event == "SubagentStart":
+    if for_subagent:
         return ("Whimwren: Owner decisions that are new to the session that started you:\n" + shown(unanswered)
                 + "\nIf one touches your part, follow it and say so in your result. The holder of the claim answers them, not you.")
 

@@ -1073,7 +1073,9 @@ def unconfirmed_block(payload: dict, kind: str, claims: dict[str, dict], now: da
     if key_state is None or not isinstance(session, str) or not session:
         return None
     state = key_state.load(session)
-    holds, moves = key_state.unconfirmed(state, now), key_state.waiting(state, now)
+    # A subagent's own hold is the subagent's to confirm; it must not stop the rest of the session.
+    holds, moves = ({key: claim for key, claim in found.items() if claim.get("agent") in (None, payload.get("agent_id"))}
+                    for found in (key_state.unconfirmed(state, now), key_state.waiting(state, now)))
     if not holds and not moves:
         return None
     confirmed = [claim for key, claim in {**{str(key).lower(): claim for key, claim in claims.items()
@@ -1089,6 +1091,8 @@ def unconfirmed_block(payload: dict, kind: str, claims: dict[str, dict], now: da
         if any(covers(claim, targets) for claim in confirmed):
             return None
         pending = {key: claim for key, claim in {**moves, **holds}.items() if covers(claim, targets)}
+        if not pending and not confirmed:  # outside its files too: it cannot be widened before it is confirmed
+            pending = {**moves, **holds}
     else:
         pending = {} if confirmed else {**moves, **holds}
     if not pending:
@@ -1102,7 +1106,7 @@ def unconfirmed_block(payload: dict, kind: str, claims: dict[str, dict], now: da
 def expiry_note(payload: dict) -> str | None:
     """PreToolUse: a lease of this session that ends soon, said once per lease."""
     try:
-        return key_state.near_expiry(str(payload.get("session_id") or "")) if key_state else None
+        return key_state.near_expiry(payload) if key_state else None
     except Exception:  # a reminder must never stop a tool call
         return None
 

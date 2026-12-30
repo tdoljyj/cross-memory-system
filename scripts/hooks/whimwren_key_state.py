@@ -12,6 +12,7 @@ names this session as its holder. A forked session has a new id and so starts wi
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import tempfile
@@ -27,7 +28,8 @@ RESUME_TOOL = "whimwren_session_resume"
 LIVE = {"ACTIVE", "DRAINING"}
 NEAR = timedelta(minutes=30)
 KEY = re.compile(r"whimwren_lk_[0-9a-f]{64}")
-KEPT = ("claim_id", "task_id", "context_key", "status", "expires_at", "hard_deadline_at", "lease_version", "write_set")
+KEPT = ("claim_id", "task_id", "context_key", "status", "expires_at", "hard_deadline_at", "lease_version", "write_set",
+        "fence", "holder_session_ref")
 
 
 def tool_suffix(name) -> str:
@@ -84,7 +86,19 @@ def succeeded(response) -> dict | None:
 
 def state_path(session: str, folder: str = "whimwren-keys") -> Path:
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session or "unknown")
-    return Path(tempfile.gettempdir()) / folder / f"{safe}.json"
+    # Several people can share one temporary directory, and each must be able to write.
+    owner = f"-{os.getuid()}" if hasattr(os, "getuid") else ""
+    return Path(tempfile.gettempdir()) / f"{folder}{owner}" / f"{safe}.json"
+
+
+def can_keep(session: str) -> bool:
+    """Whether this session's file can be written: without it no claim is known after a compaction."""
+    folder = state_path(session).parent
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        return False
+    return os.access(folder, os.W_OK | os.X_OK)
 
 
 def read(path: Path) -> dict:
@@ -194,17 +208,29 @@ def absorb(state: dict, body: dict, given: dict, suffix: str, payload: dict, now
     claims[key] = entry
 
 
+def moved(claim: dict, old: dict) -> bool:
+    """Whether a listed claim has another holder than the stored entry says."""
+    return any(name in claim and name in old and claim[name] != old[name] for name in ("fence", "holder_session_ref"))
+
+
 def sync(state: dict, body: dict, given: dict, session: str, now: datetime) -> None:
     listed = body.get("active_work_claims")
     if not isinstance(listed, list):
         return
     views = {item["claim_id"].lower(): item for item in listed
              if isinstance(item, dict) and isinstance(item.get("claim_id"), str)}
-    claims = state["claims"]
+    claims, waiting = state["claims"], state["waiting"]
     context = body.get("context_key") or given.get("context_key")
     for key in list(claims):
         if key not in views and claims[key].get("context_key") == context:
             claims.pop(key)
+        elif key in views and key not in waiting and moved(views[key], claims[key]):
+            claims.pop(key)  # another session has it now
+    for key in list(waiting):
+        if waiting[key].get("context_key") == context and not (views.get(key) or {}).get("pending_move"):
+            entry = waiting.pop(key)  # made, dropped, or the service no longer asks for a confirmation
+            if key in views and moved(views[key], entry):
+                claims[key] = entry  # made, and the answer to the confirmation was lost
     for key, claim in views.items():
         if key in claims or claim.get("holder_session_ref") == session:
             if claim.get("status") in LIVE:
@@ -248,8 +274,12 @@ def held(state: dict, now: datetime) -> dict:
     return own
 
 
-def near_expiry(session: str, now: datetime | None = None) -> str | None:
-    """Once per lease: this session's claim ends within half an hour."""
+def near_expiry(payload: dict, now: datetime | None = None) -> str | None:
+    """Once per lease: this session's claim ends within half an hour. A subagent must not renew it, so
+    it neither hears this nor uses it up."""
+    session = str(payload.get("session_id") or "")
+    if payload.get("agent_id") or os.environ.get("WHIMWREN_KEY_REMINDER", "").strip().lower() == "off":
+        return None
     now = now or datetime.now(timezone.utc)
 
     def due(state: dict) -> list:

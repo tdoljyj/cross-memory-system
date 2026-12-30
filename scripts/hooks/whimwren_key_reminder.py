@@ -9,7 +9,8 @@
 * UserPromptSubmit: a lease that ends within 30 minutes, once. The claim guard asks the same
   question before a tool call.
 
-The compaction, subagent and expiry reminders speak only while this session holds a claim.
+The compaction, subagent and expiry reminders speak only while this session holds a claim, and
+never tell a subagent to handle it.
 WHIMWREN_KEY_REMINDER=off turns the reminders off; keeping the claim state goes on, the guard needs it.
 Every error lets the action through.
 """
@@ -39,8 +40,10 @@ def named(claims: dict) -> str:
 def reminder(payload: dict, now: datetime | None = None) -> str | None:
     now = now or datetime.now(timezone.utc)
     event, session = payload.get("hook_event_name"), str(payload.get("session_id") or "")
+    if payload.get("agent_id") and event != "SubagentStart":
+        return None  # a subagent compacts too; the keys and claims are its parent's
     if event == "UserPromptSubmit":
-        return key_state.near_expiry(session, now)
+        return key_state.near_expiry(payload, now)
     if event == "SessionStart":
         if payload.get("source") == "compact":
             return None
@@ -76,7 +79,7 @@ def main() -> int:
         if event == "PostToolUse":
             key_state.record(payload)
             return 0
-        if os.environ.get("WHIMWREN_KEY_REMINDER", "").lower() == "off":
+        if os.environ.get("WHIMWREN_KEY_REMINDER", "").strip().lower() == "off":
             return 0
         text = reminder(payload)
         if text and event == "PreCompact":
