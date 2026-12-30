@@ -38,7 +38,7 @@ After an update on `main`, run `/plugin marketplace update whimwren-private` and
 | After `/clear` or compaction | Fetches the rules again, in full. |
 | A subagent starts | Gives it the rules. |
 | The agent writes a local memory file (`~/.claude/.../memory/`, `CLAUDE.md`, `~/.codex/AGENTS.md`) | Refuses a rule that would stay only on this machine; lines that point at a record, or say `不是规矩：<reason>`, pass. Offline, the write passes and is noted as owed. |
-| The agent edits, publishes or spends on claimed work | The work-claim guard checks the recorded claim and its write set before the tool runs, records claim changes after Whimwren work tools, and states the claim rule at session start. |
+| The agent edits, publishes or spends in a project that uses work claims | The work-claim guard checks the recorded claim and its write set before the tool runs, records claim changes after Whimwren work tools, and states the claim rule at session start. In every other project it does nothing. |
 | The agent is about to stop | Blocks once for an unsettled rule, or for an Owner decision, merged PR or Whimwren write with no record or checkpoint after it. |
 
 The local scripts need Python 3.8+ (and `sh`, which on Windows comes with Git for Windows).
@@ -57,7 +57,11 @@ Set an environment variable to `off` (for example under `env` in `~/.claude/sett
 | `WHIMWREN_RULES_MEMORY_GUARD` | The local memory file check. |
 | `WHIMWREN_RULES_STOP` | The unsettled-rule check at stop. |
 | `WHIMWREN_CAPTURE_GUARD` | The whole Stop hook. |
-| `WHIMWREN_WORK_CLAIM_GUARD` | The work-claim guard (set to `off`). |
+
+**The work-claim guard has no environment variable.** It acts only in a project that uses work
+claims, and there it cannot be switched off by a setting. For now that means a folder whose git
+remote is the Whimwren repository; a fork, another repository or a folder without git is never
+blocked or reminded.
 
 **Fetching has no environment variable.** It is the Host calling the plugin's connection, and
 Claude Code has no switch for a single such action. To stop it: turn off
@@ -66,7 +70,9 @@ disable the plugin with `/plugin`, or set `disableAllHooks` (every hook from eve
 Set `WHIMWREN_RULES_DELIVERY=off` too, or the script keeps asking for the missing rules.
 
 In this repository the Stop hook and the work-claim guard of the plugin stay quiet:
-`.claude/settings.json` already runs the same guards. The other actions run here as anywhere.
+`.claude/settings.json` already runs the same guards. The work-claim guard stays quiet only while
+the repository's own copy is really registered for the same event and is not older than the
+plugin's. The other actions run here as anywhere.
 
 ## Before you uninstall
 

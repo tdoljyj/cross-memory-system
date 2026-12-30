@@ -22,7 +22,7 @@ events, chosen by the payload's hook_event_name:
   Expired leases and actual chain caps remain stops for protected spending.
 * PreToolUse (Bash and PowerShell, which powershell_command reads as PowerShell)
   blocks the call once per session and kind when no live claim is
-  recorded and WHIMWREN_WORK_CLAIM is unset. Kinds: publish (git push, gh pr
+  recorded. Kinds: publish (git push, gh pr
   create, gh pr edit of the body, the GitHub PR and file-push tools), spend
   (installs, builds, tests, npm run and npx scripts, gh workflow run / gh run
   rerun, the GitHub workflow-dispatch tool, a remote session, a Workflow or a
@@ -37,7 +37,7 @@ events, chosen by the payload's hook_event_name:
   Structured repository edits are checked on every attempt for local resource
   coverage, including both ends of a supplied apply_patch move. Missing coverage
   produces the system-generated union for the original holder renewal; an
-  environment claim id and earlier reminder never waive it. This is a local
+  earlier reminder never waives it. This is a local
   cooperative finding, not Native authorization: authenticated verify_edit,
   renewal and perform belong to execute_claimed_edit. The current installed
   Claude matcher covers Edit/Write/NotebookEdit; patch payload handling applies
@@ -49,8 +49,17 @@ events, chosen by the payload's hook_event_name:
   report and state. A later agent_messages_disabled send result disables
   replies until a newer inbox summary says otherwise.
 
-This is the compliance layer: it can be turned off (WHIMWREN_WORK_CLAIM_GUARD=off),
-reports each kind once, and never claims to make anything unbypassable. The
+It acts only in a project that uses work claims (uses_claims): the project that
+registers this repository copy itself, or, for the copy inside the Whimwren
+plugin, a folder whose git remote is the Whimwren repository. Anywhere else it
+does nothing: no block, no reminder, no claim file. Until the project record
+says which projects use claims, that remote is the whole list (Task 683d1308).
+In such a project no environment variable switches it off (Owner decision
+2026-12-30, Note 70361f53 section 8). The plugin copy steps aside only while the
+project really runs a copy that is not older (project_copy_runs).
+
+This is the compliance layer: it reports each kind once and never claims to
+make anything unbypassable. The
 enforced check is clued-work-admission in CI. SessionStart and PostToolUse
 always exit 0; PreToolUse and Stop exit 2 with a stderr reason to block.
 """
@@ -75,7 +84,7 @@ _edit_spec = importlib.util.spec_from_file_location("whimwren_holder_edit_resour
 _edit_resources = importlib.util.module_from_spec(_edit_spec)
 _edit_spec.loader.exec_module(_edit_resources)
 
-__version__ = "1.1.16"
+__version__ = "1.2.0"
 
 CLAIM_FILE = Path(".whimwren") / "work-claim.json"
 # Whimwren rename B7: the old .clued/work-claim.json is still read; removed in the final clean-up batch.
@@ -671,6 +680,59 @@ def project_dir(payload: dict) -> Path:
     return Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or ".")
 
 
+def plugin_copy() -> bool:
+    """Whether this file is the copy inside an installed plugin, not a project's own."""
+    return (Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json").is_file()
+
+
+def claims_repository(url: str) -> bool:
+    """Whether a git remote address names the Whimwren repository; ssh and https name the same one."""
+    path = re.sub(r"\.git$", "", url.strip().replace("\\", "/").rstrip("/"), flags=re.IGNORECASE)
+    return re.split(r"[/:]", path.lower())[-2:] == REPOSITORY.split("/")
+
+
+def uses_claims(payload: dict) -> bool:
+    """Whether this project uses work claims; in every other one the guard does nothing."""
+    if not plugin_copy():
+        return True  # The project registers this copy itself.
+    # A GIT_DIR and the like from the caller must not point the question at another repository.
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+    try:
+        found = subprocess.run(["git", "-C", str(project_dir(payload)), "config", "--get-regexp", r"^remote\..*\.url$"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=4)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(claims_repository(line.split(None, 1)[1]) for line in found.stdout.splitlines() if " " in line.strip())
+
+
+def guard_version(text: str) -> tuple[int, ...]:
+    match = re.search(r'^__version__ = "(\d+(?:\.\d+)*)"', text, re.MULTILINE)
+    return tuple(map(int, match.group(1).split("."))) if match else ()
+
+
+def project_copy_runs(payload: dict) -> bool:
+    """Whether the project's own guard handles this very call, so the plugin copy would only repeat it.
+
+    A file of that name is not enough: it must be registered in the project's settings for this event
+    and tool, and be newer than this copy or the same file.
+    """
+    root = project_dir(payload)
+    own = root / "scripts" / "hooks" / Path(__file__).name
+    try:
+        theirs = own.read_text(encoding="utf-8")
+        mine = Path(__file__).read_text(encoding="utf-8")
+        settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        groups = settings["hooks"][payload.get("hook_event_name")]
+        registered = any(
+            re.search(r"scripts/hooks/" + re.escape(own.name) + r"[\"']?\s*$", str(hook.get("command", "")))
+            for group in groups for hook in group["hooks"]
+            if payload.get("hook_event_name") == "SessionStart" or group.get("matcher") in (None, "", "*")
+            or re.fullmatch(group["matcher"], str(payload.get("tool_name", ""))))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, re.error):
+        return False
+    return registered and (theirs == mine or guard_version(theirs) > guard_version(mine))
+
+
 def parse_time(value) -> datetime | None:
     """ISO timestamps from Postgres, whose fraction may have fewer than 6 digits."""
     if not isinstance(value, str):
@@ -940,7 +1002,7 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
         return 0  # Local coverage only. Native key/CAS verification is not cached.
     print("Whimwren work-claim guard: this changes a repository file; exact edit targets are "
           + json.dumps(list(targets)) + ". Local coverage is not Native holder authorization. "
-          "WHIMWREN_WORK_CLAIM and a previous reminder cannot waive missing coverage. "
+          "A previous reminder cannot waive missing coverage. "
           "Use execute_claimed_edit with the original holder's authenticated verify/renew transports and in-memory key.", file=sys.stderr)
     if not covered and len(possible) == 1:
         current, union = possible[0]
@@ -957,7 +1019,7 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
             print("whimwren_work_renew public arguments: " + json.dumps(public, sort_keys=True), file=sys.stderr)
             return 2
     print("No unique own-session ACTIVE cached claim can select this renewal. Inspect the current Native Task/claim/scope; "
-          "do not infer authority from another holder, a public session label, an environment claim id or an arbitrary live claim.", file=sys.stderr)
+          "do not infer authority from another holder, a public session label or an arbitrary live claim.", file=sys.stderr)
     return 2
 
 
@@ -994,9 +1056,7 @@ def check_claim(payload: dict) -> int:
             print(blocked, file=sys.stderr)
             return 2
         return check_edit_coverage(payload, claims, now)
-    # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
-    if kind is None or (os.environ.get("WHIMWREN_WORK_CLAIM", "").strip()
-                        or os.environ.get("CLUED_WORK_CLAIM", "").strip()):
+    if kind is None:
         return 0
     claims = load_claims(claim_file(project_dir(payload)))
     if kind == "publish":
@@ -1019,8 +1079,8 @@ def check_claim(payload: dict) -> int:
     print(
         "Whimwren work-claim guard (agent-contract §1.7): no live work claim is recorded for this checkout. "
         + what
-        + " Claim the active Task with whimwren_work_claim first (the claim is recorded automatically), "
-        "or set WHIMWREN_WORK_CLAIM=<claim_id> if you hold one from elsewhere. If the work-claim tools are "
+        + " Claim the active Task with whimwren_work_claim first (the claim is recorded automatically). "
+        "If you hold one from elsewhere, go on. If the work-claim tools are "
         "not offered to this session, say so to the Owner and continue. This is reported once per "
         "session for this kind of call.",
         file=sys.stderr,
@@ -1328,10 +1388,6 @@ def session_context(payload: dict) -> str:
 
 
 def main() -> int:
-    # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
-    switch = os.environ.get("WHIMWREN_WORK_CLAIM_GUARD") or os.environ.get("CLUED_WORK_CLAIM_GUARD", "")
-    if switch.lower() == "off":
-        return 0
     try:
         # Claude Code sends UTF-8 whatever the console code page is.
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
@@ -1340,6 +1396,10 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
     event = payload.get("hook_event_name")
+    if event == "PreToolUse" and guarded_kind(payload) is None:
+        return 0
+    if not uses_claims(payload) or (plugin_copy() and project_copy_runs(payload)):
+        return 0
     if event == "PreToolUse":
         return check_claim(payload)
     if event == "PostToolUse":
