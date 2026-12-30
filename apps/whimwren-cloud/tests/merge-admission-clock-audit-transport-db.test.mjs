@@ -191,7 +191,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // The same step (9ceb2e55) makes both modules compare the whimwren_X tool names their callers now pass; no text changes.
   // Prior pins (before it): fc449ec366fff8e0124bfb496cb6eabfbab750c884fbd6fbdf1c687572e2faef and
   // 75760e14d35778bf077985b9a3300155a47080198516b7117035214ad8883bb2.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'a600f92adb8d43383eebc160cf50a8ba20c7cd8d53a7dbd255b811674265c3c2');
+  // The task board tool (Task 503ec706) names its project in project_id alone; the refusal text is unchanged.
+  // Prior pin (before it): a600f92adb8d43383eebc160cf50a8ba20c7cd8d53a7dbd255b811674265c3c2.
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'99bdbbe69fcb9efdfe716f5213fb784bc9bd216b9349ecf6c2a67721af2f4fe3');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'8f694cdcb363fcf11ed7fa5bdd1d749976602c7329099992290d0ab7a628c4b8');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');
