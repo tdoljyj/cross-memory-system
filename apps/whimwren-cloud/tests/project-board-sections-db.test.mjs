@@ -520,3 +520,173 @@ test('门到库端到端：签名请求跑通四个操作，重放写、导入�
   const invalid = await send(await signed('read', { surprise: 1 }));
   assert.deepEqual([invalid.http, invalid.body.error_code], [400, 'invalid_request']);
 });
+
+// New task board, database part (migration *_board_read_v1.sql, Task 503ec706): states, order and filters.
+const readBoard = async (project, input = {}, user = owner) => (await admin.query(
+  'select whimwren_private.board_read_v1($1,$2,$3::jsonb) result', [user, project.id, JSON.stringify(input)])).rows[0].result;
+const titles = answer => answer.tasks.map(entry => entry.title);
+const boardRow = (n, level, now, ...ids) =>
+  `| ${n} | ${level} | 事项 ${n} | 执行层 | ${now} | ${ids.map(id => id.slice(0, 8)).join('、')} |\n`;
+const HEAD = '| 顺序 | 级 | 事项 | 谁做 | 现在 | 编号 |\n|---|---|---|---|---|---|\n';
+let minute = 0;
+async function addTask(project, title, { depends_on, status = 'active' } = {}) {
+  const id = uuid();
+  minute += 1;
+  await admin.query(`insert into public.whimwren_memories(id,user_id,title,content,record_type,scope,project_id,type_fields,
+    relations,lifecycle_status,status,created_at,record_schema_version,canonical_scope,source_refs,authority,confidence_reason,
+    content_hash) values($1,$2,$3,$3,'task','project',$4,
+    '{"execution_bucket":"next"}'::jsonb,$5::jsonb,$6,$7,timestamptz '2026-01-01'+make_interval(mins=>$8),1,
+    'project:'||$4::uuid,'{}','observed','fixture',repeat('0',64))`,
+  [id, owner, title, project.id, JSON.stringify(depends_on ? { depends_on } : {}), status,
+    status === 'completed' ? 'done' : status, minute]);
+  return id;
+}
+async function addClaim(task, { lifetime = '1 hour', label = '台式机', session = null } = {}) {
+  const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,
+    context_keys) values($1,'synthetic','board-agent',$2,$3,$4) returning id`,
+  [owner, hash(), ['context:read'], ['*']])).rows[0].id;
+  await admin.query(`insert into whimwren_private.work_claims_v1(claim_id,user_id,task_id,context_key,holder_binding_id,write_set,
+    fence,issued_at,expires_at,hard_deadline_at,status,idempotency_key,holder_label,holder_session_ref)
+    values($1,$2,$3,'global',$4,array['work/fixture/**'],1,clock_timestamp()-interval '1 day',clock_timestamp()+$5::interval,
+      clock_timestamp()+interval '1 day','ACTIVE',$6,$7,$8)`,
+  [uuid(), owner, task, binding, lifetime, `board-claim-${uuid()}`, label, session]);
+  return binding;
+}
+let pullNumber = 0;
+async function addPull(task, status = 'active') {
+  await admin.query(`insert into whimwren_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
+    values($1,'fixture/board',$2,$3,$4)`, [owner, ++pullNumber, task, status]);
+}
+async function withRows({ queue = '', later = '', tools = '' }) {
+  const project = await board();
+  return { project, fill: async () => committed(await importBoard(project, 0, [
+    section('queue', 0, HEAD + (typeof queue === 'function' ? queue() : queue)),
+    section('later', 1, HEAD + (typeof later === 'function' ? later() : later)),
+    section('tool_backlog', 2, HEAD + (typeof tools === 'function' ? tools() : tools), { whole_file: true, emoji: '', title: '' }),
+  ])) };
+}
+
+test('新看板：没有设置看板的项目也能读，六种状态加暂停各归各位', async () => {
+  const plain = await createProject();
+  await addTask(plain, '只有任务');
+  const generic = await readBoard(plain);
+  assert.deepEqual([generic.status, titles(generic), generic.tasks[0].state], ['ok', ['只有任务'], 'todo']);
+
+  const t = {};
+  const { project, fill } = await withRows({ queue: () => [
+    boardRow(1, '🟠', '📋 已排队', t.todo), boardRow(2, '🟠', '▶️ 在跑', t.stale), boardRow(3, '🟠', '📋 已排队', t.claimed),
+    boardRow(4, '🟠', '📋 已排队', t.queued), boardRow(5, '🟠', '🙋 等你点头', t.hand), boardRow(6, '🟠', '⛔ 卡住', t.stuck),
+    boardRow(7, '🟠', '📏 等实测', t.measure), boardRow(8, '🟠', '🔔 等触发', t.bell), boardRow(9, '🟠', '⏸️ 搁置', t.paused),
+    boardRow(10, '🟠', '📋 已排队', t.done),
+  ].join('') });
+  for (const key of ['todo', 'stale', 'claimed', 'queued', 'hand', 'stuck', 'measure', 'bell', 'paused']) t[key] = await addTask(project, key);
+  t.done = await addTask(project, 'done', { status: 'completed' });
+  t.asked = await addTask(project, 'asked');
+  t.lapsed = await addTask(project, 'lapsed');
+  t.waits = await addTask(project, 'waits', { depends_on: [t.todo] });
+  await fill();
+  await addClaim(t.stale, { lifetime: '-1 hour' });
+  await addClaim(t.queued);
+  await addPull(t.queued);
+  // An open pull request outlives the claim that opened it; a merged or closed one says nothing about new work.
+  await addClaim(t.lapsed, { lifetime: '-1 hour' });
+  await addPull(t.lapsed);
+  await addPull(t.todo, 'merged');
+  await addPull(t.claimed, 'closed');
+  // Paused wins over a live claim.
+  await addClaim(t.paused);
+  const binding = await addClaim(t.claimed, { label: '甲' });
+  await admin.query(`with receipt as (insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,
+      object_type,object_id,version,metadata) values($1,$2,'global','owner_request_create','owner_request','fixture',1,'{}'::jsonb)
+      returning id)
+    insert into whimwren_private.owner_requests_v1(user_id,binding_id,idempotency_key,action,resources,task_id,status,created_at,
+      expires_at,receipt_id) select $1,$2,'board-'||gen_random_uuid(),'work_claim.extra_claims',
+      array['record:'||gen_random_uuid()],$3,'pending',clock_timestamp(),clock_timestamp()+interval '1 hour',receipt.id from receipt`,
+  [owner, binding, t.asked]);
+
+  const answer = await readBoard(project);
+  assert.deepEqual(Object.fromEntries(answer.tasks.map(entry => [entry.title, entry.state])), {
+    todo: 'todo', stale: 'todo', claimed: 'in_progress', queued: 'merging', lapsed: 'merging', hand: 'waiting_owner', asked: 'waiting_owner',
+    stuck: 'waiting_dependency', measure: 'waiting_dependency', bell: 'waiting_dependency', waits: 'waiting_dependency',
+    paused: 'paused' });
+  assert.deepEqual(answer.counts, { todo: 2, in_progress: 1, merging: 2, waiting_owner: 2, waiting_dependency: 4, paused: 1,
+    completed: 1 });
+  assert.equal(answer.tasks.find(entry => entry.title === 'claimed').holder, '甲');
+  assert.equal(answer.tasks.find(entry => entry.title === 'stale').holder, undefined);
+  assert.deepEqual(answer.tasks.find(entry => entry.title === 'waits').blocked_by, [{ id: t.todo, status: 'active' }]);
+  assert.deepEqual(titles(await readBoard(project, { filter: 'completed' })), ['done']);
+});
+
+test('新看板：前置只认已完成；前置按它挡住的最急的任务排，互为前置也能读完', async () => {
+  const t = {};
+  const { project, fill } = await withRows({
+    queue: () => boardRow(1, '🟡', '📋', t.plain) + boardRow(2, '🔴', '📋', t.urgent),
+    later: () => boardRow(1, '🔵', '📋', t.root) + boardRow(2, '🔴', '📋', t.laterRed) });
+  t.finished = await addTask(project, 'finished', { status: 'completed' });
+  t.dropped = await addTask(project, 'dropped', { status: 'cancelled' });
+  t.plain = await addTask(project, 'plain');
+  t.laterRed = await addTask(project, 'laterRed');
+  t.root = await addTask(project, 'root', { depends_on: [t.finished] });
+  t.middle = await addTask(project, 'middle', { depends_on: [t.root] });
+  t.urgent = await addTask(project, 'urgent', { depends_on: [t.middle] });
+  t.lost = await addTask(project, 'lost', { depends_on: [t.dropped, 'not-an-id', uuid()] });
+  t.ringA = await addTask(project, 'ringA');
+  t.ringB = await addTask(project, 'ringB', { depends_on: [t.ringA] });
+  await admin.query(`update public.whimwren_memories set relations=jsonb_build_object('depends_on',jsonb_build_array($2::text))
+    where id=$1`, [t.ringA, t.ringB]);
+  await fill();
+  const answer = await readBoard(project);
+  assert.deepEqual(titles(answer), ['root', 'plain', 'laterRed', 'middle', 'urgent', 'ringA', 'ringB', 'lost']);
+  const root = answer.tasks[0];
+  assert.deepEqual([root.state, root.level, root.effective_level, root.section], ['todo', 'P3', 'P0', 'later']);
+  assert.deepEqual(answer.tasks.find(entry => entry.title === 'lost').blocked_by.map(entry => entry.status),
+    ['cancelled', 'not_found', 'not_found']);
+});
+
+test('新看板：点名在最前，再按所在节、级别、先登记；一行多个编号都算，同一任务取第一行，坏行报数', async () => {
+  const t = {};
+  const { project, fill } = await withRows({
+    queue: () => boardRow(1, '🔵', '📋', t.low) + boardRow(2, '🟠', '📋 一起做', t.first, t.second)
+      + `| 3 | 🔴 | 多一格 | 甲 | 乙 | 📋 | ${t.broken.slice(0, 8)} |\n`,
+    later: () => boardRow(1, '🔴', '⏸️', t.first) + boardRow(2, '⚪', '📋', t.white) + boardRow(3, '', '📋', t.blank),
+    tools: () => boardRow(1, '🔴', '📋', t.tool) });
+  for (const key of ['blank', 'white', 'tool', 'broken', 'low', 'first', 'second', 'named']) t[key] = await addTask(project, key);
+  await fill();
+  await call(me, 'whimwren_priority_custom_set_v1', { record_id: t.named, priority: 60, base_version: 0 });
+  const answer = await readBoard(project);
+  assert.deepEqual(titles(answer), ['named', 'first', 'second', 'low', 'white', 'blank', 'tool', 'broken']);
+  assert.deepEqual([answer.unread_rows, answer.tasks[0].owner_priority, answer.tasks[1].progress], [1, 60, '📋 一起做']);
+  assert.deepEqual(answer.tasks.map(entry => entry.position), [1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('新看板：能按我的、待做、等你筛，分页不丢不重，错误的参数被拒', async () => {
+  const project = await createProject();
+  const ids = [];
+  for (let n = 0; n < 25; n += 1) ids.push(await addTask(project, `第 ${n}`));
+  await addClaim(ids[3], { session: 'session-a' });
+  await addClaim(ids[4], { session: 'session-b' });
+  const first = await readBoard(project);
+  const second = await readBoard(project, { offset: 20 });
+  assert.deepEqual([first.total, first.tasks.length, second.tasks.length], [25, 20, 5]);
+  assert.equal(new Set([...first.tasks, ...second.tasks].map(entry => entry.id)).size, 25);
+  assert.deepEqual(titles(await readBoard(project, { filter: 'mine', session_ref: 'session-a' })), ['第 3']);
+  assert.equal((await readBoard(project, { filter: 'todo', limit: 1 })).total, 23);
+  assert.equal((await readBoard(project, { filter: 'waiting_owner' })).total, 0);
+  for (const input of [{ filter: 'mine' }, { filter: 'other' }, { filter: null }, { limit: 0 }, { limit: 51 }, { offset: -1 },
+    { session_ref: 1 }, { surprise: 1 }, []]) {
+    await assert.rejects(() => readBoard(project, input), /invalid_input/, JSON.stringify(input));
+  }
+});
+
+test('新看板：别的账号读不到，并走的项目指向新项目，没有任何角色能直接调用', async () => {
+  const project = await createProject();
+  await addTask(project, '私有');
+  rejected(await readBoard(project, {}, stranger), 'project_not_found');
+  rejected(await readBoard({ id: uuid() }), 'project_not_found');
+  const target = await createProject();
+  await admin.query('update public.whimwren_projects set merged_into_project_id=$2 where id=$1', [project.id, target.id]);
+  assert.deepEqual(await readBoard(project), { status: 'moved', project_id: target.id });
+  const { rows } = await admin.query(`select r.rolname from pg_roles r where not r.rolsuper and r.rolname !~ '^pg_'
+    and has_function_privilege(r.rolname,'whimwren_private.board_read_v1(uuid,uuid,jsonb)','EXECUTE')`);
+  assert.deepEqual(rows, []);
+});
