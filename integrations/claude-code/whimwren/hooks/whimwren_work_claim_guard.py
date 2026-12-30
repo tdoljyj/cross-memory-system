@@ -1050,7 +1050,12 @@ def own_claims(payload: dict, claims: dict[str, dict]) -> dict[str, dict]:
     result = {}
     for key, claim in claims.items():
         own = state["claims"].get(str(key).lower())
-        if claim.get("session_id") == session:
+        if claim.get("session_id") != session:
+            # With the same fence and version another session only asked for it: it has not moved. An
+            # entry that is gone proves nothing, since its new holder may have released it.
+            if own and own.get("confirmed") is True and all(own.get(name) == claim.get(name) for name in ("fence", "lease_version")):
+                claim = {**claim, **own, "session_id": session}
+        else:
             if own is None and str(key).lower() in state["waiting"]:
                 claim = {**claim, "session_id": None}  # still its previous holder's
             told = claim if own is None else own
@@ -1062,15 +1067,6 @@ def own_claims(payload: dict, claims: dict[str, dict]) -> dict[str, dict]:
             elif "confirmed" in claim:
                 claim = {**claim, "confirmed": True}
         result[key] = claim
-    names = {str(key).lower(): key for key in claims}
-    for key, own in state["claims"].items():
-        shared = result.get(names.get(key, key))
-        if own.get("confirmed") is not True or (shared or {}).get("session_id") == session:
-            continue
-        if shared and any(own.get(name) != shared.get(name) for name in ("fence", "lease_version")):
-            continue  # another session has it now
-        # Another session only asked for it, or an older guard dropped the entry: it has not moved.
-        result[names.get(key, key)] = {**(shared or {}), **own, "session_id": session}
     return result
 
 

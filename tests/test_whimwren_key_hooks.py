@@ -599,8 +599,6 @@ class UnconfirmedGuardTest(Case):
         self.post(RENEW, {"action": "ack_key", "claim_id": ONE}, answer(moving))
         older_guard("another-session")
         self.assertEqual({result.returncode for result in self.tried().values()}, {0})
-        (self.project / ".whimwren" / "work-claim.json").unlink()  # an older guard dropped it on a resume elsewhere
-        self.assertEqual({result.returncode for result in self.tried().values()}, {0})
         moving["expires_at"] = "2020-01-01T00:00:00+00:00"  # it knows nothing of an extended lease either
         older_guard("another-session")
         self.assertEqual({result.returncode for result in self.tried().values()}, {0})
@@ -609,7 +607,13 @@ class UnconfirmedGuardTest(Case):
         moving["fence"] = 2
         older_guard("another-session")
         self.assertIn("action=ack_key", self.tried()["push"].stderr)  # what moved away confirms nothing here
-        self.assertEqual(self.tried()["edit"].returncode, 2)  # it did move
+        self.assertEqual(self.tried()["edit"].returncode, 2)
+        (self.project / ".whimwren" / "work-claim.json").unlink()  # nor does it when its new holder released it
+        self.assertIn("action=ack_key", self.tried()["push"].stderr)
+        self.post(CLAIM, {}, answer(self.hold("33333333-3333-4333-8333-333333333333"), lease_key=key("d")))
+        self.post(RENEW, {"action": "ack_key", "claim_id": "33333333-3333-4333-8333-333333333333"}, answer(
+            {**self.hold("33333333-3333-4333-8333-333333333333"), "confirmed": True}))
+        self.assertEqual(self.tried()["edit"].returncode, 0)  # claimed again: one claim covers the file
 
     def test_a_hold_still_blocks_when_the_own_file_cannot_be_written(self):
         (self.home / "tmp" / key_state.state_path(SESSION).parent.name).write_text("in the way", encoding="utf-8")
