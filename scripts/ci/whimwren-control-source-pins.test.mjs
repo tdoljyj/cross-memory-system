@@ -12,6 +12,7 @@ const BASE='93940d4f6c06179e319c81173269d48cdc8e6420';
 const TRAIN_V2_BASE='c28b21dc0f02dff5b3fb4f2c83e2545ac06bb98e';
 const OPTIONS={base:BASE};
 const PUBLICATION_PORT='scripts/ci/whimwren-independent-publication-port.mjs';
+const ONLY_RENAMED=new Set(['clued-merge-reconcile','clued-publisher-qualification-source','clued-required-applicability'].map(n=>`scripts/ci/${n}.mjs`));
 // Whimwren 改名 B4（PR-2）：历史基线里这些文件还叫 clued-* 旧名。
 const beforeRename=name=>name.replace(/(^|\/)whimwren-([^/]+)$/,'$1clued-$2');
 const atBase=(name,base)=>execFileSync('git',['ls-tree','--name-only',base,'--',name],{cwd:ROOT}).toString()!==''?name:beforeRename(name);
@@ -35,12 +36,12 @@ function fixture(t,base=BASE){
   // External2 退役删掉了历史基线机械清单里的几个模块；这里没有可拷的文件，pin 照历史保留（见 planControlSourcePins）。
   for(const name of files){if(!fs.existsSync(path.join(ROOT,name)))continue;const f=path.join(dir,name);fs.mkdirSync(path.dirname(f),{recursive:true});fs.copyFileSync(path.join(ROOT,name),f);}
   // Whimwren 改名 B4（PR-2）：改名顺带改了这些模块里的 import，正文不再只差版本号。
-  // 只差改名的，这里按基线正文加当前版本号重建"只改版本号"的状态，测的还是同一条规则。
+  // 下面三个模块在基线之后只改过名字和版本号，按基线正文加当前版本号重建"只改版本号"的状态，测的还是同一条规则。
   for(const name of mechanical){
-    const current=afterRename(name);if(current===name||current===PUBLICATION_PORT||!fs.existsSync(path.join(ROOT,current)))continue;
+    const current=afterRename(name);if(!ONLY_RENAMED.has(name)||!fs.existsSync(path.join(ROOT,current)))continue;
     const now=fs.readFileSync(path.join(ROOT,current),'utf8'),marker=now.match(/^export const COMPONENT_VERSION[^\r\n]+/m)[0];
-    const rebuilt=baseText(name,base).replace(/^export const COMPONENT_VERSION[^\r\n]+/m,marker),plain=t=>t.replace(/\r\n/g,'\n').replaceAll('whimwren','clued');
-    if(plain(rebuilt)===plain(now))fs.writeFileSync(path.join(dir,current),rebuilt);
+    const rebuilt=baseText(name,base).replace(/^export const COMPONENT_VERSION[^\r\n]+/m,marker);
+    fs.writeFileSync(path.join(dir,current),rebuilt);
   }
   // The checked-in descriptor is a frozen base snapshot. Make every case
   // independent from whether another successful test already materialised it.

@@ -447,11 +447,11 @@ test('production backup mode encrypts and verifies the dump before removing plai
   assert.match(backup, /openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt/);
   assert.match(backup, /openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000/);
   assert.equal([...backup.matchAll(/-pass env:WHIMWREN_PRODUCTION_BACKUP_KEY/g)].length, 2);
-  assert.match(backup, /backup_tmp=\$\(mktemp -d "\$RUNNER_TEMP\/clued-production-backup-XXXXXX"\)/);
+  assert.match(backup, /backup_tmp=\$\(mktemp -d "\$RUNNER_TEMP\/whimwren-production-backup-XXXXXX"\)/);
   assert.match(backup, /verified_path="\$backup_tmp\//);
   assert.match(backup, /test "\$\(sha256sum "\$verified_path" \| cut -d' ' -f1\)" = "\$dump_sha256"/);
   assert.match(backup, /trap cleanup_plaintext EXIT/);
-  assert.match(backup, /--filter "label=clued\.backup-scratch=\$backup_tmp"/);
+  assert.match(backup, /--filter "label=whimwren\.backup-scratch=\$backup_tmp"/);
   const stop = backup.indexOf('docker rm -f "$backup_container"');
   const cleanup = backup.indexOf('for plaintext in "$dump_path" "$verified_path" "$scope_proof"; do');
   const shred = backup.indexOf('shred -u -- "$plaintext"');
@@ -459,9 +459,9 @@ test('production backup mode encrypts and verifies the dump before removing plai
   assert.ok(stop >= 0 && stop < cleanup && cleanup < shred && shred < removeScratch,
     'The owned producer must stop before plaintext and scratch are removed');
   assert.match(backup.slice(stop, cleanup), /\|\| cleanup_status=1[\s\S]*if \[ "\$cleanup_status" -ne 0 \]; then[\s\S]*exit 1/);
-  assert.match(backup, /clued-production-pre-migration\.dump\.enc/);
+  assert.match(backup, /whimwren-production-pre-migration\.dump\.enc/);
   assert.doesNotMatch(productionWorkflow,
-    /release-evidence\/clued-production-pre-migration\.dump\s*$/m);
+    /release-evidence\/whimwren-production-pre-migration\.dump\s*$/m);
 });
 
 test('production release deploys the PDF extractor Worker first and verifies the service binding after both deploys', async () => {
@@ -648,7 +648,7 @@ test('fleet-accept only checks the published request and opens the Owner request
   assert.match(check.text, /node scripts\/ci\/whimwren-fleet-accept\.mjs input > "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"/);
   // The door gets that file as COPY data; no input is spliced into shell or SQL text.
   assert.match(open.text, /WHIMWREN_MIGRATION_DATABASE_URL: \$\{\{ secrets\.WHIMWREN_MIGRATION_DATABASE_URL \}\}/);
-  assert.match(open.text, /if \[ "\$delivery" = yes \]; then\n +CLUED_FLEET_DATABASE_URL="\$database_url" node scripts\/ci\/whimwren-fleet-accept\.mjs delivery < "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"\n +exit\n +fi\n +psql\(\)/);
+  assert.match(open.text, /if \[ "\$delivery" = yes \]; then\n +WHIMWREN_FLEET_DATABASE_URL="\$database_url" node scripts\/ci\/whimwren-fleet-accept\.mjs delivery < "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"\n +exit\n +fi\n +psql\(\)/);
   assert.match(open.text, /-c "copy door_input\(line\) from stdin with \(format csv, delimiter e'\\x01', quote e'\\x02'\)"/);
   assert.match(open.text, /-c "select whimwren_private\.fleet_accept_door_v1\(line::jsonb\)::text from door_input"/);
   assert.match(open.text, /< "\$RUNNER_TEMP\/whimwren-fleet-accept-input\.json"/);
@@ -940,7 +940,7 @@ test('预检运行回放上一封存包并按同次运行落表，确认只带�
     } });
     assert.equal(code, 0, errors.join(''));
     assert.deepEqual(operations, ['project', 'project', 'confirm']);
-    assert.match(output.join(''), /^CLUED_FLEET_DELIVERY_V1 /);
+    assert.match(output.join(''), /^WHIMWREN_FLEET_DELIVERY_V1 /);
   });
 });
 
@@ -2130,17 +2130,17 @@ test('migration cannot consume a grant or apply without a successful verified en
   const temp=await mkdtemp(path.join(os.tmpdir(),'whimwren-backup-gate-'));
   const root=path.join(temp,'.sites-runtime/release-evidence');await mkdir(root,{recursive:true});
   const bytes=Buffer.from('synthetic encrypted fixture');
-  const manifest={contract:'clued.production-pre-migration-backup.v1',source_commit:'a'.repeat(40),database_project:'clued-prod',database_identity:'supabase:ccxsikzwxlolxqlosril:postgres',
+  const manifest={contract:'whimwren.production-pre-migration-backup.v1',source_commit:'a'.repeat(40),database_project:'whimwren-prod',database_identity:'supabase:ccxsikzwxlolxqlosril:postgres',
     scope_verification:{verified:true},dump_bytes:42,dump_sha256:'b'.repeat(64),encrypted_sha256:createHash('sha256').update(bytes).digest('hex')};
-  const run=outcome=>spawnSync(process.execPath,['-e',script],{cwd:temp,encoding:'utf8',env:{...process.env,GITHUB_SHA:manifest.source_commit,BACKUP_OUTCOME:outcome,CLUED_PRODUCTION_DATABASE_IDENTITY:manifest.database_identity}}).status;
+  const run=outcome=>spawnSync(process.execPath,['-e',script],{cwd:temp,encoding:'utf8',env:{...process.env,GITHUB_SHA:manifest.source_commit,BACKUP_OUTCOME:outcome,WHIMWREN_PRODUCTION_DATABASE_IDENTITY:manifest.database_identity}}).status;
   const save=m=>writeFile(path.join(root,'production-backup-manifest.json'),JSON.stringify(m));
   try{
-    await writeFile(path.join(root,'clued-production-pre-migration.dump.enc'),bytes);await save(manifest);
+    await writeFile(path.join(root,'whimwren-production-pre-migration.dump.enc'),bytes);await save(manifest);
     assert.equal(run('success'),0);
     for(const outcome of ['skipped','failure','cancelled',''])assert.notEqual(run(outcome),0,outcome);
     for(const changed of [{source_commit:'c'.repeat(40)},{scope_verification:{verified:false}},{database_project:'other'},
       {database_identity:'supabase:other:postgres'},{dump_bytes:0},{encrypted_sha256:'0'.repeat(64)}]){await save({...manifest,...changed});assert.notEqual(run('success'),0,JSON.stringify(changed));}
-    await save(manifest);await writeFile(path.join(root,'clued-production-pre-migration.dump.enc'),'tampered');
+    await save(manifest);await writeFile(path.join(root,'whimwren-production-pre-migration.dump.enc'),'tampered');
     assert.notEqual(run('success'),0);
     await rm(path.join(root,'production-backup-manifest.json'));assert.notEqual(run('success'),0);
   }finally{
@@ -2157,10 +2157,10 @@ test('backup identity checks actual trusted connection routing, not a project la
   const direct='postgresql://fixture:synthetic@db.ccxsikzwxlolxqlosril.supabase.co:5432/postgres';
   const pool='postgresql://fixture.ccxsikzwxlolxqlosril:synthetic@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres';
   const run=(backup,migration)=>spawnSync(process.execPath,['-e',script],{encoding:'utf8',env:{...process.env,GITHUB_ENV:output,
-    WHIMWREN_ATTESTATION_DATABASE_URL:backup,WHIMWREN_MIGRATION_DATABASE_URL:migration,CLUED_PRODUCTION_DATABASE_IDENTITY:'supabase:ccxsikzwxlolxqlosril:postgres'}});
+    WHIMWREN_ATTESTATION_DATABASE_URL:backup,WHIMWREN_MIGRATION_DATABASE_URL:migration,WHIMWREN_PRODUCTION_DATABASE_IDENTITY:'supabase:ccxsikzwxlolxqlosril:postgres'}});
   try{
     assert.equal(run(direct,pool).status,0);
-    assert.equal(await readFile(output,'utf8'),'CLUED_PRODUCTION_DATABASE_IDENTITY=supabase:ccxsikzwxlolxqlosril:postgres\n');
+    assert.equal(await readFile(output,'utf8'),'WHIMWREN_PRODUCTION_DATABASE_IDENTITY=supabase:ccxsikzwxlolxqlosril:postgres\n');
     for(const wrong of [direct.replace('ccxsikzwxlolxqlosril','differentproject'),pool.replace('fixture.ccxsikzwxlolxqlosril','fixture.differentproject'),
       direct.replace('db.ccxsikzwxlolxqlosril.supabase.co','example.invalid'),direct+'?host=example.invalid',pool+'?user=fixture.differentproject',
       direct.replace('/postgres','/otherdb'),'invalid synthetic credential']){
@@ -2277,10 +2277,9 @@ test('the capacity gate runs only in migrate mode, before the backup, with the s
   // The sweep reminder never decides the step: its read may fail and it only warns, and only for a registered job that
   // has not succeeded in 48 hours (§12): a database without the job reads 'absent', which is not 0.
   assert.match(step, /\|\| sweep=''/);
-  // Whimwren rename B4: the job is renamed to whimwren-retention-sweep by migration 20261225004000; until that
-  // migration has run in production the release reads either name. A follow-up drops the old name.
-  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\)\) then 'absent'/);
-  assert.match(step, /jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\) and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
+  // Migration 20261225004000 renamed the job; it has run in production, so only the new name is read.
+  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname in \('whimwren-retention-sweep'\)\) then 'absent'/);
+  assert.match(step, /jobname in \('whimwren-retention-sweep'\) and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
   assert.match(step, /\n {10}if \[ "\$sweep" = 0 \]; then\n {12}echo "::warning::[^"\n]+"\n {10}fi\n/);
   assert.ok(step.indexOf("|| sweep=''") < step.indexOf('node scripts/migration-size-gate.mjs'));
 
@@ -3270,8 +3269,7 @@ test('whimwren-migrate-on-main runs on every main push, plans read-only and call
   const planStep = planJob.steps.find((step) => step.id === 'plan');
   assert.match(planStep.run, /-c 'begin read only' -f supabase\/production-schema\/applied\.sql -c 'commit'/);
   assert.match(planStep.run, /node scripts\/migration-ledger\.mjs plan --history /);
-  // The halt record's name, and the pre-rename name a record an earlier run left still carries (both are read).
-  assert.match(planStep.run, /for halt_name in whimwren-migrate-halt clued-migrate-halt; do/);
+  assert.match(planStep.run, /\n *halt_name=whimwren-migrate-halt\n/);
 
   // The release plan reads no credential (production-release-auto.test.mjs runs it).
   const releasePlan = planJob.steps.find((step) => step.id === 'release_plan');
@@ -3336,7 +3334,7 @@ test('each call grants at least every permission the release workflow and its jo
 });
 
 // The plan step runs as written, in a copy of this application, with stand-ins for docker (production's applied
-// history, read-only) and gh (the newest whimwren-migrate-halt record, or before the rename clued-migrate-halt).
+// history, read-only) and gh (the newest whimwren-migrate-halt record).
 test('the plan step hands the pending list to the call; a halt, an unreadable halt store or history leaves no list', async () => {
   const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
   const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
@@ -3366,9 +3364,9 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
     fs.writeFileSync(path.join(bin, 'gh'), '#!/usr/bin/env bash\n' +
       '[ -z "${FAKE_GH_FAIL:-}" ] || exit 1\n' +
       'if [ "$1" = api ]; then\n' +
-      '  case "$2" in "repos/$GITHUB_REPOSITORY/actions/artifacts?name=whimwren-migrate-halt&per_page=100"|"repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100") ;; *) exit 98 ;; esac\n' +
-      '  [ -z "${FAKE_HALT:-}" ] || [ "$2" != "repos/$GITHUB_REPOSITORY/actions/artifacts?name=${FAKE_HALT_NAME:-whimwren-migrate-halt}&per_page=100" ] || echo 777\n  exit 0\nfi\n' +
-      'if [ "$1 $2 $3 $4 $5 $6 $7" = "run download 777 --repo $GITHUB_REPOSITORY --name ${FAKE_HALT_NAME:-whimwren-migrate-halt}" ]; then\n' +
+      '  case "$2" in "repos/$GITHUB_REPOSITORY/actions/artifacts?name=whimwren-migrate-halt&per_page=100") ;; *) exit 98 ;; esac\n' +
+      '  [ -z "${FAKE_HALT:-}" ] || [ "$2" != "repos/$GITHUB_REPOSITORY/actions/artifacts?name=whimwren-migrate-halt&per_page=100" ] || echo 777\n  exit 0\nfi\n' +
+      'if [ "$1 $2 $3 $4 $5 $6 $7" = "run download 777 --repo $GITHUB_REPOSITORY --name whimwren-migrate-halt" ]; then\n' +
       '  while [ "$#" -gt 0 ] && [ "$1" != --dir ]; do shift; done\n' +
       '  mkdir -p "$2" && cp -- "$FAKE_HALT" "$2/migrate-halt.json"; exit 0\nfi\nexit 99\n');
     const slash = (file) => file.split(path.sep).join('/');
@@ -3396,11 +3394,6 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
     assert.notEqual(halted.status, 0, halted.out);
     assert.match(halted.out, new RegExp(`migrate_halted:${pending[0].replaceAll('.', '\\.')}`));
     assert.equal(halted.output, '');
-    // A record an earlier run left under the pre-rename name halts the same, when no record has the new name.
-    const haltedBefore = run({ FAKE_HALT: slash(haltFile), FAKE_HALT_NAME: 'clued-migrate-halt' });
-    assert.notEqual(haltedBefore.status, 0, haltedBefore.out);
-    assert.match(haltedBefore.out, new RegExp(`migrate_halted:${pending[0].replaceAll('.', '\\.')}`));
-    assert.equal(haltedBefore.output, '');
 
     // Not able to tell whether a halt holds, or what production holds: no list; the next push or hour tries again.
     for (const env of [{ FAKE_GH_FAIL: '1' }, { FAKE_DOCKER_FAIL: '1' }]) {

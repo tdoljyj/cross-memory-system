@@ -11,7 +11,7 @@
 //     pull_request_target run counts only for a pull request into main
 //     (re-review 7, m1) whose head is this repository's (04f9b91b).
 //   - clued-train/staging: only whimwren-required-tests.yml or
-//     clued-required-tests-windows.yml (STAGING_WORKFLOWS) pushed by the
+//     whimwren-required-tests-windows.yml (STAGING_WORKFLOWS) pushed by the
 //     App 5368905 bot (ADR 0018), with a merge chain rooted at live main T.
 //     Every second-parent member must be an open, current, same-repository
 //     PR into main with exact-head Native admission from App 5368905.
@@ -86,8 +86,8 @@
 //   WHIMWREN_RUNNER_HOOK_WAIT_SECONDS how long a re-run's heavy job can wait for its
 //                                     admission-gate job (780 seconds by default).
 //   (Whimwren rename B4: each setting is read under its WHIMWREN_RUNNER_HOOK_
-//   name first; when that is unset or blank, the old CLUED_RUNNER_HOOK_ name,
-//   e.g. CLUED_RUNNER_HOOK_REPOSITORY, is still read, until every runner
+//   name first; when that is unset or blank name,
+//   e.g. WHIMWREN_RUNNER_HOOK_REPOSITORY, is still read, until every runner
 //   machine has been switched to the new names.)
 // It needs Node 18 or newer (the runner bundles one under externals/).
 //
@@ -348,7 +348,7 @@ const markTransient = (failure) => {
 };
 // The re-run gate wait defaults to 780 seconds.
 export function waitLimitSeconds(env) {
-  const seconds = Number.parseInt(hookSetting(env, "WHIMWREN_RUNNER_HOOK_WAIT_SECONDS", "CLUED_RUNNER_HOOK_WAIT_SECONDS"), 10);
+  const seconds = Number.parseInt(hookSetting(env, "WHIMWREN_RUNNER_HOOK_WAIT_SECONDS"), 10);
   return Number.isInteger(seconds) && seconds >= 0 ? seconds : 780;
 }
 // fetchImpl with bounded retries of transient read failures. A request is a read when its method is GET, or when its caller marks it
@@ -419,7 +419,7 @@ export function proxyBootstrapArguments({ env = process.env, execArgv = process.
 // The same list as DISPATCH_GATED_WORKFLOWS in scripts/ci/whimwren-work-admission.mjs
 // (this file is installed alone, so it keeps its own copy; a test compares them).
 // B4 批三 PR-α（双认）：g4 与两个 handover 的新文件名也列（旧名照旧，到 B8 删）。
-export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "whimwren-g4-database.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "whimwren-handover-external-qualification.yml", "clued-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "clued-handover-disposable-idle.yml"];
+export const DISPATCH_GATED_WORKFLOWS = ["whimwren-connection-authorization.yml", "whimwren-g4-database.yml", "information-flow-e2e.yml", "whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml"];
 const MAIN_EVENTS = new Set(["push", "schedule", "workflow_run", "pull_request_target", "workflow_dispatch"]);
 
 export function workflowPathOf(env) {
@@ -449,7 +449,7 @@ async function github(fetchImpl, token, url, { allowMissing = false, method = "G
 // pull request job was refused. The App's key mints a one-hour installation
 // token for this repository only, with actions, contents and pull requests
 // read whatever else the App may hold. Every job can read the key (the hook
-// runs as the runner's account), so the clued-admission App, which posts the admission
+// runs as the runner's account), so the whimwren-admission App, which posts the admission
 // checks, must never be the one configured here: its id is refused.
 // The same id as ADMISSION_APP_ID in scripts/ci/whimwren-work-admission.mjs
 // (this file is installed alone, so it keeps its own copy; a test compares them).
@@ -467,23 +467,20 @@ export function appJwt(appId, privateKeyPem, nowSeconds) {
   return `${header}.${payload}.${base64url(signer.sign(privateKeyPem))}`;
 }
 
-// Whimwren rename B4: every hook setting (APP_ID, APP_KEY_FILE, TOKEN_FILE, REPOSITORY, DEFAULT_BRANCH, ENFORCE, WAIT_SECONDS)
-// is read under its WHIMWREN_RUNNER_HOOK_ name first; when that is unset or blank the old CLUED_RUNNER_HOOK_ name is still read, so
-// runners whose .env or unit sets only the old names (and the loaders 1.0.0-1.2.0 installed there) keep working.
-export function hookSetting(env, newName, oldName) {
-  const value = (env[newName] ?? "").trim();
-  return value || (env[oldName] ?? "").trim();
+// One hook setting (WHIMWREN_RUNNER_HOOK_*), trimmed; "" when unset or blank.
+export function hookSetting(env, name) {
+  return (env[name] ?? "").trim();
 }
 
 async function readToken({ env, fetchImpl, readFile, now, repository, checksRead = false, modeRead = false }) {
-  const appId = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_ID", "CLUED_RUNNER_HOOK_APP_ID");
-  const keyFile = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_KEY_FILE", "CLUED_RUNNER_HOOK_APP_KEY_FILE");
+  const appId = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_ID");
+  const keyFile = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_KEY_FILE");
   if (appId || keyFile) {
-    if (!/^[0-9]{1,20}$/.test(appId)) throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID (or the old CLUED_RUNNER_HOOK_APP_ID) is not set to an App id on this runner.");
+    if (!/^[0-9]{1,20}$/.test(appId)) throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID is not set to an App id on this runner.");
     if ([ADMISSION_APP_ID, INDEPENDENT_ADMISSION_APP_ID].includes(Number(appId))) {
-      throw new Error(`App ${appId} is the admission App (whimwren-admission, formerly clued-admission); its key must not be on a runner. Configure the hook's read-only App.`);
+      throw new Error(`App ${appId} is the admission App (whimwren-admission); its key must not be on a runner. Configure the hook's read-only App.`);
     }
-    if (!keyFile) throw new Error("WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the old CLUED_RUNNER_HOOK_APP_KEY_FILE) is not set on this runner.");
+    if (!keyFile) throw new Error("WHIMWREN_RUNNER_HOOK_APP_KEY_FILE is not set on this runner.");
     const key = String(readFile(keyFile, "utf8")).trim();
     if (!key) throw new Error(`${keyFile} is empty.`);
     const jwt = appJwt(appId, key, Math.floor(now() / 1000));
@@ -495,9 +492,9 @@ async function readToken({ env, fetchImpl, readFile, now, repository, checksRead
     if (!minted || typeof minted.token !== "string" || !minted.token) throw new Error(`App ${appId} returned no installation token.`);
     return minted.token;
   }
-  const tokenFile = hookSetting(env, "WHIMWREN_RUNNER_HOOK_TOKEN_FILE", "CLUED_RUNNER_HOOK_TOKEN_FILE");
+  const tokenFile = hookSetting(env, "WHIMWREN_RUNNER_HOOK_TOKEN_FILE");
   if (!tokenFile) {
-    throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older WHIMWREN_RUNNER_HOOK_TOKEN_FILE / CLUED_RUNNER_HOOK_TOKEN_FILE) are not set on this runner.");
+    throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the older WHIMWREN_RUNNER_HOOK_TOKEN_FILE) are not set on this runner.");
   }
   const token = String(readFile(tokenFile, "utf8")).trim();
   if (!token) throw new Error(`${tokenFile} is empty.`);
@@ -540,8 +537,7 @@ export const SAME_EVENT_MS = 15_000;
 // and the negative-only execution_current observation never admit a job.
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
-// Whimwren 改名 B7 第 3 步：App 5368905 的写侧已改发新名，这里只认新名，旧名 kooyumi-work-admission 不再认
-// （与 scripts/ci/whimwren-work-admission.mjs 的 INDEPENDENT_ADMISSION_CHECKS 相同）。
+// The same list as INDEPENDENT_ADMISSION_CHECKS in scripts/ci/whimwren-work-admission.mjs.
 export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK]);
 const NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 
@@ -591,10 +587,9 @@ export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha
 
 // 丁′ (PLAN-cicd-endstate-v3-20261130 1.2, 2.2): the hosted admission, whimwren-admission-verified by the executor App 5164952,
 // is the PR head's admission too. Its external_id binds the PR (pr:<n>:run:<id>); the newest such check of this App on this head
-// for this PR decides. Keep the bindings identical to scripts/ci/whimwren-tree-reuse.mjs and .github/workflows/clued-admission.yml.
+// for this PR decides. Keep the bindings identical to scripts/ci/whimwren-tree-reuse.mjs and .github/workflows/whimwren-admission.yml.
 export const HOSTED_ADMISSION_APP_ID = 5164952;
 export const HOSTED_ADMISSION_CHECK = "whimwren-admission-verified";
-// Whimwren 改名 B7 第 3 步：托管准入检查名读侧只认新名，旧名 kooyumi-admission-verified 不再认。
 export const HOSTED_ADMISSION_CHECKS = Object.freeze([HOSTED_ADMISSION_CHECK]);
 export async function hostedAdmissionCheck(fetchImpl, token, repository, headSha, prNumber, since, observedAt = Date.now) {
   const checks = [];
@@ -658,25 +653,18 @@ async function residentStatusSaying(fetchImpl, token, repository, headSha) {
 // The workflows whose required checks the train needs on S (ADR 0018 §8):
 // every required check of main must succeed there, and ci-suites-windows is
 // one (D6 N1). Each reads its own member PR runs below.
-// B4 批三 PR-β（双认不变，规范名翻到新名）：新旧两条暂存工作流文件名都认（旧名到 B8 删）。
 const STAGING_WORKFLOWS = new Set(['.github/workflows/whimwren-required-tests.yml',
-  '.github/workflows/whimwren-required-tests-windows.yml',
-  '.github/workflows/clued-required-tests.yml',
-  '.github/workflows/clued-required-tests-windows.yml']);
+  '.github/workflows/whimwren-required-tests-windows.yml']);
 // Who may push the train's S (PLAN-cicd-endstate-v3-20261130 1.2, 丁′): the one list is TRAIN_LOGINS in
 // scripts/ci/whimwren-tree-reuse.mjs. Installed standalone and loaded from main, so this keeps a copy; a test compares the two.
-// Whimwren 改名（B7-1a）：身份以 App id 为主键（改名不改 id），login 只作兼容别名、新旧都认，旧名留到 B7-3/B8。
-// 新 login 按 config/whimwren-rename-map.json 的行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule
-// （clued-admission → whimwren-admission，clued-ci-checks-turing-20261018 → whimwren-ci-checks-turing-20261018，登录名带 [bot]）。
-export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', 'whimwren-ci-checks-turing-20261018[bot]',
-  'clued-admission[bot]', 'whimwren-admission[bot]']);
+// The App id is the identity; the login is only an alias of it.
+export const TRAIN_LOGINS = Object.freeze(['whimwren-ci-checks-turing-20261018[bot]',
+  'whimwren-admission[bot]']);
 // RUN.actor.id / triggering_actor.id 是 bot 用户 id（App 5164952 的 bot 337003645；App 5368905 的 bot 用户 id 仓内没有，未核实）。
 export const TRAIN_ACTOR_IDS = Object.freeze([337003645]);
 export const isTrainActor = (actor) => TRAIN_ACTOR_IDS.includes(actor?.id) || TRAIN_LOGINS.includes(actor?.login);
-// Whimwren 改名（B4）：仓库变量和准入环境先认新名，旧名兜底（映射表 b4-admission-variables）。旧名在 B4 收尾 PR 删。
-export const ADMISSION_STATE_VARIABLES = Object.freeze(['WHIMWREN_MERGE_ADMISSION_STATE', 'CLUED_MERGE_ADMISSION_STATE']);
-export const TRAIN_REPAIR_ACTOR_VARIABLES = Object.freeze(['WHIMWREN_TRAIN_REPAIR_ACTOR_ID', 'CLUED_TRAIN_REPAIR_ACTOR_ID']);
-// B4：旧环境 clued-admission 已于 2026-12-26 删除（用户批准），只读新环境 whimwren-admission。
+export const ADMISSION_STATE_VARIABLES = Object.freeze(['WHIMWREN_MERGE_ADMISSION_STATE']);
+export const TRAIN_REPAIR_ACTOR_VARIABLES = Object.freeze(['WHIMWREN_TRAIN_REPAIR_ACTOR_ID']);
 export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission']);
 const firstVariable = (variables, names) => names.map(name => variables.get(name)).find(value => value !== undefined);
 // Protocol 2 activates this protected Git ref before its first staging push.
@@ -690,8 +678,8 @@ export const TRAIN_STAGING_REFS = Object.freeze(TRAIN_STAGING_BRANCHES.map(branc
 export const TRAIN_GENERATION_REFS = Object.freeze(['refs/heads/whimwren-train/generation', 'refs/heads/clued-train/generation']);
 
 // Use the same environment-over-repository precedence as Native admission.
-// Only complete inventories establish the default normal mode. Either admission
-// environment may be missing (404), not both: the new one first, then the old one.
+// Only complete inventories establish the default normal mode. A missing
+// admission environment (404) leaves the inventory incomplete.
 async function stagingAdmissionConfig(fetchImpl, token, repository) {
   async function readScope(scope, { allowMissing = false } = {}) {
     const perPage = 30;
@@ -796,7 +784,7 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   };
   // Only the installed hook config selects protocol 2. A leftover ref cannot
   // change the protocol of an installation running the compatibility route.
-  const v2 = hookSetting(env, 'WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION', 'CLUED_MERGE_TRAIN_PROTOCOL_VERSION') === '2';
+  const v2 = hookSetting(env, 'WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION') === '2';
   const generation = v2 ? await readGeneration() : null;
   if (v2 && (!TRAIN_GENERATION_REFS.includes(generation?.ref) || generation?.object?.type !== 'commit'
     || !/^[a-f0-9]{40}$/.test(generation?.object?.sha ?? ''))) return refuse('train generation is unreadable');
@@ -1141,8 +1129,7 @@ export function forkRefusal(pr, repository) {
 // workflow is dispatched on the default branch and runs inputs.sha, a snapshot of a working tree nobody reviewed. It starts on
 // this runner only when every item holds, and a refusal names every item that does not:
 //   - the dispatch is on the default branch (the workflow's definition is the default branch's, not the snapshot's);
-//   - inputs.sha is a commit SHA and refs/heads/whimwren-test/<sha> of this repository points at it (no other ref admits; while
-//     the rename is in transition, the old refs/heads/clued-test/<sha> is read when the new ref does not exist);
+//   - inputs.sha is a commit SHA and refs/heads/whimwren-test/<sha> of this repository points at it (no other ref admits);
 //   - that commit holds App 5368905's whimwren-targeted-admission check: successful, its external_id a targeted admission id,
 //     of this run's event (the same window as the PR admission, SAME_EVENT_MS; an older admission is not replayed);
 //   - the repository is private (a public repository's snapshots go to hosted runners, §12.4);
@@ -1150,20 +1137,12 @@ export function forkRefusal(pr, repository) {
 // Who may ask for the admission is the service's rule, read from its node registration when it issues one: this hook
 // knows no node and no machine, so a node registered later is served with no change here.
 export const TARGETED_WORKFLOW = ".github/workflows/whimwren-targeted-tests.yml";
-// B4 批三 PR-β（双认不变，规范常量翻到新名）：定向测试工作流的旧文件名也认，到 B8 删。
-export const TARGETED_WORKFLOWS = Object.freeze([TARGETED_WORKFLOW, ".github/workflows/clued-targeted-tests.yml"]);
-// B4 批三 PR-β（双认不变，规范名翻到新名）：重套件工作流的旧文件名也认，到 B8 删。
-const REQUIRED_TESTS_WORKFLOWS = Object.freeze([".github/workflows/whimwren-required-tests.yml", ".github/workflows/clued-required-tests.yml"]);
-// Whimwren 改名 B7 第 3 步：定向准入检查只认新名 whimwren-targeted-admission（映射表 b4-check-names 的同类名前缀与 case_rule），
-// 旧名 kooyumi-targeted-admission 不再认。仓库里没有发这条检查的写侧，以后的写侧照新名发。
+const REQUIRED_TESTS_WORKFLOW = ".github/workflows/whimwren-required-tests.yml";
+// No writer of this check is in the repository yet.
 export const TARGETED_ADMISSION_CHECK = "whimwren-targeted-admission";
 export const TARGETED_ADMISSION_CHECKS = Object.freeze([TARGETED_ADMISSION_CHECK]);
-// Whimwren 改名 B4：快照引用的新前缀 whimwren-test/（scripts/ci/targeted-remote.mjs 的 REF_PREFIX，已只推新名）先读；
-// 新引用不存在时再读旧前缀 clued-test/（targeted-remote.mjs 的 LEGACY_REF_PREFIX），过渡期双认，到 B8 删旧名。
-// 先存在的那个引用定结论：它须是提交、且指向 inputs.sha。
+// The same prefix as REF_PREFIX in scripts/ci/targeted-remote.mjs. The ref must be a commit and point at inputs.sha.
 export const TARGETED_REF_PREFIX = "refs/heads/whimwren-test/";
-export const LEGACY_TARGETED_REF_PREFIX = "refs/heads/clued-test/";
-export const TARGETED_REF_PREFIXES = Object.freeze([TARGETED_REF_PREFIX, LEGACY_TARGETED_REF_PREFIX]);
 const TARGETED_ADMISSION_KIND = { name: TARGETED_ADMISSION_CHECK, names: TARGETED_ADMISSION_CHECKS, namesPullRequest: false,
   externalId: /^independent-ci:targeted-admission:v1:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/ };
 async function targetedAdmission({ env, fetchImpl, readFile, now, repository, defaultBranch, token, run, runId, result }) {
@@ -1177,13 +1156,11 @@ async function targetedAdmission({ env, fetchImpl, readFile, now, repository, de
   if (!sha) {
     why.push("inputs.sha is not a 40-character commit SHA");
   } else {
-    let ref = null;
-    for (const prefix of TARGETED_REF_PREFIXES) {
-      const name = `${prefix}${sha}`;
-      const read = await github(fetchImpl, token, `/repos/${repository}/git/ref/${name.slice("refs/".length)}`, { allowMissing: true });
-      if (read && !Array.isArray(read) && read.ref === name) { ref = read; snapshotRef = name; break; }
-    }
-    if (!ref) why.push(`${TARGETED_REF_PREFIXES.map((prefix) => `${prefix}${sha}`).join(" or ")} does not exist`);
+    const name = `${TARGETED_REF_PREFIX}${sha}`;
+    const read = await github(fetchImpl, token, `/repos/${repository}/git/ref/${name.slice("refs/".length)}`, { allowMissing: true });
+    const ref = read && !Array.isArray(read) && read.ref === name ? read : null;
+    if (ref) snapshotRef = name;
+    if (!ref) why.push(`${name} does not exist`);
     else if (ref.object?.type !== "commit") why.push(`${snapshotRef} is not a commit`);
     else if (ref.object.sha !== sha) why.push(`${snapshotRef} points at ${ref.object.sha}`);
     const since = Date.parse(run && run.created_at);
@@ -1228,10 +1205,10 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
   now = () => Date.now(), timeoutSignal = null }) {
   const fetchImpl = hookReads({ env, fetchImpl: rawFetch, sleep, now, timeoutSignal });
   const result = { allow: false, reason: "", event: env.GITHUB_EVENT_NAME ?? "", ref: env.GITHUB_REF ?? "", workflow: null };
-  const repository = hookSetting(env, "WHIMWREN_RUNNER_HOOK_REPOSITORY", "CLUED_RUNNER_HOOK_REPOSITORY");
-  const defaultBranch = hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH", "CLUED_RUNNER_HOOK_DEFAULT_BRANCH") || "main";
+  const repository = hookSetting(env, "WHIMWREN_RUNNER_HOOK_REPOSITORY");
+  const defaultBranch = hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH") || "main";
   const mainRef = `refs/heads/${defaultBranch}`;
-  if (!repository) throw new Error("WHIMWREN_RUNNER_HOOK_REPOSITORY (or the old CLUED_RUNNER_HOOK_REPOSITORY) is not set on this runner.");
+  if (!repository) throw new Error("WHIMWREN_RUNNER_HOOK_REPOSITORY is not set on this runner.");
   if (env.GITHUB_REPOSITORY !== repository) {
     result.reason = `repository ${env.GITHUB_REPOSITORY} is not ${repository}`;
     return result;
@@ -1245,9 +1222,9 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
     TRAIN_LOGINS.includes(env.GITHUB_ACTOR)) {
     return stagingAdmission({ env, fetchImpl, readFile, now, sleep, repository, defaultBranch, workflow, result });
   }
-  const requiredDispatch = event === 'workflow_dispatch' && REQUIRED_TESTS_WORKFLOWS.includes(workflow);
+  const requiredDispatch = event === 'workflow_dispatch' && workflow === REQUIRED_TESTS_WORKFLOW;
   // A dispatch on main starts as main does, except the two workflows that run a commit named in their inputs.
-  const targetedDispatch = event === 'workflow_dispatch' && TARGETED_WORKFLOWS.includes(workflow);
+  const targetedDispatch = event === 'workflow_dispatch' && workflow === TARGETED_WORKFLOW;
   if (MAIN_EVENTS.has(event) && result.ref === mainRef && !requiredDispatch && !targetedDispatch) {
     // Re-review 7, m1: pull_request_target runs on the default branch's ref
     // whatever the pull request's base, and a workflow may check out that
@@ -1391,7 +1368,7 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
     }
     let repair = { ok: true, why: "" };
     if (native.admitted && live && runnerAttempt > 1) {
-      if (!REQUIRED_TESTS_WORKFLOWS.includes(workflow)) {
+      if (workflow !== REQUIRED_TESTS_WORKFLOW) {
         repair = await earlierAttemptsRanNothing(fetchImpl, token, repository, runId, runnerAttempt);
       } else if (run.head_sha !== pr.head.sha || run.path !== workflow || run.event !== "pull_request") {
         repair = { ok: false, why: "the run does not bind this workflow and PR head" };
@@ -1426,9 +1403,9 @@ export async function decideWithCurrentEpoch(options) {
   const fetchImpl = hookReads({ env, fetchImpl: options.fetchImpl, sleep, now, timeoutSignal });
   const result = await decide({ ...options, fetchImpl });
   if (!result.allow || (MAIN_EVENTS.has(env.GITHUB_EVENT_NAME) && env.GITHUB_REF ===
-    `refs/heads/${hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH", "CLUED_RUNNER_HOOK_DEFAULT_BRANCH") || "main"}`)) return result;
-  const repository = hookSetting(env, "WHIMWREN_RUNNER_HOOK_REPOSITORY", "CLUED_RUNNER_HOOK_REPOSITORY");
-  const defaultBranch = hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH", "CLUED_RUNNER_HOOK_DEFAULT_BRANCH") || "main";
+    `refs/heads/${hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH") || "main"}`)) return result;
+  const repository = hookSetting(env, "WHIMWREN_RUNNER_HOOK_REPOSITORY");
+  const defaultBranch = hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH") || "main";
   const token = await readToken({ env, fetchImpl, readFile, now, repository });
   // Whimwren 改名 B5-T1 过渡：应用目录将从 apps/clued-cloud 整体挪到 apps/whimwren-cloud。先读旧位置（挪动前只这一次请求），
   // 默认分支上没有（404）再读新位置；两个位置都没有时照旧拒绝。收尾（B8）时改成只读新位置。
@@ -1476,7 +1453,7 @@ export async function decideWithCurrentEpoch(options) {
 // options.sourceSha256: the sha256 of the bytes this hook runs from, given by the loader that read them from main (a hook it runs
 // from memory has no file of its own); without it, this file's own bytes.
 export async function main(env = process.env, fetchImpl = globalThis.fetch, { sourceSha256 = null } = {}) {
-  const enforce = /^(1|true|on|enabled)$/i.test(hookSetting(env, "WHIMWREN_RUNNER_HOOK_ENFORCE", "CLUED_RUNNER_HOOK_ENFORCE"));
+  const enforce = /^(1|true|on|enabled)$/i.test(hookSetting(env, "WHIMWREN_RUNNER_HOOK_ENFORCE"));
   let result;
   try {
     result = await decideWithCurrentEpoch({ env, fetchImpl });

@@ -20,7 +20,7 @@
 | 认领释放／Task 完成 | 当前投影立即不可执行，走原撤回；保留关系历史，不把释放当完成，也不自动重开 Task。 |
 | 拆成两个 PR／合成新 PR | 都按新 PR 首次授权绑定单个 Task；不记录 lineage、不汇集 Task。该 Task 的认领必须覆盖新 PR 全部变更。 |
 
-**只替换一个读取来源。** poller／companion 的发现与换认领重评、`full-admission` v1/v2、`clued-work-admission` 的准入／发布／adopt／清槽、train、merge-slot／merge-executor、guard／repush-preflight 全部改读同一 Native PR 查询结果，删掉各自正文／commit 回退和默认 global。已绑定无有效认领时明确等待；别人的绑定、写集不覆盖等真冲突明确报原因。权限撤销、未知状态及所有现行安全拒绝仍保留。
+**只替换一个读取来源。** poller／companion 的发现与换认领重评、`full-admission` v1/v2、`whimwren-work-admission` 的准入／发布／adopt／清槽、train、merge-slot／merge-executor、guard／repush-preflight 全部改读同一 Native PR 查询结果，删掉各自正文／commit 回退和默认 global。已绑定无有效认领时明确等待；别人的绑定、写集不覆盖等真冲突明确报原因。权限撤销、未知状态及所有现行安全拒绝仍保留。
 
 **必须改的契约与迁移。** 一张私有关系表及租户访问校验；扩展 `authorize_head` 输入／原子绑定语义，新增受现有 CI 身份保护的按 PR 读取能力。旧单值 `bound_pr` 的“同 claim 只能一个 PR”检查及清槽／撤回查询须一并改读关系表，不能留下第二份真相。历史仅凭唯一可信绑定回执自动迁入。保持现有单 claim 准入、sameClaimGeneration、逐 head 授权、队列及发布检查；保持安装 repository/config.scope，越界报 `scope_not_served`，不自动扩权。Source／Worker／契约须受审后继与闭包验收；无必须改冻结升级器的依据，不改账户、密钥存储或安装通道。
 

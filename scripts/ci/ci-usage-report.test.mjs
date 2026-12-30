@@ -348,11 +348,11 @@ test("measurement App preflight: simultaneous reads wait for the first quota; th
   }
 });
 
-// Whimwren rename: until the delete-old-names change, the old CLUED_MEASURE_APP_* names still configure the App.
-test("measurement App: the old CLUED_MEASURE_APP_ID / _KEY names still mint the App token", async () => {
+// Whimwren rename: until the delete-old-names change names still configure the App.
+test("measurement App: the old WHIMWREN_MEASURE_APP_ID / _KEY names still mint the App token", async () => {
   const fetchImpl = async (url) => url.endsWith("/installation")
     ? new Response(JSON.stringify({ id: 77 }), { status: 200 }) : new Response(JSON.stringify({ token: "app-token" }), { status: 201 });
-  const env = { CLUED_MEASURE_APP_ID: "4242", CLUED_MEASURE_APP_KEY: APP_KEY, GITHUB_REPOSITORY: REPO };
+  const env = { WHIMWREN_MEASURE_APP_ID: "4242", WHIMWREN_MEASURE_APP_KEY: APP_KEY, GITHUB_REPOSITORY: REPO };
   assert.deepEqual(await measureToken({ env, fetchImpl, now: () => 0 }), { token: "app-token", source: "app", reason: null });
 });
 
@@ -663,7 +663,7 @@ test("the workflow: main-only read-only measurement App", () => {
   for (const name of ["Restore and save the per-run job cache", "Measure CI usage"])
     assert.ok(text.includes(`- name: ${name}\n`));
   assert.doesNotMatch(text, /R9|r9-|qualify_clock_reader/, "R9 and the clock reader qualification are gone");
-  assert.doesNotMatch(text, /secrets\.CLUED_ADMISSION_(?:CLUED_TOKEN|APP_KEY)/);
+  assert.doesNotMatch(text, /secrets\.WHIMWREN_ADMISSION_(?:WHIMWREN_TOKEN|APP_KEY)/);
   assert.match(text, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
   assert.deepEqual([...text.matchAll(/runs-on: (.+)/g)].map((match) => match[1]), ["ubuntu-latest"]);
   assert.match(text, /ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}\n {10}persist-credentials: false/);

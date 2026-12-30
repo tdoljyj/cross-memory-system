@@ -18,7 +18,7 @@ def enroll(registry, node_id, root):
     m.require(root.is_absolute() and root == root.resolve() and len(root.parts) >= 3, "ROOT_PATH")
     m.require(not root.exists(), "ENROLL_ROOT_MUST_BE_NEW")
     # Credentials, receipts and diagnostic logs are outside the four disposable roots.
-    binding = {"schema": "clued.cache-node/1", "node_id": node_id, "state_root": str(root / "state"),
+    binding = {"schema": "whimwren.cache-node/1", "node_id": node_id, "state_root": str(root / "state"),
         "caches": {name: {"profile": name, "root": str(root / name)} for name in ("npm", "pip", "job-temp", "generic")}}
     manager = m.Manager(registry, binding)
     m.private_dir(root)

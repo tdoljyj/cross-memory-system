@@ -92,7 +92,7 @@ async function fixture(t, active = true) {
       slotUntil: time + 3600000, observedAt: Date.now() });
     if (!active) return facts;
     delete facts.observationSha256;
-    const body = { ...facts, contract: 'clued.independent-ci.full-admission/3', executionPolicy: 'active', guarded: true,
+    const body = { ...facts, contract: 'whimwren.independent-ci.full-admission/3', executionPolicy: 'active', guarded: true,
       publicationRequired: true, headAuthorizationId };
     return { ...body, observationSha256: digest(body) };
   }};
@@ -293,7 +293,7 @@ test('片2返修2：完整准入的计量请求固定在领用代次，迟到旧
     return createFullAdmissionPortV2({ protectedConfig: config, clock: f.clock.now,
       tokenProvider: async () => ({ githubToken: 'fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'),
         ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
-      modeProvider: async () => ({ complete: true, repository: job.repo, variable: 'CLUED_MERGE_ADMISSION_STATE',
+      modeProvider: async () => ({ complete: true, repository: job.repo, variable: 'WHIMWREN_MERGE_ADMISSION_STATE',
         source: 'github-repository-variables', exists: false, observedAt: observedAt(), proofRef: 'fixture' }),
       recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: observedAt(),
         observationRef: 'fixture', recorder: { newId: randomUUID, record() {} } }),

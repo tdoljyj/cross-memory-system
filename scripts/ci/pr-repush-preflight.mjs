@@ -5,7 +5,7 @@
 // --head is the local head about to be pushed; the remote PR may still name an older head.
 // GitHub supplies the actual PR/base/target metadata. Native alone supplies Task,
 // scope and current claim; an omitted --scope is unknown, never global.
-// Existing WHIMWREN_CONTEXT_READ_TOKEN (old name CLUED_CONTEXT_READ_TOKEN) and public Supabase configuration supply the
+// Existing WHIMWREN_CONTEXT_READ_TOKEN and public Supabase configuration supply the
 // authorized read transport. This script never reads Host credentials or lease keys.
 //
 // Exit 0: binding check passed, NOT execution admission.
@@ -18,7 +18,7 @@
 // --claim is diagnostic only. --body-governs is accepted as deprecated, without authority.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolvePullRequestBinding, cluedRpc } from './whimwren-work-admission.mjs';
+import { resolvePullRequestBinding, whimwrenRpc } from './whimwren-work-admission.mjs';
 import { collectPRPaths, planPRWriteSet } from './whimwren-pr-write-set.mjs';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -103,11 +103,8 @@ export async function main(argv = process.argv.slice(2), ports = defaultPorts, o
     if (parsed.error) { err.write(parsed.error + '\n' + USAGE + '\n'); return 2; }
     const { args } = parsed;
     if (args.bodyGoverns) out.write('DEPRECATED: --body-governs has no authority; PR prose is not used.\n');
-    const given = ports.env ?? {};
-    // Whimwren 改名 B4：先认 WHIMWREN_CONTEXT_READ_TOKEN（非空就用），没有再认旧的 CLUED_CONTEXT_READ_TOKEN。准入脚本
-    // （resolvePullRequestBinding、cluedRpc）这一版只认旧名，所以交给它的环境把读到的值放在旧名下。
-    const readToken = given.WHIMWREN_CONTEXT_READ_TOKEN || given.CLUED_CONTEXT_READ_TOKEN;
-    const env = readToken ? { ...given, CLUED_CONTEXT_READ_TOKEN: readToken } : given;
+    const env = ports.env ?? {};
+    const readToken = env.WHIMWREN_CONTEXT_READ_TOKEN;
     if (typeof readToken !== 'string' || !readToken.trim()
       || typeof ports.fetchImpl !== 'function') {
       err.write('UNCONFIRMED: authorized Native read transport is unavailable; binding was not checked.\n'); return 2;
@@ -144,7 +141,7 @@ export async function main(argv = process.argv.slice(2), ports = defaultPorts, o
       try {
         // A binding projection is identity only; obtain the ordinary Native
         // read's full live write_set before making a non-mutating union plan.
-        const response=await cluedRpc(ports.fetchImpl,env,ports.workspace,'whimwren_work_verify_v1',
+        const response=await whimwrenRpc(ports.fetchImpl,env,ports.workspace,'whimwren_work_verify_v1',
           {scope:binding.scope,claim_id:binding.claim.claim_id});
         const current=response.body?.claim;
         if(response.status!==200||response.body?.status!=='ok'||response.body?.verdict!=='ADMITTED'

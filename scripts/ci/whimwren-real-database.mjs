@@ -1,5 +1,5 @@
 // The real database checks of the required migration-verify (PLAN-g4-red-merged-20261125 §2.2, Task 4432ee9b): the three
-// checks only clued-g4-database.yml ran, on one isolated Supabase database, as the last command of production-schema
+// checks only whimwren-g4-database.yml ran, on one isolated Supabase database, as the last command of production-schema
 // (ci-required-selection.mjs). It runs from apps/whimwren-cloud:
 //
 //   node ../../scripts/ci/whimwren-real-database.mjs [--observe] <backup test files...>
@@ -9,7 +9,7 @@
 //    chain through whimwren-local-migrate.mjs as production does. The database alone is a hard prerequisite (ruling 11-25 B2):
 //    should it not pass, the plan goes back to planning; the start is not widened to the whole local stack.
 // 2. The checks, each printing one line "real-database: <check> ran: ..." once it has run: plpgsql_check lint and the
-//    pgTAP files, as clued-g4-database.yml runs them (Supabase CLI 2.115.0), and the PostgreSQL 17 backup coverage test
+//    pgTAP files, as whimwren-g4-database.yml runs them (Supabase CLI 2.115.0), and the PostgreSQL 17 backup coverage test
 //    (the files named on the command line) on the same image digest.
 // 3. --cleanup, whatever failed, and the checkout's config.toml restored. On a GitHub-hosted runner (RUNNER_ENVIRONMENT
 //    exactly github-hosted, which test-env.mjs passes) the cleanup is skipped: the docker containers and volumes are read by
@@ -40,11 +40,11 @@ import { cloudAppPath } from './cloud-app.mjs';
 export const INFRASTRUCTURE = 'real_database_infrastructure:';
 const FAILURE = 'real_database:';
 export const CHECKS = Object.freeze(['lint', 'pgtap', 'backup']);
-// The commands of clued-g4-database.yml, word for word, but the start: the database alone.
+// The commands of whimwren-g4-database.yml, word for word, but the start: the database alone.
 export const START = 'supabase db start';
 export const LINT = 'supabase db lint --local --schema public,whimwren_private --level error --fail-on error';
 export const PGTAP = 'supabase test db supabase/tests/m1_runtime_contracts.test.sql supabase/tests/m1_legacy_mapping.test.sql --local';
-// The PostgreSQL 17 image of clued-g4-database.yml's backup step: one digest, from Docker Hub or its ECR mirror.
+// The PostgreSQL 17 image of whimwren-g4-database.yml's backup step: one digest, from Docker Hub or its ECR mirror.
 const DIGEST = 'sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929';
 export const BACKUP_IMAGES = Object.freeze([`postgres@${DIGEST}`, `public.ecr.aws/docker/library/postgres@${DIGEST}`]);
 export const PULL_ATTEMPTS = 3;

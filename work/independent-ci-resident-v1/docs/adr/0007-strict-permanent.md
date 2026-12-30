@@ -40,6 +40,6 @@ strict 关着时，一条旧绿可能让一棵没测过的树合进 main。为�
 - 装包不再清零任何前提，开车也不再被全量扫描挡住。测试里开车后约 180 秒（模拟时间）出绿。
 - 车头落后 main（BEHIND）时 GitHub 不会合入，需要有人把 main 合进 PR。
   - 现在：由持有者自己合，PR 页面提示 `FRONT_NEEDS_MAIN_MERGE`。
-  - 已决定、尚未实现：重新启用合并执行器，只给 BEHIND 的车头做 update-branch，受保护层暂不自动更新。它用 clued-admission App 5164952，这个 App 已有 `contents: write`。
+  - 已决定、尚未实现：重新启用合并执行器，只给 BEHIND 的车头做 update-branch，受保护层暂不自动更新。它用 whimwren-admission App 5164952，这个 App 已有 `contents: write`。
 - 每次 main 移动，后面的 PR 都要合一次 main。这是 strict 的固有代价，长远由 bors 式列车解决（[ADR 0010](0010-bors-preauthorized.md)）。
 - 回退：一次 UAC 把策略写成 `train.sweep: "gate"`。

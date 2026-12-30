@@ -12,8 +12,8 @@ import { REQUIRED_CHECK_NAMES } from '../src/independent-control-checks-v2/train
 export const APP = 5368905, ACTIONS = 15368, ADMISSION_APP = 5164952;
 export const MAIN_RULESET = 24182890, SCAFFOLD_RULESET = 27843120;
 export const SIX = Object.freeze([...REQUIRED_CHECK_NAMES]);
-export const FOUR = Object.freeze(['ci-suites', 'ci-suites-windows', 'clued-cloud-tests', 'migration-verify']);
-export const HOSTED = Object.freeze(['hosted-ci-suites', 'hosted-clued-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks', 'hosted-trivy',
+export const FOUR = Object.freeze(['ci-suites', 'ci-suites-windows', 'whimwren-cloud-tests', 'migration-verify']);
+export const HOSTED = Object.freeze(['hosted-ci-suites', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks', 'hosted-trivy',
   'hosted-contract-placement']);
 export const ADMISSION = 'whimwren-admission-verified';
 // The scaffold's admission entry: live, whimwren-work-admission pinned to this App; the variant, pinned to another App.

@@ -13,7 +13,7 @@ import {gzipSync} from 'node:zlib';
 import {decodeSourceHistoryFixture,loadSourceHistoryFixture} from './hosted-migration-source-history.fixture.mjs';
 import {createNaturalRecorder,formatNaturalPayload,observeEvaluation,admissionEnvelopeInput,operationEnvelopeInput,observeMutation,exportNaturalArtifact,readNaturalArtifact,NATURAL_EVENT_SCHEMA} from './merge-admission-source-producer.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url)),stage=path.resolve(here,'../..');
-const repo=process.env.CLUED_PRODUCER_TEST_REPO_ROOT??stage;
+const repo=process.env.WHIMWREN_PRODUCER_TEST_REPO_ROOT??stage;
 // Compare the integrated workflow against the real, immutable parent source,
 // not a private adjacent checkout or this same already-patched workflow.
 const ORIGINAL_WORKFLOW_BASE='b8d021ad974890d77801ed33ae8a8ff3eda80b68';
@@ -102,9 +102,9 @@ test('self-contained installed runner patch emits only pre-job permission and pr
   assert.match(file,/return enforce \? 1 : 0/);assert.ok(!file.includes('merge-admission-source-producer.mjs'));
 });
 
-const tempFixture=()=>{const directory=fs.mkdtempSync(path.join(os.tmpdir(),'clued-natural-source-test-'));
+const tempFixture=()=>{const directory=fs.mkdtempSync(path.join(os.tmpdir(),'whimwren-natural-source-test-'));
   return {directory,dispose(){const actual=fs.realpathSync(directory);assert.equal(path.dirname(actual),fs.realpathSync(os.tmpdir()));
-    assert.ok(path.basename(actual).startsWith('clued-natural-source-test-'));fs.rmSync(actual,{recursive:true});}};};
+    assert.ok(path.basename(actual).startsWith('whimwren-natural-source-test-'));fs.rmSync(actual,{recursive:true});}};};
 test('actual local file streams export a sealed same-attempt packet and refuse cross-attempt or caller authority',()=>{
   const f=tempFixture();try{
     const e={...env,GITHUB_WORKSPACE:f.directory},r=createNaturalRecorder({env:e,sourceUrl:import.meta.url,
@@ -124,8 +124,8 @@ test('B4 rename: an exported packet is read under the new artifact, event and se
       sourcePath:'scripts/ci/whimwren-work-admission.mjs',readCheckout:()=>base,now:()=>at});
     r.record('admission_final',{completion:'returned',outcome:{pr_ref:'tdoljyj/cross-memory-system#727'}});r.finish();
     const result=exportNaturalArtifact({env:e,expected:['admission'],now:()=>at}),p=JSON.parse(fs.readFileSync(result.filename,'utf8'));
-    const renamed=structuredClone(p);renamed.schema=renamed.schema.replace(/^clued\./,'whimwren.');
-    for(const x of [...renamed.events,...renamed.sessions])x.schema=x.schema.replace(/^clued\./,'whimwren.');
+    const renamed=structuredClone(p);renamed.schema=renamed.schema.replace(/^whimwren\./,'whimwren.');
+    for(const x of [...renamed.events,...renamed.sessions])x.schema=x.schema.replace(/^whimwren\./,'whimwren.');
     assert.equal(renamed.schema,'whimwren.merge-admission-natural-artifact/1');
     assert.equal(renamed.events[0].schema,'whimwren.merge-admission-natural-source-event/1');
     for(const packet of [p,renamed])assert.equal(readNaturalArtifact(JSON.stringify(packet),p.identity).status,'NATURAL_ARTIFACT_DATA_CANDIDATE');
@@ -138,7 +138,7 @@ test('open, missing-producer, unknown-selection and corrupt streams retain expli
     r.record('batch_candidate',{selection_state:'unknown',reason_code:'SELECTION_READ_FAILED'});
     const first=exportNaturalArtifact({env:e,expected:['admission','slot']});assert.ok(first.local_stream.known_gaps.includes('PRODUCER_SESSION_NOT_CLOSED'));
     assert.ok(first.local_stream.known_gaps.includes('EXPECTED_PRODUCER_MISSING:slot'));assert.ok(first.local_stream.known_gaps.includes('BATCH_SELECTION_UNKNOWN'));
-    const dir=path.join(f.directory,'.clued-r9-source-events','42-1-admission'),stream=fs.readdirSync(dir).find(n=>n.endsWith('.jsonl'));
+    const dir=path.join(f.directory,'.whimwren-r9-source-events','42-1-admission'),stream=fs.readdirSync(dir).find(n=>n.endsWith('.jsonl'));
     fs.appendFileSync(path.join(dir,stream),'TRUNCATED');const broken=exportNaturalArtifact({env:e,expected:['admission']});
     assert.equal(broken.status,'ARTIFACT_GAP_WITNESS');const p=JSON.parse(fs.readFileSync(broken.filename));assert.equal(p.events,null);assert.equal(p.population_count,null);
   }finally{f.dispose();}
@@ -151,9 +151,9 @@ test('original mutation exceptions keep the exception and produce an explicit no
 test('actual App posting failures are preserved as failures and projected without raw errors',async()=>{
   const events=[],r=recorder(e=>events.push(e)),key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
   const result=await appCheck({env:{...env,ADMISSION_HEAD_SHA:head,ADMISSION_PR_NUMBER:'727',ADMISSION_OUTCOME:'failure',
-    CLUED_ADMISSION_APP_ID:'5164952',CLUED_ADMISSION_APP_PRIVATE_KEY:key},observation_recorder:r,
+    WHIMWREN_ADMISSION_APP_ID:'5164952',WHIMWREN_ADMISSION_APP_PRIVATE_KEY:key},observation_recorder:r,
     fetchImpl:async()=>{throw Error('SECRET provider exception');}});
-  // 块 C 起准入不再发 kooyumi-merge-slot，只剩 clued-admission-verified 这一条。
+  // 块 C 起准入不再发 whimwren-merge-slot，只剩 whimwren-admission-verified 这一条。
   assert.equal(result.posted,false);assert.equal(events.filter(e=>e.kind==='app_check').length,1);
   assert.ok(events.every(e=>e.payload.posting_state==='post_failed'));assert.ok(!JSON.stringify(events).includes('SECRET'));
 });
@@ -171,7 +171,7 @@ test('actual publication begin/finish evidence survives the recorder and binds N
           input.action==='publication_begin'?{verdict:'ADMITTED',publication_id:pub,receipt_id:begin,execution_epoch:3}:
           {status:'committed',receipt_id:finish,execution_epoch:3,must_revoke:revoked};}
       else if(url.endsWith('/pulls/727'))body={number:727,state:'open',draft:false,head:{sha:head,repo:{full_name:env.GITHUB_REPOSITORY}},
-        base:{sha:base,ref:'main',repo:{full_name:env.GITHUB_REPOSITORY,default_branch:'main'}},changed_files:1,body:`Clued-Work-Claim: ${claim}`};
+        base:{sha:base,ref:'main',repo:{full_name:env.GITHUB_REPOSITORY,default_branch:'main'}},changed_files:1,body:`Whimwren-Work-Claim: ${claim}`};
       else if(url.includes('/pulls/727/files?'))body=[{filename:'docs/test.md',status:'modified'}];
       else if(url.endsWith('/installation'))body={id:99};
       else if(url.endsWith('/access_tokens'))body={token:'mock-app-only'};
@@ -180,9 +180,9 @@ test('actual publication begin/finish evidence survives the recorder and binds N
       else throw Error('Unexpected mocked original publication request');
       return Response.json(body);
     };
-    const result=await postAppCheck({env:{...env,GITHUB_TOKEN:'mock-gh-only',CLUED_CONTEXT_READ_TOKEN:'mock-binding-only',
-      CLUED_SUPABASE_URL:'https://supabase.test',CLUED_SUPABASE_PUBLISHABLE_KEY:'mock-public',CLUED_ADMISSION_APP_ID:'5164952',
-      CLUED_ADMISSION_APP_PRIVATE_KEY:key,ADMISSION_OUTCOME:'success'},headSha:head,prNumber:727,success:true,title:'test',summary:'test',
+    const result=await postAppCheck({env:{...env,GITHUB_TOKEN:'mock-gh-only',WHIMWREN_CONTEXT_READ_TOKEN:'mock-binding-only',
+      WHIMWREN_SUPABASE_URL:'https://supabase.test',WHIMWREN_SUPABASE_PUBLISHABLE_KEY:'mock-public',WHIMWREN_ADMISSION_APP_ID:'5164952',
+      WHIMWREN_ADMISSION_APP_PRIVATE_KEY:key,ADMISSION_OUTCOME:'success'},headSha:head,prNumber:727,success:true,title:'test',summary:'test',
       observation_recorder:r,fetchImpl});
     assert.equal(result.posted,true);assert.equal(patches,revoked?1:0);assert.equal(result.conclusion,revoked?'failure':'success');
     assert.equal(posted.external_id,`pr:727:run:42:publication:${pub}`);
@@ -190,8 +190,8 @@ test('actual publication begin/finish evidence survives the recorder and binds N
     assert.ok(!JSON.stringify(events).includes('mock-binding-only'));assert.ok(!JSON.stringify(events).includes('mock-app-only'));
     const native={repository:env.GITHUB_REPOSITORY,pr_number:727,head_sha:head,run_id:'42',run_attempt:1,
       native_pr:{number:727,head_sha:head,base_repository:env.GITHUB_REPOSITORY,base_ref:'main',default_branch:'main',state:'open',draft:false},
-      native_run:{id:'42',run_attempt:1,event:'pull_request_target',path:'.github/workflows/clued-work-admission.yml',head_sha:base,head_branch:'main',pull_requests:[727],status:'completed',conclusion:'success',run_started_at:at},
-      native_job:{id:'101',run_id:'42',run_attempt:1,name:'kooyumi-work-admission',status:'completed',conclusion:'success'}};
+      native_run:{id:'42',run_attempt:1,event:'pull_request_target',path:'.github/workflows/whimwren-work-admission.yml',head_sha:base,head_branch:'main',pull_requests:[727],status:'completed',conclusion:'success',run_started_at:at},
+      native_job:{id:'101',run_id:'42',run_attempt:1,name:'whimwren-work-admission',status:'completed',conclusion:'success'}};
     const f={...observed,kind:'admission_final',source:{...observed.source,executed_checkout_sha:subject},payload:{entry:'required',final_decision_observed:true,head_sha:head,pr_ref:env.GITHUB_REPOSITORY+'#727',claim_id:null,verdict:'ADMITTED',admitted:true,reason_codes:[]}};
     const app={id:555,app:{id:5164952},name:'whimwren-admission-verified',head_sha:head,status:'completed',conclusion:result.conclusion,external_id:posted.external_id};
     const args={finalEvent:f,appEvent:observed,nativeIdentity:native,appNativeObservation:app,sourceCheckoutSha:subject};
@@ -206,7 +206,7 @@ test('actual publication begin/finish evidence survives the recorder and binds N
 });
 test('a known no-prior-green candidate records exclusion and a closed original reverify loop, without network use outside mocks',async()=>{
   const events=[],r=recorder(e=>events.push(e)),pr={number:727,draft:false,head:{sha:head},base:{sha:base,ref:'main',repo:{default_branch:'main',full_name:env.GITHUB_REPOSITORY}}};
-  const result=await reverify({env:{...env,GITHUB_TOKEN:'mock-only',CLUED_ADMISSION_APP_ID:'5164952',CLUED_ADMISSION_APP_PRIVATE_KEY:'mock-only'},
+  const result=await reverify({env:{...env,GITHUB_TOKEN:'mock-only',WHIMWREN_ADMISSION_APP_ID:'5164952',WHIMWREN_ADMISSION_APP_PRIVATE_KEY:'mock-only'},
     workspace:repo,observation_recorder:r,fetchImpl:async url=>Response.json(url.includes('/pulls?')?[pr]:{total_count:0,check_runs:[]})});
   assert.equal(result.errors.length,0);assert.deepEqual(events.map(e=>e.kind),['batch_initial','batch_candidate','batch_closing']);
   assert.equal(events[1].payload.reason_code,'NO_PRIOR_GREEN');assert.equal(events[0].payload.candidate_count,1);
@@ -215,7 +215,7 @@ test('a known no-prior-green candidate records exclusion and a closed original r
 const sha256=x=>createHash('sha256').update(x).digest('hex');
 const gitBlob=x=>createHash('sha1').update('blob '+Buffer.byteLength(x)+'\0').update(x).digest('hex');
 const subject='891ea2e7a68e0a3201b64a8fd173f4d50a4c18dc';
-const holderEnv={...env,CLUED_CONTEXT_READ_TOKEN:'fixture-native-read'};
+const holderEnv={...env,WHIMWREN_CONTEXT_READ_TOKEN:'fixture-native-read'};
 const holderFetch=(fetchImpl,pr)=>async(url,init={})=>{
   if(String(url).includes('/rest/v1/rpc/whimwren_work_verify_v1')){
     const input=JSON.parse(init.body).p_input,id='10000000-0000-4000-8000-000000000001',scope='project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
@@ -231,7 +231,7 @@ test('recorded holder entry refuses non-opt-in and changed live authority withou
   let calls=0;const fetchImpl=()=>{calls++;throw Error('NETWORK_FORBIDDEN');};
   assert.equal((await runRecordedHolderOperation({env:{},input:{},fetchImpl})).status,'REFUSED');assert.equal(calls,0);
   const pr={number:727,state:'open',draft:false,auto_merge:null,head:{sha:head},base:{ref:'main',sha:base,repo:{full_name:env.GITHUB_REPOSITORY,default_branch:'main'}},
-    body:'Clued-Work-Claim: 10000000-0000-4000-8000-000000000001\nClued-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f'};
+    body:'Whimwren-Work-Claim: 10000000-0000-4000-8000-000000000001\nWhimwren-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f'};
   const outcome=await runRecordedHolderOperation({env:{...holderEnv,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'owner',GITHUB_REPOSITORY_OWNER:'owner'},
     input:{measurement_opt_in:'true',measurement_operation:'update_branch',measurement_pr:'727',measurement_head:head},
     fetchImpl:holderFetch(async url=>{assert.ok(!url.includes('update-branch'));return Response.json(url.includes('/pulls/')?pr:{commit:{sha:base}});},pr),authorizeOperation:async()=>({valid:false})});
@@ -240,7 +240,7 @@ test('recorded holder entry refuses non-opt-in and changed live authority withou
 test('holder actual source entry records its own pre/request/real response/fresh post and never authenticates caller JSON',async()=>{
   const events=[],r=recorder(e=>events.push(e)),next='c'.repeat(40);let changed=false;const methods=[];
   const pr={number:727,state:'open',draft:false,auto_merge:null,head:{sha:head},base:{ref:'main',sha:base,repo:{full_name:env.GITHUB_REPOSITORY,default_branch:'main'}},
-    body:'Clued-Work-Claim: 10000000-0000-4000-8000-000000000001\nClued-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f'};
+    body:'Whimwren-Work-Claim: 10000000-0000-4000-8000-000000000001\nWhimwren-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f'};
   const fetchImpl=async(url,init={})=>{methods.push(init.method??'GET');
     if(url.endsWith('/update-branch')){changed=true;return Response.json({message:'accepted',head:'untrusted extra',token:'SECRET'},{status:202,headers:{'x-github-request-id':'provider:actual'}});}
     if(url.includes('/commits/'))return Response.json({sha:next,parents:[{sha:head},{sha:base}]});
@@ -256,7 +256,7 @@ test('holder actual source entry records its own pre/request/real response/fresh
 });
 test('holder 202 with unchanged actual fresh post stays unconfirmed, rather than inventing a success',async()=>{
   const events=[],r=recorder(e=>events.push(e)),pr={number:727,state:'open',draft:false,auto_merge:null,head:{sha:head},base:{ref:'main',sha:base,repo:{full_name:env.GITHUB_REPOSITORY,default_branch:'main'}},
-    body:'Clued-Work-Claim: 10000000-0000-4000-8000-000000000001\nClued-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f'};
+    body:'Whimwren-Work-Claim: 10000000-0000-4000-8000-000000000001\nWhimwren-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f'};
   const result=await runRecordedHolderOperation({env:{...holderEnv,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'owner',GITHUB_REPOSITORY_OWNER:'owner'},workspace:repo,
     input:{measurement_opt_in:'true',measurement_operation:'update_branch',measurement_pr:'727',measurement_head:head},observation_recorder:r,
     fetchImpl:holderFetch(async url=>Response.json(url.endsWith('/update-branch')?{message:'accepted'}:url.includes('/commits/')?{sha:head,parents:[{sha:base}]}:url.includes('/pulls/')?pr:{commit:{sha:base}},url.endsWith('/update-branch')?{status:202}:{}),pr),
@@ -264,8 +264,8 @@ test('holder 202 with unchanged actual fresh post stays unconfirmed, rather than
   assert.equal(result.confirmation,'NOT_YET_CHANGED');assert.equal(events.at(-1).payload.head_sha,head);
 });
 const targetScope={project_id:'0597aa60-9b98-4da6-a4ab-63d7705b632f',queue_ref:'merge:tdoljyj/cross-memory-system:main'};
-function sourceFixture(){const paths={script:'scripts/ci/whimwren-work-admission.mjs',workflow:'.github/workflows/clued-work-admission.yml',
-  reverify_workflow:'.github/workflows/clued-work-admission-reverify.yml',policy:'config/merge-admission-policy.json'};
+function sourceFixture(){const paths={script:'scripts/ci/whimwren-work-admission.mjs',workflow:'.github/workflows/whimwren-work-admission.yml',
+  reverify_workflow:'.github/workflows/whimwren-work-admission-reverify.yml',policy:'config/merge-admission-policy.json'};
   const bytes=Object.fromEntries(Object.entries(paths).map(([k,v])=>[k,fs.readFileSync(path.join(repo,v),'utf8')]));
   const s={grammar:'whimwren.work-admission.evaluate-observation/1',...Object.fromEntries(Object.entries(paths).flatMap(([k,v])=>[[k+'_path',v],[k+'_blob',gitBlob(bytes[k])]])),app_id:5164952};
   const execution={profiles_sha256:sha256(fs.readFileSync(path.join(repo,'scripts/ci/whimwren-gated-proof-profiles.json'))),

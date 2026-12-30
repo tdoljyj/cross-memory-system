@@ -79,7 +79,7 @@ $Gen2Name='gen-2';$Gen2FailedMax=3;$Gen1Root=$Root;$Gen1Receipt=$ReceiptPath;$Ge
 $ReviewedPrefix='refs/reviewed/';$TestPrefix='refs/whimwren-test/'
 # ADR 0019: the descriptor of a batch of several PRs (the resident engine-windows.mjs#batchChainSupported looks for this literal).
 $ChainContract='whimwren.independent-ci.resident-batch-descriptor/4';$ChainMembersMax=4
-$Common=@('-c','core.hooksPath=C:/nonexistent-clued-hooks','-c','core.fsmonitor=false','-c','gc.auto=0','-c','maintenance.auto=false',
+$Common=@('-c','core.hooksPath=C:/nonexistent-whimwren-hooks','-c','core.fsmonitor=false','-c','gc.auto=0','-c','maintenance.auto=false',
   '-c','fetch.writeCommitGraph=false','-c','protocol.allow=never','-c','protocol.https.allow=always','-c','init.templateDir=','-c','advice.defaultBranchName=false',
   '-c','http.lowSpeedLimit=1000','-c','http.lowSpeedTime=300')
 # The steps that talk to GitHub. A full build takes 40-283 s (receipts of 2026-10-23); the companion waits 30 minutes

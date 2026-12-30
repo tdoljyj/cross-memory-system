@@ -24,7 +24,7 @@
     - PR #522 合并（6f7f1ec0）；Owner 在 whimwren-prod SQL Editor 应用（2026-10-03，生产版本 `20261003144411`，连接器对 `drop index` 等确认超时，未能由 Agent 应用）。
   - 第二个 PR（PR #523，合并 697bab17，Worker 发布 run 37132984242）：
     - 开启页 `/work-claims/race`（`apps/whimwren-cloud/app/work-claims/race/page.tsx`，测试 `work-claim-race-ui.test.mjs`），从"我的授权"页进入：填任务、范围、份数（2–8）与共享资源（每行一个），预览里显示建议份数，确认后开启。页面直接以登录会话调 Native RPC，不经 Worker。
-    - 准入 workflow 加 `closed` 类型：原检查 job 跳过 `closed`；新 job `whimwren-work-adopt` 只在已合并时运行（base 分支当前代码、`whimwren-admission` 环境），`scripts/ci/clued-work-admission.mjs --mode adopt` 从 PR 正文（或 head 提交）读认领与范围，调 `whimwren_work_claim_adopt_v1(scope, pr_ref, merge_sha)`。没有认领尾注的 PR 不调用；不是份的 PR 得到 `no_copy_for_pr`，什么都不变；已被别份抢先得到 `copy_not_adopted`，只警告。
+    - 准入 workflow 加 `closed` 类型：原检查 job 跳过 `closed`；新 job `whimwren-work-adopt` 只在已合并时运行（base 分支当前代码、`whimwren-admission` 环境），`scripts/ci/whimwren-work-admission.mjs --mode adopt` 从 PR 正文（或 head 提交）读认领与范围，调 `whimwren_work_claim_adopt_v1(scope, pr_ref, merge_sha)`。没有认领尾注的 PR 不调用；不是份的 PR 得到 `no_copy_for_pr`，什么都不变；已被别份抢先得到 `copy_not_adopted`，只警告。
 （a42e0150）列车 v2 起合入结算只由列车 claim_adopt 与 webhook pr_end 做；GitHub whimwren-work-adopt 作业与 --mode adopt 已删。
     - Agent 合同 18：§1.7 加多份模式说明，错误表加 `copy_not_adopted`、`work_claim_copies_full`。
     - Worker 已发布，合同 18 经 `/whimwren-agent.md` 与 resume 的 `contract_version` 下发。

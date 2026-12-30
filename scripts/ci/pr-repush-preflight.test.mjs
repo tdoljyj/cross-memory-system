@@ -15,8 +15,8 @@ const SCOPE = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const HEAD = '378da6e1bfba2a46cb62203766d1827b4b86974f';
 const REMOTE_HEAD = '2'.repeat(40), BASE = 'b'.repeat(40);
 const ARGV = ['--repo', 'o/r', '--pr', '992', '--head', HEAD];
-const env = { CLUED_CONTEXT_READ_TOKEN: 'synthetic-read-binding-token', CLUED_SUPABASE_URL: 'https://native.fixture.invalid',
-  CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', GITHUB_REPOSITORY: 'unrelated/environment' };
+const env = { WHIMWREN_CONTEXT_READ_TOKEN: 'synthetic-read-binding-token', WHIMWREN_SUPABASE_URL: 'https://native.fixture.invalid',
+  WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', GITHUB_REPOSITORY: 'unrelated/environment' };
 const metadata = () => ({ number: 992, state: 'open', head: { sha: REMOTE_HEAD },
   base: { sha: BASE, ref: 'main', repo: { full_name: 'o/r' } } });
 const binding = (extra = {}) => ({
@@ -94,8 +94,8 @@ test('Native binding passes without prose, reads exact metadata and planned head
 });
 
 test('contradictory PR/body/commit trailers and deprecated body flag cannot change Native identity', async () => {
-  const pr = { ...metadata(), body: 'Clued-Work-Claim: ' + OLD + '\nClued-Work-Scope: global',
-    commitMessage: 'Clued-Work-Claim: ' + OLD };
+  const pr = { ...metadata(), body: 'Whimwren-Work-Claim: ' + OLD + '\nWhimwren-Work-Scope: global',
+    commitMessage: 'Whimwren-Work-Claim: ' + OLD };
   const r = await run([...ARGV, '--body-governs'], { pr });
   assert.equal(r.code, 0); assert.match(r.out, /DEPRECATED/);
   assert.match(r.out, new RegExp(CURRENT)); assert.doesNotMatch(r.out, new RegExp(OLD));
@@ -145,8 +145,8 @@ test('head authorization and handover waits are exit 3; current Task/claim confl
 });
 
 // Whimwren 改名 B4：只设新名 WHIMWREN_CONTEXT_READ_TOKEN 也能读；两个名字都设时新名优先（带去 Native 的是新名的令牌）。
-test('the read token is WHIMWREN_CONTEXT_READ_TOKEN first, the old CLUED_CONTEXT_READ_TOKEN as fallback', async () => {
-  const { CLUED_CONTEXT_READ_TOKEN: _old, ...rest } = env;
+test('the read token is WHIMWREN_CONTEXT_READ_TOKEN first', async () => {
+  const { WHIMWREN_CONTEXT_READ_TOKEN: _old, ...rest } = env;
   const onlyNew = await run(ARGV, { transportEnv: { ...rest, WHIMWREN_CONTEXT_READ_TOKEN: 'synthetic-new-name-token' } });
   assert.equal(onlyNew.code, 0, onlyNew.err); assert.equal(onlyNew.calls.length, 2);
   const seen = [];
@@ -156,7 +156,7 @@ test('the read token is WHIMWREN_CONTEXT_READ_TOKEN first, the old CLUED_CONTEXT
   assert.equal(await main(ARGV, f.ports, capture(), capture()), 0);
   const { createHash } = await import('node:crypto');
   const hash = (v) => createHash('sha256').update(v).digest('hex');
-  assert.ok(seen.length === 1 && seen[0].includes(hash('synthetic-new-name-token')) && !seen[0].includes(hash(env.CLUED_CONTEXT_READ_TOKEN)));
+  assert.ok(seen.length === 1 && seen[0].includes(hash('synthetic-new-name-token')) && !seen[0].includes(hash(env.WHIMWREN_CONTEXT_READ_TOKEN)));
   assert.equal((await run(ARGV, { transportEnv: { ...rest, WHIMWREN_CONTEXT_READ_TOKEN: '' } })).code, 2);
 });
 

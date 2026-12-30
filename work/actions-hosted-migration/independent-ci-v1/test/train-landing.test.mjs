@@ -358,7 +358,7 @@ test('双认：已登记 run.workflow 为新路径时读原生运行用新路径
   const NEW_WINDOWS = '.github/workflows/whimwren-required-tests-windows.yml';
   const checks = s7Green(S3);
   const rules = mainRules();
-  const providerChecks = checks.filter(c => c.app.id === 15368 && ['ci-suites', 'ci-suites-windows', 'clued-cloud-tests', 'migration-verify'].includes(c.name));
+  const providerChecks = checks.filter(c => c.app.id === 15368 && ['ci-suites', 'ci-suites-windows', 'whimwren-cloud-tests', 'migration-verify'].includes(c.name));
   const platformOf = name => name.endsWith('-windows') ? 'windows' : 'linux';
   const runIdOf = name => platformOf(name) === 'windows' ? 102 : 101;
   const baseRun = check => ({ testSha: S3, checkName: check.name, platform: platformOf(check.name), policyVersion: 'test',
@@ -1002,7 +1002,7 @@ test('N9: only the newest verdict on S counts; inconclusive checks do not fail t
 // with its ruleset) and this App's own bypass of each of those rulesets (GET /rulesets/{id}: current_user_can_bypass). Without
 // whimwren-train-landed the current path, whatever the bypass state; with it push only when every push condition reads back true.
 const MAIN_RS = 24182890, FF_RS = 27500001, ACTIONS = 15368;
-const FOUR = ['ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows'];
+const FOUR = ['ci-suites', 'whimwren-cloud-tests', 'migration-verify', 'ci-suites-windows'];
 function ruleState({ independent = true, trainLanded = true, mainCan = 'always', ffCan = 'never', trainApp = APP } = {}) {
   const checks = [...REQUIRED_CHECK_NAMES.map(context => ({ context, integration_id: APP })), ...(trainLanded ? [{ context: L.TRAIN_ONLY_CHECK, integration_id: trainApp }] : []),
     ...FOUR.map(context => ({ context, integration_id: ACTIONS }))];
