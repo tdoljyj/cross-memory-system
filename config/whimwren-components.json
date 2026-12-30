@@ -100,7 +100,7 @@
     {
       "id": "hook.work-claim-guard",
       "kind": "hook",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "description": "Claude Code work-claim hooks.",
       "root": "scripts/hooks",
       "files": [
@@ -109,6 +109,36 @@
       ],
       "version_marker": {
         "file": "whimwren_work_claim_guard.py",
+        "pattern": "__version__ = \"{version}\""
+      }
+    },
+    {
+      "id": "hook.lease-key",
+      "kind": "hook",
+      "version": "1.0.0",
+      "description": "Claude Code hooks that remind a session of its lease key and give it back after compaction.",
+      "root": "scripts/hooks",
+      "files": [
+        "whimwren_key_state.py",
+        "whimwren_key_reminder.py",
+        "whimwren_key_restore.py"
+      ],
+      "version_marker": {
+        "file": "whimwren_key_state.py",
+        "pattern": "__version__ = \"{version}\""
+      }
+    },
+    {
+      "id": "hook.decision-reminder",
+      "kind": "hook",
+      "version": "1.0.0",
+      "description": "Claude Code hook repeating unanswered new Owner decisions; never blocks.",
+      "root": "scripts/hooks",
+      "files": [
+        "whimwren_decision_reminder.py"
+      ],
+      "version_marker": {
+        "file": "whimwren_decision_reminder.py",
         "pattern": "__version__ = \"{version}\""
       }
     },
