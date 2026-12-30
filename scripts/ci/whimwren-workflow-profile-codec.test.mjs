@@ -123,7 +123,7 @@ function restoreRetiredExternal2(profiles,roleSpecs){
     catalogue.native617_pending_sources=structuredClone(saved.native617_pending_sources);
   }
 }
-const fixture=(text='name: codec-fixture\n')=>({schema:'clued.gated-proof-profiles/2',workflows:{
+const fixture=(text='name: codec-fixture\n')=>({schema:'whimwren.gated-proof-profiles/2',workflows:{
   '.github/workflows/fixture.yml':{source_yaml:text,workflow_blob:workflowBlob(text),source_sha256:hash(text)}}});
 const root=r=>r.workflows['.github/workflows/fixture.yml'];
 const bad=fn=>assert.throws(fn,e=>e?.message==='WORKFLOW_PROFILES_CODEC_INVALID'&&e.code==='WORKFLOW_PROFILES_CODEC_INVALID');
@@ -139,8 +139,8 @@ test('all original sources and complete successors roundtrip without losing byte
   const semantic=read(),wire=encodeWorkflowProfiles(semantic),text=serializeWorkflowProfiles(semantic);
   const decoded=parseWorkflowProfiles(Buffer.from(text));
   assert.deepEqual(decoded,semantic);
-  assert.equal(wire.schema,'clued.gated-proof-profiles/3');
-  assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
+  assert.equal(wire.schema,'whimwren.gated-proof-profiles/3');
+  assert.equal(decoded.schema,'whimwren.gated-proof-profiles/2');
   // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
   // Whimwren rename B4-3 registered one more G4 Source (5ad17c4b, the renamed file's bytes).
   // Whimwren 改名 B5-T2 registered five more (the gated workflows that resolve the cloud app directory).
@@ -454,6 +454,9 @@ test('all original sources and complete successors roundtrip without losing byte
   // B7（工件名与步骤名）：native617 派发改了步骤名和工件名、交接资格工作流改了工件名，两个目录摘要再重钉一次。
   // B4（准入令牌）：native617 派发改读 WHIMWREN_ADMISSION_TOKEN（一个发版内回退旧名），两个目录摘要再重钉一次
   // （External2 退役后这里比的是上面放回的退役前那一版）。
+  // Both catalogues carried the schema names from before the Whimwren rename.
+  original.schema='clued.gated-proof-profiles/2';
+  oldRoles.schema='clued.gated-proof-role-specs/2';
   assert.equal(roleDefinitionDigest(original),'d0518d3a7344d06c78da370513fcd52760cf426f76cbd8637b14555cc2e5b27d');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
@@ -526,7 +529,7 @@ test('/3 rejects mixed, omitted, unknown, noncanonical and malformed source repr
   const canonical=serializeWorkflowProfiles(fixture('curl fixture\n'));
   bad(()=>parseWorkflowProfiles(JSON.stringify(JSON.parse(canonical))));
   bad(()=>parseWorkflowProfiles(canonical.replace('curl fixture','\\u0063url fixture')));
-  bad(()=>parseWorkflowProfiles(canonical.replace('"schema":','"schema":"clued.gated-proof-profiles/3",\n"schema":')));
+  bad(()=>parseWorkflowProfiles(canonical.replace('"schema":','"schema":"whimwren.gated-proof-profiles/3",\n"schema":')));
   bad(()=>parseWorkflowProfiles(Buffer.from([0xff])));
   bad(()=>parseWorkflowProfiles('{malformed'));
 });

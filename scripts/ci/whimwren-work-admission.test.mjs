@@ -1713,8 +1713,10 @@ const b4GateEnvUnrename = (text) => B4_GATE_ENV_NAMES.reduce((value, name) => {
   return value.replace(`          WHIMWREN_ADMISSION_GATE_${name}:`, `          CLUED_ADMISSION_GATE_${name}:`);
 }, text);
 const withoutTemporaryGateBootstrap = (text) => text.replace(TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n", "      - id: gate\n");
-// Whimwren rename B7: self-hosted gates run on the whimwren label; their registered bytes spell it clued
-// (gateJobRegistered in whimwren-work-admission.mjs). The exact-digest checks below compare that registered spelling.
+// The d6d96a1e… and d887be1c… gates on the whimwren runner label, registered byte for byte.
+const WHIMWREN_LABEL_GATE_DIGESTS = ["a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+  "104912c7993d76961b6ba08a56e51adaf39ad8f7a2408ef1c5e9e10e9d4143a9"];
+// The gates registered before the runner label changed spell it clued; the exact-digest checks below compare that spelling.
 const asRegisteredGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bwhimwren\b(?=[,\]])/gm, "$1clued");
 const asWhimwrenGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bclued\b(?=[,\]])/gm, "$1whimwren");
 
@@ -1746,8 +1748,9 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   assert.deepEqual([...GATE_JOB_SHA256], [legacyDigest, prReadDigest, noEnforceDigest, TEMPORARY_GATE_DIGEST, SOURCE_PROOF_GATE_DIGEST,
     HOSTED_SOURCE_PROOF_GATE_DIGEST, ANY_RUNNER_GATE_DIGEST, SELF_HOSTED_INDEPENDENT_GATE_DIGEST, gateOf(cancelOnly), EITHER_ADMISSION_GATE_DIGEST,
     B4_GATE_ENV_HOSTED_DIGEST, B4_GATE_ENV_SELF_HOSTED_DIGEST, ...B4_GATE_PATH_DIGESTS.map(([, digest]) => digest),
-    ...new Set(B4_R4.rows.filter((row) => row.gate_after !== row.gate).map((row) => row.gate_after))],
-    "only the seventeen exact gate versions");
+    ...new Set(B4_R4.rows.filter((row) => row.gate_after !== row.gate).map((row) => row.gate_after)),
+    ...WHIMWREN_LABEL_GATE_DIGESTS],
+    "only the nineteen exact gate versions");
   // Whimwren 改名 B4（PR-1）：改名 PR 里门作业改跑新路径的评估器（scripts/ci/whimwren-work-admission.mjs），别的字节不变；
   // 三个门版本各由盘上已装的门只换这一个路径得到。
   const evaluatorPathRename = (text) => text.replaceAll("node scripts/ci/clued-work-admission.mjs", "node scripts/ci/whimwren-work-admission.mjs");
@@ -1823,65 +1826,27 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   }
 });
 
-// Whimwren rename B7: the runners' brand label becomes whimwren. A gate whose runs-on list only spells the label
-// `clued` as `whimwren` counts as the registered gate (gateJobRegistered); every other change is still a changed gate.
-test("gate guard: a runs-on label clued -> whimwren swap alone keeps the registered gate (Whimwren B7)", () => {
+// Every gate on disk is registered byte for byte: a runner label that differs in any way is a changed gate.
+test("gate guard: the installed gates are registered as they stand and no other runner label is", () => {
   const dir = path.join(ROOT, ".github", "workflows");
-  // Each self-hosted gate on this branch, whichever of the two labels it spells today, in both spellings.
-  const LABEL = (label) => new RegExp(`^(    runs-on: \\[[^\\]\\n]*?)\\b${label}\\b(?!-)`, "m");
-  let swappedGates = 0;
+  const gateOf = (text) => workflowJobs(text).find((job) => job.name === "admission-gate");
+  let labelled = 0;
   for (const name of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
-    const text = readRepoWorkflow(name);
-    const gateJob = workflowJobs(text).find((job) => job.name === "admission-gate");
-    if (!gateJob || !workflowIsGated(text)) continue;
-    const gateText = gateJob.lines.join("\n");
-    const spelled = ["clued", "whimwren"].filter((label) => LABEL(label).test(gateText));
-    if (spelled.length !== 1) continue;
-    const base = text.replace(gateText, gateText.replace(LABEL(spelled[0]), "$1clued"));
-    const head = text.replace(gateText, gateText.replace(LABEL(spelled[0]), "$1whimwren"));
-    if (gateFindings(base, base).length) continue; // a gate admitted only through another registered transition
-    assert.notEqual(head, base, name);
-    assert.deepEqual(gateFindings(head, base), [], `${name}: the label swap alone is the registered gate`);
-    assert.deepEqual(gateFindings(head, null), [], `${name}: also as a new workflow`);
-    swappedGates += 1;
+    const text = fs.readFileSync(path.join(dir, name), "utf8").replace(/\r\n/g, "\n");
+    const gate = gateOf(text);
+    if (!gate) continue;
+    assert.equal(gateJobRegistered(gate.lines), true, name);
+    const line = "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]\n";
+    if (!gate.lines.join("\n").includes(line)) continue;
+    labelled += 1;
+    for (const label of [" clued,", " kooyumi,", " whimwren, clued,", " whimwren, whimwren,", "", "  whimwren,", " 'whimwren',"]) {
+      const changed = text.replace(line, line.replace(" whimwren,", label));
+      assert.notEqual(changed, text, `${name}:${label}`);
+      assert.equal(gateJobRegistered(gateOf(changed).lines), false, `${name}:${label}`);
+      assert.ok(gateFindings(changed, text).includes("admission_gate_changed"), `${name}:${label}`);
+    }
   }
-  assert.ok(swappedGates >= 5, `the registered self-hosted gates on this branch carry one of the labels (${swappedGates})`);
-
-  const runsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n";
-  const current = readRepoWorkflow("whimwren-compute-panel.yml");
-  const panel = current.replace(runsOn.replace(" clued,", " whimwren,"), runsOn);
-  assert.ok(panel.includes(runsOn), "the panel's gate, spelled with the clued label");
-  const gateOf = (text) => workflowJobs(text).find((job) => job.name === "admission-gate").lines;
-  const swap = (to) => panel.replace(runsOn, runsOn.replace(" clued,", to));
-  const swapped = swap(" whimwren,");
-  assert.equal(gateJobRegistered(gateOf(panel)), true, "the registered gate itself");
-  assert.equal(gateJobRegistered(gateOf(swapped)), true, "the swapped gate");
-  assert.equal(GATE_JOB_SHA256.has(sha256Hex(gateOf(swapped).join("\n"))), false, "no new digest is registered");
-  assert.deepEqual(gateFindings(swapped, panel), []);
-  for (const [why, changed] of [
-    ["another label", swap(" kooyumi,")],
-    ["both labels", swap(" whimwren, clued,")],
-    ["the label twice", swap(" whimwren, whimwren,")],
-    ["the label added", panel.replace(runsOn, runsOn.replace(" clued,", " clued, whimwren,"))],
-    ["the label dropped", swap("")],
-    ["a quoted label", swap(" 'whimwren',")],
-    ["another position", panel.replace(runsOn, runsOn.replace(" clued,", "").replace("[self-hosted,", "[self-hosted, whimwren,"))],
-    ["other spacing", swap("  whimwren,")],
-    ["a trailing comment", panel.replace(runsOn, runsOn.replace(" clued,", " whimwren,").replace("]\n", "] # whimwren\n"))],
-    ["the block-list form", panel.replace(runsOn, "    name: admission-gate\n    runs-on:\n      - self-hosted\n      - Linux\n      - X64\n      - whimwren\n      - pool-general\n      - trust-internal\n")],
-    ["the swap plus another change", swapped.replace("    timeout-minutes: 10\n", "    timeout-minutes: 11\n")],
-    ["the swap plus another label", swapped.replace(" pool-general,", " pool-special,")],
-    // Whimwren 改名 B4（PR-2）：门命令改新路径是另一条登记的迁移，这里把 whimwren 放进门命令的另一处。
-    ["the word elsewhere in the gate", panel.replace("run: node scripts/ci/clued-work-admission.mjs --mode gate", "run: node scripts/ci/clued-work-admission.mjs --mode whimwren")],
-  ]) {
-    assert.notEqual(changed, panel, why);
-    assert.deepEqual(gateFindings(changed, panel), ["admission_gate_changed"], why);
-  }
-  // The other gated workflows' gates are checked the same way: a gate this rule does not cover stays refused.
-  const hostedGate = readRepoWorkflow("contract-placement.yml");
-  assert.ok(/    runs-on: ubuntu-latest\n/.test(hostedGate));
-  assert.deepEqual(gateFindings(hostedGate.replace("    runs-on: ubuntu-latest\n", "    runs-on: [ubuntu-latest, whimwren]\n"), hostedGate),
-    ["admission_gate_changed"], "the label is not added to a hosted gate");
+  assert.ok(labelled >= 5, `self-hosted gates on the whimwren label (${labelled})`);
 });
 
 test("gate guard: only the exact temporary bootstrap template is registered before rollout", () => {
@@ -6175,7 +6140,7 @@ function hostedWorld(answers) {
     calls.push({ kind, url: String(url), authorization: init.headers.authorization, body: JSON.parse(init.body) });
     const { status = 200, body = null, door = false, headers = {} } = answers[kind] ?? { status: 500 };
     return new Response(JSON.stringify(body), { status,
-      headers: { "content-type": "application/json", ...(door ? { "x-clued-hosted-identity": "1" } : {}), ...headers } });
+      headers: { "content-type": "application/json", ...(door ? { "x-whimwren-hosted-identity": "1" } : {}), ...headers } });
   };
   return { calls, proof, fetchImpl };
 }
@@ -6214,24 +6179,16 @@ test("hosted identity: the token is sent only when the door answers that nothing
   assert.deepEqual(w.calls.map((c) => c.kind), ["token"]);
 });
 
-// 489152fa B8-C: the door header is read under both names (x-whimwren-hosted-identity and the legacy
-// x-clued-hosted-identity). Only the new name answers exactly like only the old name; both names with
-// different values are treated like an invalid header (no door), never one of the two picked silently.
-test("hosted identity: the door header is read under both names; both names with different values count as no door header", async () => {
+test("hosted identity: a door answer is final only with the door header set to 1", async () => {
   const seen = {};
-  for (const [n, hosted] of [
-    [11, { status: 404, body: { message: "not found" }, headers: { "x-clued-hosted-identity": "1" } }],
-    [12, { status: 404, body: { message: "not found" }, headers: { "x-whimwren-hosted-identity": "1" } }],
-    [13, { status: 404, body: { message: "not found" }, headers: { "x-whimwren-hosted-identity": "1", "x-clued-hosted-identity": "0" } }],
-    [14, { status: 404, body: { message: "not found" } }]]) {
-    const w = hostedWorld({ hosted, token: { body: { via: "token" } } });
+  for (const [n, headers] of [[11, { "x-whimwren-hosted-identity": "1" }], [12, { "x-whimwren-hosted-identity": "0" }], [13, undefined]]) {
+    const w = hostedWorld({ hosted: { status: 404, body: { message: "not found" }, ...(headers ? { headers } : {}) }, token: { body: { via: "token" } } });
     const reply = await admissionModule.whimwrenRpc(w.fetchImpl, hostedEnv(n), ROOT, "whimwren_work_verify_v1", modeInput);
     seen[n] = { body: reply.body, status: reply.status, tokenCalls: w.calls.filter((c) => c.kind === "token").length };
   }
-  assert.deepEqual(seen[12], seen[11], "only the new name answers like only the old name");
   assert.equal(seen[11].tokenCalls, 0, "a door answer is final");
-  assert.deepEqual(seen[13], seen[14], "different values under both names are treated like an invalid header");
-  assert.equal(seen[13].tokenCalls, 1, "a conflicting door header falls back to the token like a missing header");
+  assert.deepEqual(seen[12], seen[13], "any other value counts as no door header");
+  assert.equal(seen[13].tokenCalls, 1, "without the header the token is used");
   assert.deepEqual(seen[13].body, { via: "token" });
 });
 

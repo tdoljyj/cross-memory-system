@@ -134,13 +134,16 @@ function trustedArchiveIndex(name, id, steps) {
 // 重钉五个值；contract-placement 再定义 __WHIMWREN_BUILD_SHA__），按新字节重钉 workflow/definition：contract-placement
 // eaad3547/5ea912dd -> 9b1ef4ab/cabbb2de，gitleaks 4f841a85/9a0664ed -> 8a0d579e/2ff4b0cb，trivy d1b1c8db/6f986241 -> b40a5e73/52b09145；
 // 三者 guard step（759ae9ba、86e68b19）与 closure 不变。
+// Whimwren 改名 B4（第四轮）：三个工作流换成第四轮预登记的字节（只认新名），重钉 workflow/definition：
+// contract-placement 9b1ef4ab/cabbb2de -> 890a314e/6375a2d6，gitleaks 8a0d579e/2ff4b0cb -> 176c4bb0/f5e3cc59，trivy b40a5e73/52b09145 -> 032078b4/52b09145；
+// 三者 guard step 与 closure 不变。
 const REGISTERED_PRE_BOOTSTRAP = [
   {
     "file": "contract-placement.yml",
     "job": "contract-placement",
     "lifecycle": "ordinary-qualified-subject-guard-v1",
-    "workflow_sha256": "9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296",
-    "definition_sha256": "cabbb2de8edccf10ea3d040c5c31c24076586d82fa749865fa5dd19033f40e95",
+    "workflow_sha256": "890a314e67346b1538cc50fc2128cb987eafbedf09b7800ce06d45b484434b4a",
+    "definition_sha256": "6375a2d61251d0d900c9625763fba1fce691fff52f8530873e126f02b7a8e55d",
     "guardIndex": 2,
     "bootstrapIndex": 3,
     "guard_step_sha256": "759ae9bac6b602ab0a23ef85baf62f8f3e623fe5215541f0c10a69f05afee9f5",
@@ -152,8 +155,8 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "gitleaks.yml",
     "job": "gitleaks-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "8a0d579e5951f672beb9ac1517eff5951c05a7649f3fb9d55f84f7dd3153f3c5",
-    "definition_sha256": "2ff4b0cb8f5e6f351581bcc1a2b422244d2163d5720e64a82d910f6d2284e2fe",
+    "workflow_sha256": "176c4bb0b24e4f417c820dd2c7f1cb6160a4b0c7e4c36749fe581db3dd0c0930",
+    "definition_sha256": "f5e3cc59039ebe8c31cf6cb452277dc13fdc48953349c4631e88c5e6f777ca1b",
     "guardIndex": 1,
     "bootstrapIndex": 2,
     "guard_step_sha256": "86e68b19acd26d93293fd38b51ee97d7e355be50ffa7909848d2f84125fdbe68",
@@ -167,7 +170,7 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "trivy.yml",
     "job": "trivy-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "b40a5e73c7e5a6277b398a198aed847cbc0fb440699ae828055c64d6c37786dd",
+    "workflow_sha256": "032078b4d1a010ffbaa59e399555e784d23021ab15c7faa502cf0c9c585829c1",
     "definition_sha256": "52b09145e66592d7af220cf0205e1505215bb348d8ecfdc6dc8dbd85427d87c9",
     "guardIndex": 1,
     "bootstrapIndex": 2,

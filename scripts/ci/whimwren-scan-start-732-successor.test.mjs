@@ -13,12 +13,13 @@ const text=fs.readFileSync(new URL(fixture+'gitleaks-732.yml',root),'utf8');
 const safeRename=JSON.parse(fs.readFileSync(new URL('scripts/ci/fixtures/whimwren-b4-gated-safe-rename.json',root),'utf8')).rows;
 // Whimwren 改名 B4（第三轮）：盘上 gitleaks.yml 又装上第三轮预登记的下一版；先按 fixture 的逐字替换倒回 PR-2 装上的那一版。
 const r3=JSON.parse(fs.readFileSync(new URL('scripts/ci/fixtures/whimwren-b4-relay-audience-prereg.json',root),'utf8'));
-const readR3Unwound=file=>{const now=fs.readFileSync(new URL(file,root),'utf8'),r=r3.rows.find(x=>x.file===file);
-  if(!r||!r3.installed)return now;
+// 第四轮（只认新名）装上后，先倒回第三轮那一版。
+const r4=JSON.parse(fs.readFileSync(new URL('scripts/ci/fixtures/whimwren-b4-single-name-prereg.json',root),'utf8'));
+const unwind=(set,file,now)=>{const r=set.rows.find(x=>x.file===file);if(!r||!set.installed)return now;
   assert.equal(workflowBlob(now),r.after,file);
   const back=r.swaps.reduce((t,[from,to,count])=>{assert.equal(t.split(to).length,count+1,to);return t.split(to).join(from);},now);
   assert.equal(workflowBlob(back),r.before,file);return back;};
-const readInstalled=file=>{const now=readR3Unwound(file),r=safeRename.find(x=>x.file===file);
+const readInstalled=file=>{const now=unwind(r3,file,unwind(r4,file,fs.readFileSync(new URL(file,root),'utf8'))),r=safeRename.find(x=>x.file===file);
   return r&&workflowBlob(now)===r.after?execFileSync('git',['cat-file','blob',r.before],{cwd:new URL('.',root),encoding:'utf8'}):now;};
 const profiles=parseWorkflowProfiles(fs.readFileSync(new URL('scripts/ci/whimwren-gated-proof-profiles.json',root)));
 const roleSpecs=JSON.parse(fs.readFileSync(new URL('scripts/ci/whimwren-gated-proof-role-specs.json',root)));
