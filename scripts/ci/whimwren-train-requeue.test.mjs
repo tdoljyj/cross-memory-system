@@ -20,21 +20,21 @@ const ago = minutes => new Date(NOW - minutes * 60_000).toISOString();
 // pr 选项：draft、summary、title、conclusion、noCheck（head 上没有 App 准入检查）、runs（admission 工作流运行列表）、status（重跑回复状态码）、
 // current（execution_current 的回包；不给就不传 rpc，等于旧路上的“读不出”）、base（PR 的 base.ref，默认 'main'，真 /pulls 恒有）、
 // noBase（造 base 整块缺失的 PR 回包，O-a 用）。
-// admissionFile（B4 批三 PR-α 双认）：准入运行挂在哪个工作流文件名下，默认旧名；另一个名字照 GitHub 答 404（文件不存在）。
-// otherStatus：另一个名字改答该状态码（非 404 的错误照旧上抛，由外层记 requeue skipped）。
-async function run({ draft = false, summary = 'train_not_queued', title = 'REJECTED [normal · code · reruns 1]', conclusion = 'failure', noCheck = false, runs, status = 201, current, base = 'main', noBase = false, admissionFile = 'clued-work-admission.yml', otherStatus = 404 }) {
+// admissionStatus：准入运行列表改答该状态码（错误照旧上抛，由外层记 requeue skipped）。
+async function run({ draft = false, summary = 'train_not_queued', title = 'REJECTED [normal · code · reruns 1]', conclusion = 'failure', noCheck = false, runs, status = 201, current, base = 'main', noBase = false, admissionStatus = 200 }) {
   const posts = [], logs = [], rpcCalls = [];
   const actions = {
     async getJson(route) {
       if (route.startsWith('/pulls?')) return [{ number: 7, draft, head: { sha: 'a'.repeat(40) }, ...(noBase ? {} : { base: { ref: base } }) }];
       if (route.includes(`/check-runs?check_name=${MAIN_MERGE_CHECK}`)) return { check_runs: [] };
       if (route.includes('/check-runs?')) {
-        // 改名 B7：准入检查新旧名各读一遍（同一条只算一次）。
-        assert.ok([APP_CHECK_NAME, 'whimwren-admission-verified'].some(name => route.includes(`check_name=${name}&`)));
+        assert.ok(route.includes(`check_name=${APP_CHECK_NAME}&`));
         return { check_runs: noCheck ? [] : [{ id: 1, app: { id: HOSTED_EXECUTOR_APP_ID }, conclusion, output: { title, summary, text: '' } }] };
       }
-      if (route.includes(`/${admissionFile}/runs?`)) return { workflow_runs: runs };
-      if (/\/(clued|whimwren)-work-admission\.yml\/runs\?/.test(route)) throw Object.assign(new Error(`HTTP ${otherStatus}`), { status: otherStatus });
+      if (route.includes('/whimwren-work-admission.yml/runs?')) {
+        if (admissionStatus !== 200) throw Object.assign(new Error(`HTTP ${admissionStatus}`), { status: admissionStatus });
+        return { workflow_runs: runs };
+      }
       throw new Error(`unexpected route ${route}`);
     },
     async post(route) { posts.push(route); return { status }; },
@@ -66,11 +66,8 @@ test('R4 a rerun answered 403 writes one log line with rerun_403 and does not th
   assert.equal(JSON.parse(logs[0]).pr, 7);
 });
 
-test('R5 B4 双认：准入运行只在新名 whimwren-work-admission.yml 下（PR-β 后，旧名 404）也照样补跑', async () => {
-  assert.deepEqual((await run({ runs: [attempt(3, 11)], admissionFile: 'whimwren-work-admission.yml' })).posts, RERUN);
-});
-test('R6 B4 双认：另一个名字答 500 不当作“没有运行”，不补跑、记一行 skipped、不抛', async () => {
-  const { posts, logs } = await run({ runs: [attempt(3, 11)], otherStatus: 500 });
+test('R6 准入运行列表答 500 不当作“没有运行”，不补跑、记一行 skipped、不抛', async () => {
+  const { posts, logs } = await run({ runs: [attempt(3, 11)], admissionStatus: 500 });
   assert.deepEqual(posts, []);
   assert.equal(logs.length, 1);
   assert.match(logs[0], /"requeue":"skipped"/);
@@ -198,7 +195,7 @@ test('H8b an execution_current reply in the envelope with any of the three condi
     assert.deepEqual((await run({ conclusion: 'success', runs: [attempt(1, 0)], current: ENVELOPE(inner) })).posts, [], JSON.stringify(inner));
 });
 // f6c8dcd7 并入 #1787 后的组合面（行为测试，不是文本正则）：同一次 hostedBeat 的 finally 里 hostedRequeue 与 hostedGateRerun 都被调用，
-// 且两者对同一 head 发出的 /rerun 目标是各自的运行集合、不重叠——hostedRequeue 重跑 clued-work-admission.yml 的准入运行（pull_request_target，
+// 且两者对同一 head 发出的 /rerun 目标是各自的运行集合、不重叠——hostedRequeue 重跑 whimwren-work-admission.yml 的准入运行（pull_request_target，
 // id 500），hostedGateRerun 重跑失败的门运行（pull_request，id 600）。整条走真实 hostedBeat → finally → hostedRequeue / hostedGateRerun。
 test('H9 one hostedBeat finally runs hostedRequeue and hostedGateRerun: both re-run the same head, each its own run, no overlap', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: BEAT_NOW });
@@ -223,7 +220,7 @@ test('H9 one hostedBeat finally runs hostedRequeue and hostedGateRerun: both re-
         return [{ number: 7, draft: false, base: { ref: 'main', repo: { full_name: REPO } }, head: { sha: HEAD } }];
       if (/^\/commits\/[0-9a-f]{40}\/check-runs\?check_name=/.test(route))
         return route.includes(`check_name=${MAIN_MERGE_CHECK}`) ? { check_runs: [] } : { total_count: 1, check_runs: [check] };
-      if (route === `/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&per_page=20`)
+      if (route === `/actions/workflows/whimwren-work-admission.yml/runs?head_sha=${HEAD}&per_page=20`)
         return { workflow_runs: [{ id: 500, status: 'completed', conclusion: 'failure', run_attempt: 1,
           updated_at: new Date(BEAT_NOW - 600_000).toISOString() }] };
       // B4 批三 PR-α 双认：新名文件还不存在，GitHub 答 404。
@@ -242,9 +239,9 @@ test('H9 one hostedBeat finally runs hostedRequeue and hostedGateRerun: both re-
   };
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
   // hostedGateRerun 的默认 observeEpoch 走真实 executionEpochCurrent(globalThis.fetch, process.env, …)：注入假 fetch 与公开配置。
-  const saved = { url: process.env.CLUED_SUPABASE_URL, key: process.env.CLUED_SUPABASE_PUBLISHABLE_KEY };
-  process.env.CLUED_SUPABASE_URL = 'https://clued-test.supabase.co';
-  process.env.CLUED_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test';
+  const saved = { url: process.env.WHIMWREN_SUPABASE_URL, key: process.env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY };
+  process.env.WHIMWREN_SUPABASE_URL = 'https://whimwren-test.supabase.co';
+  process.env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test';
   t.mock.method(globalThis, 'fetch', async () => new Response(
     JSON.stringify({ status: 'ok', guard_required: true, epoch_current: true }),
     { status: 200, headers: { 'content-type': 'application/json' } }));
@@ -252,9 +249,9 @@ test('H9 one hostedBeat finally runs hostedRequeue and hostedGateRerun: both re-
     await hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
       clock, executorAppId: EXECUTOR, actions, rpc, repository: REPO, log: line => lines.push(String(line)), env: {} });
   } finally {
-    if (saved.url === undefined) delete process.env.CLUED_SUPABASE_URL; else process.env.CLUED_SUPABASE_URL = saved.url;
-    if (saved.key === undefined) delete process.env.CLUED_SUPABASE_PUBLISHABLE_KEY;
-    else process.env.CLUED_SUPABASE_PUBLISHABLE_KEY = saved.key;
+    if (saved.url === undefined) delete process.env.WHIMWREN_SUPABASE_URL; else process.env.WHIMWREN_SUPABASE_URL = saved.url;
+    if (saved.key === undefined) delete process.env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY;
+    else process.env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY = saved.key;
   }
   // hostedRequeue：新 epoch 已授权 → 重跑准入运行 500（execution_current 问的是该 head 的 base.ref）。
   assert.deepEqual(rpcCalls, [{ name: 'whimwren_work_verify_v1', input: { action: 'execution_current', repository: REPO, head_sha: HEAD,

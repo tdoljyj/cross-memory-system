@@ -40,8 +40,8 @@ public sealed class SwapBroker : ServiceBase
     static string NodeName(string name, string brand = null) {
       return name;   // one spelling only (Whimwren rename, round C: the old install root exists on no node)
     }
-    const string RequestContract = "clued.independent-ci.swap-broker-request/2";
-    const string ResponseContract = "clued.independent-ci.swap-broker-response/2";
+    const string RequestContract = "whimwren.independent-ci.swap-broker-request/2";
+    const string ResponseContract = "whimwren.independent-ci.swap-broker-response/2";
     // C1 config /3 pins the full public node profile and original acceptance bytes.
     // Node identity never adds a mutex or runner-DACL manager (SYSTEM/Administrators only).
     const string ConfigContract = "whimwren.independent-ci.swap-broker-config/3";
@@ -1708,7 +1708,7 @@ internal static class FleetPull {
 // 伴随进程读到缺失或过期（15 分钟）的事实就不带 fleet_facts。Start 从不抛，不挡 Broker 别的职责。
 internal static class FleetFacts {
     internal const string Entry="src/fleet-facts.mjs", Lifecycle="rollout/fleet/package-lifecycle.ps1";
-    internal const string Contract="clued.independent-ci.fleet-facts/1";
+    internal const string Contract="whimwren.independent-ci.fleet-facts/1";
     // 与伴随进程读这份文件的上限一致（fleet-facts.mjs READ_LIMIT、Renewal.Object 的 MaxJsonLength）。
     const int MaxBytes=262144;
     // 子进程从标准输入读这段 ES 模块。参数：ciRoot、入口、生命周期脚本（空串＝清单里没有，探针各节记 LIFECYCLE_NOT_INSTALLED）、
@@ -2189,7 +2189,7 @@ internal sealed class RenewalKey : IDisposable
 //   SwapBroker.exe --runner-jit    stdin {"contract":"whimwren.independent-ci.runner-jit-request/1","slot":"<slot>"}
 // which answers one JSON line {ok,codes,encoded_jit_config,runner_id} on stdout: the config goes nowhere else.
 internal static class RunnerJit {
-    internal const string Contract="clued.ci-runner-jit/1", RequestContract="whimwren.independent-ci.runner-jit-request/1";
+    internal const string Contract="whimwren.ci-runner-jit/1", RequestContract="whimwren.independent-ci.runner-jit-request/1";
     // The issuing Worker (scripts/ci/runner-jit, POST /v1/runner/jit). A slot the Worker has not enabled answers 404 SLOT_DISABLED,
     // which the slot supervisor reads as "slot off" (the old runner service stays).
     internal static readonly string Issuer="https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";

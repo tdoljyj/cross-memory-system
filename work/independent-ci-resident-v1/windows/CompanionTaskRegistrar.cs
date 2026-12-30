@@ -393,7 +393,7 @@ function Convert-ImportOutput($reader) {
   if ($text.Length -gt 1024) { $reader.truncated = $true }
   $text = $text.TrimStart([char]0xFEFF) -replace '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', ''
   $text = $text -replace '(?im)^.*(?:token|password|secret|credential|authorization|private[_ -]?key|BEGIN .*PRIVATE KEY).*$', '[REDACTED_SENSITIVE_LINE]'
-  $text = $text -replace '(?i)(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|clued_(?:bnd|hbt|lk)_[A-Za-z0-9_-]+|Bearer\s+\S+)', '[REDACTED]'
+  $text = $text -replace '(?i)(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|whimwren_(?:bnd|hbt|lk)_[A-Za-z0-9_-]+|Bearer\s+\S+)', '[REDACTED]'
   $text = $text -replace '[A-Za-z0-9_+\/=\-]{48,}', '[REDACTED_LONG_VALUE]'
   if ($text.Length -gt 1024) { $reader.truncated = $true; $text = $text.Substring(0, 1024) }
   $text

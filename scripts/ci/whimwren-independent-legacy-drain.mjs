@@ -12,18 +12,9 @@ import { observeIndependentControllerStop } from './whimwren-independent-revoker
 
 export const COMPONENT_VERSION = '1.0.0';
 export const INDEPENDENT_APP_ID = 5368905;
-export const INDEPENDENT_CHECK_NAMES = Object.freeze(['kooyumi-work-admission', 'gitleaks', 'trivy',
-  'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot']);
-// Whimwren rename B7: the new names of the three that have one (config/whimwren-rename-map.json b4-check-names, inlined: this module
-// stays free of the policy module). Kept on purpose after B7 step 3: this module drains checks already on GitHub, and the legacy
-// checks of App 5368905 were posted under the old names (stored Native identities keep them too), while its writers now post the
-// new names. A check under either name is drained.
-const RENAMED = Object.freeze({ 'kooyumi-work-admission': 'whimwren-work-admission', 'kooyumi-admission-verified': 'whimwren-admission-verified',
-  'kooyumi-merge-slot': 'whimwren-merge-slot' });
-export const INDEPENDENT_CHECK_NEW_NAMES = Object.freeze(Object.values(RENAMED));
-const names = new Set([...INDEPENDENT_CHECK_NAMES, ...INDEPENDENT_CHECK_NEW_NAMES]);
-// Both names of a check (old and new): a stop proof bound to either name covers a check under either name.
-const bothNames = name => { const old = Object.keys(RENAMED).find(key => key === name || RENAMED[key] === name); return old ? [old, RENAMED[old]] : [name]; };
+export const INDEPENDENT_CHECK_NAMES = Object.freeze(['whimwren-work-admission', 'gitleaks', 'trivy',
+  'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot']);
+const names = new Set(INDEPENDENT_CHECK_NAMES);
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -133,7 +124,7 @@ export async function drainLegacyIndependentChecks({ scope, revocation, github, 
           // Completeness flags and the launch barrier cannot stand in for the
           // physical proof of the old publisher that could make this check
           // green again. Unsupported older job formats stay pending.
-          if (!bothNames(check.name).some(name => stoppedChecks.has(`${head}:${name}`))) fail('independent_legacy_stop_proof_missing');
+          if (!stoppedChecks.has(`${head}:${check.name}`)) fail('independent_legacy_stop_proof_missing');
           if (!negative(check)) {
             await current();
             const markers = nativeMarkers(check);

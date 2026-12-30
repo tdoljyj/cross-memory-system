@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_REPO, prepareCommit } from '../fleet/publish.mjs';
 import * as releaseAdmission from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
-import { dualNames, missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
+import { missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
 import { CLOUD_APP_DIRS, cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
 
@@ -19,9 +19,9 @@ const INTERFACES_LABEL = 'WHIMWREN_FLEET_PREVIOUS_INTERFACES_V1';
 const workflowPath = '.github/workflows/whimwren-cloud-production-release.yml';
 const root = new URL('../../../../', import.meta.url);
 const planOf = commit => releaseRequirements(commit, file => readFileSync(new URL(file, root)));
-const actionsChecks = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify',
+const actionsChecks = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify',
   'hosted-gitleaks', 'hosted-trivy', 'hosted-contract-placement'].map(context => ({ context, integration_id: 15368 }));
-const admissionCheck = { context: 'kooyumi-work-admission', integration_id: 5368905 };
+const admissionCheck = { context: 'whimwren-work-admission', integration_id: 5368905 };
 const requiredStatusRule = (...checks) => ({ type: 'required_status_checks', parameters: { required_status_checks: checks } });
 const rules = [requiredStatusRule(...actionsChecks.slice(0, 4)), requiredStatusRule(...actionsChecks.slice(3), admissionCheck)];
 async function fixture(t, options = {}) {
@@ -302,9 +302,9 @@ test('合入前启动且编号更新的 skipped 检查仍拒绝发布', async t 
 });
 
 // 壬′ 之后：main 提交就是列车 S，四项重套件挂在 S 上；终版规则为四项加封口项。
-const FOUR = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify'];
+const FOUR = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify'];
 const finalRules = [requiredStatusRule(...FOUR.map(context => ({ context, integration_id: 15368 })),
-  { context: 'kooyumi-train-landed', integration_id: 5368905 })];
+  { context: 'whimwren-train-landed', integration_id: 5368905 })];
 const fourGreen = FOUR.map((name, i) => [name, 'success', 100 + i]);
 const beforeLanding = '2026-11-27T01:30:00Z';
 
@@ -756,24 +756,24 @@ test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺
 
 // 任务 b886f783 PR-D：前缀的公开只读入口迁移登记为必需，配探针 fleetVersionPrefixPublic。没应用时发布端只退回 g、不出错，
 // 登记是为了让发布门与迁移一致、列车对账不再报未登记。探针核私有判定、公开函数的 definer 与匿名可执行。
-test('b886f783 PR-D：20261213130000 登记为必需，排在清单末尾；生产现状只缺它一条，应用后不缺', () => {
+test('b886f783 PR-D：20261213130000 登记为必需，排在证据窗口之前；生产现状只缺它一条，应用后不缺', () => {
   const file = '20261213130000_fleet_version_prefix_public_v1.sql';
   const plan = planOf('a'.repeat(40));
   const row = plan.find(entry => entry.file === file);
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'fleetVersionPrefixPublic');
   assert.deepEqual(row.requires, ['20261212060000_fleet_version_v2.sql']);
-  assert.equal(plan.at(-2).file, file, '排在清单倒数第二（末尾是 b684bc4d 的证据窗口）');
+  assert.equal(plan[plan.indexOf(row) + 1].file, '20261213150000_fleet_evidence_window_v1.sql', '后面紧跟 b684bc4d 的证据窗口');
   const sql = readbackSql(plan);
   const start = sql.indexOf("'fleetVersionPrefixPublic', (");
   assert.ok(start >= 0);
   const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
   assert.match(probe, /whimwren_private\.fleet_version_prefix_v1\(\)/);
-  assert.match(probe, /public\.clued_fleet_version_prefix_v1\(\)/);
+  assert.match(probe, /public\.whimwren_fleet_version_prefix_v1\(\)/);
   assert.match(probe, /p\.prosecdef/);
   assert.match(probe, /has_function_privilege\('anon'/);
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
-  // PR-D 排在清单末尾，PR-G 在它之前且生产未应用时，缺项包含 PR-G 与 PR-D 两条。
+  // PR-G 在 PR-D 之前且生产未应用时，缺项包含 PR-G 与 PR-D 两条。
   const dropFile = '20261213120000_drop_fleet_evidence_v1_branch.sql';
   const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file && entry.file !== dropFile)),
     interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file && entry.file !== dropFile])) };
@@ -865,8 +865,7 @@ test('b886f783 PR-G：20261213120000 登记为必需、排在 PR-D 条目之前�
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'fleetEvidenceCleanup');
   assert.deepEqual(row.requires, ['20261212060000_fleet_version_v2.sql', '20261212080000_fleet_version_gates_v1.sql']);
-  assert.equal(plan.at(-3).file, file, '排在 PR-D 的 20261213130000 之前、紧挨其前');
-  assert.equal(plan.at(-2).file, '20261213130000_fleet_version_prefix_public_v1.sql', 'PR-D 的前缀入口在 PR-G 之后');
+  assert.equal(plan[plan.indexOf(row) + 1].file, '20261213130000_fleet_version_prefix_public_v1.sql', '紧挨在 PR-D 的前缀入口之前');
   const sql = readbackSql(plan);
   const start = sql.indexOf("'fleetEvidenceCleanup', (");
   assert.ok(start >= 0);
@@ -1082,14 +1081,13 @@ test('9d29171f：publish 准入回执三项都不符时一次报全', async t =>
 
 // 任务 b684bc4d：回岗证据窗口迁移登记为必需，配探针 fleetEvidenceWindow。没应用时旧库三处证据窗口硬写 5 分钟，回岗与维护准入会空等或误拒。
 // 探针读窗口函数的函数体是 20 分钟（不直接调用，旧库没有该函数）、主函数与 inline 版都读它、窗口函数不对任何角色开放。
-test('b684bc4d：20261213150000 登记为必需，排在清单末尾；生产现状只缺它一条，应用后不缺', () => {
+test('b684bc4d：20261213150000 登记为必需；生产现状只缺它一条，应用后不缺', () => {
   const file = '20261213150000_fleet_evidence_window_v1.sql';
   const plan = planOf('a'.repeat(40));
   const row = plan.find(entry => entry.file === file);
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'fleetEvidenceWindow');
   assert.deepEqual(row.requires, ['20261130150000_train_executor_v1.sql']);
-  assert.equal(plan.at(-1).file, file, '排在清单末尾');
   const sql = readbackSql(plan);
   const start = sql.indexOf("'fleetEvidenceWindow', (");
   assert.ok(start >= 0);
@@ -1111,29 +1109,35 @@ test('b684bc4d：20261213150000 登记为必需，排在清单末尾；生产现
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });
 
-// 库对象改名 B5b：扩展期新旧名并存，探针对每个对象名先认新名、再认旧名，函数体文本旧或新任一出现即真。
-// B7 收尾：探针源文本里的 clued_private 已直接写成 whimwren_private，这些探针只认新名；public.clued_* 仍由 dualNames 补新名一支。
-test('B5b：whimwren_private 的探针只认新名；public.clued_* 仍新旧都认', () => {
+// Whimwren 改名：节点和发布端只写 whimwren.independent-ci.* 合约名，只认旧名的库收不下，所以两名都认的那条迁移登记为必需。
+// 它把旧函数体存进 20261224236000 建的备份表，那条也一起登记。
+test('20261225020000 登记为必需，排在清单末尾，依赖 20261224236000；没应用就报缺，心跳探针不靠它', () => {
+  const file = '20261225020000_whimwren_b8_ci_contract_ids_dual_v1.sql';
+  const earlier = '20261224236000_whimwren_b8_fn14_contract_ids_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  assert.deepEqual(plan.slice(-2).map(row => [row.file, row.probe]), [[earlier, 'nodeProfileId'], [file, 'ciContractIds']]);
+  assert.ok(plan.at(-1).requires.includes(earlier));
+  const sql = readbackSql(plan);
+  const probeOf = name => sql.slice(sql.indexOf(`'${name}', (`)).split(/\n'[A-Za-z]+', \(/)[0];
+  for (const id of ['fleet-facts/1', 'publication-identity/1', 'job/3', 'fleet-node-acceptance-request/1'])
+    assert.ok(probeOf('ciContractIds').includes(`'whimwren.independent-ci.${id}'`), id);
+  assert.doesNotMatch(probeOf('nodeFacts'), /whimwren\.independent-ci/);
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  const interfaces = missing => Object.fromEntries(plan.map(entry => [entry.probe, !missing.includes(entry.file)]));
+  for (const missing of [[], [file], [earlier, file]])
+    assert.deepEqual(missingMigrations(plan, { base: true, applied: ledger(plan.filter(entry => !missing.includes(entry.file))), interfaces: interfaces(missing) }), missing);
+});
+
+// 库对象改名：探针只认新名，不再配旧名一支。
+test('探针只认新名：每个对象名直接写新名，不配备用名', () => {
   const sql = readbackSql(planOf('a'.repeat(40)));
-  assert.doesNotMatch(sql, /clued_private/, '探针不再认旧 schema 名');
   assert.match(sql, /to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\)/);
   assert.match(sql, /to_regclass\('whimwren_private\.ci_train_batches_v2'\)/);
   assert.match(sql, /to_regtype\('whimwren_private\.fleet_accepted_v1'\)/);
-  // 只有签名里带 public.clued_* 类型的名字还配一支（换的是那个类型名），只换 schema 的名字不再配旧名一支。
-  assert.doesNotMatch(sql, /coalesce\(to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\)/, 'whimwren_private 名不再配旧名一支');
-  assert.doesNotMatch(sql, /coalesce\(to_regclass\('whimwren_private\.ci_train_batches_v2'\)/);
-  assert.match(sql, /coalesce\(to_regprocedure\('public\.whimwren_ci_connection_renew_v1\(jsonb\)'\), to_regprocedure\('public\.clued_ci_connection_renew_v1\(jsonb\)'\)\)/);
+  assert.match(sql, /to_regprocedure\('public\.whimwren_ci_connection_renew_v1\(jsonb\)'\)/);
+  assert.doesNotMatch(sql, /coalesce\(to_reg/);
   assert.match(sql, /strpos\(p\.prosrc, \$probe\$declare fresh jsonb:=whimwren_private\.fleet_delivery_registry_v1\(c\);\$probe\$\) > 0/);
-  assert.doesNotMatch(sql, /\$probe\$declare fresh jsonb:=clued_private/);
-  // 不含旧名的文本原样不动（'generation' 的“= 0”判断不被误改）。
   assert.match(sql, /strpos\(p\.prosrc, \$probe\$'generation'\$probe\$\) = 0/);
-  // 角色名本阶段不改名：clued_worker_gateway 只有一支。
-  assert.doesNotMatch(sql, /whimwren_worker_gateway/);
-  for (const [text, expected] of [
-    ["to_regclass('clued_private.x')", "coalesce(to_regclass('whimwren_private.x'), to_regclass('clued_private.x'))"],
-    ["to_regtype('public.clued_a_v1')", "coalesce(to_regtype('public.whimwren_a_v1'), to_regtype('public.clued_a_v1'))"],
-    ["to_regprocedure('pg_catalog.now()')", "to_regprocedure('pg_catalog.now()')"],
-  ]) assert.equal(dualNames(text), expected);
 });
 
 // B5 (the app's move): the plan reads each migration from the app directory the commit has, the new one first, and is the same plan

@@ -83,8 +83,7 @@ test('linux bootstrap prints node-profiles labels for every resident linux runne
     const expected = expectedLabels(host, runner, profile);
     const labels = printedLabels(bashLabels(SH, runner.name));
     assert.deepEqual(labels, expected, `labels for ${runner.name}`);
-    assert.ok(labels.includes('whimwren') && !labels.includes('clued'),
-      `${runner.name} carries the whimwren label and not the retired clued one: ${labels.join(',')}`);
+    assert.ok(labels.includes('whimwren'), `${runner.name} carries the whimwren label: ${labels.join(',')}`);
   }
 });
 
@@ -99,8 +98,7 @@ test('windows bootstrap prints node-profiles labels for every resident windows r
     const expected = expectedLabels(host, runner, profile);
     const labels = printedLabels(powershellLabels(PS1, runner.name));
     assert.deepEqual(labels, expected, `labels for ${runner.name}`);
-    assert.ok(labels.includes('whimwren') && !labels.includes('clued'),
-      `${runner.name} carries the whimwren label and not the retired clued one: ${labels.join(',')}`);
+    assert.ok(labels.includes('whimwren'), `${runner.name} carries the whimwren label: ${labels.join(',')}`);
   }
 });
 
@@ -115,7 +113,7 @@ test('a runner name absent from node-profiles is refused without side effects', 
 });
 
 test('a profile carrying whimwren prints it for both bootstraps', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'clued-bootstrap-labels-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'whimwren-bootstrap-labels-'));
   try {
     const linuxScript = path.join(dir, 'bootstrap-linux-runner.sh');
     const windowsScript = path.join(dir, 'bootstrap-windows-runner.ps1');
@@ -148,7 +146,7 @@ test('a profile carrying whimwren prints it for both bootstraps', () => {
 });
 
 test('validate_node_profiles.py refuses a bootstrap carrying a literal label list', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'clued-bootstrap-validate-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'whimwren-bootstrap-validate-'));
   try {
     const base = path.join(dir, 'scripts', 'ci', 'self-hosted');
     mkdirSync(base, { recursive: true });
@@ -163,8 +161,8 @@ test('validate_node_profiles.py refuses a bootstrap carrying a literal label lis
     assert.equal(clean.status, 0, `the copied bootstraps must validate clean: ${clean.stdout}${clean.stderr}`);
 
     const cases = [
-      [linuxScript, '\nlabels="clued,pool-general,site-home"\n'],
-      [windowsScript, "\n$customLabels = @('clued', 'pool-general', 'site-home')\n"],
+      [linuxScript, '\nlabels="whimwren,pool-general,site-home"\n'],
+      [windowsScript, "\n$customLabels = @('whimwren', 'pool-general', 'site-home')\n"],
       [linuxScript, '\nlabels="whimwren,pool-general,site-home"\n'],
       [windowsScript, "\n$customLabels = @('whimwren', 'pool-general', 'site-home')\n"],
     ];
@@ -185,7 +183,7 @@ test('validate_node_profiles.py refuses a bootstrap carrying a literal label lis
   }
 });
 
-test('validate_node_profiles.py requires the whimwren label and refuses the retired clued label (B7)', () => {
+test('validate_node_profiles.py requires the whimwren label (B7)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'whimwren-bootstrap-brand-'));
   try {
     const base = path.join(dir, 'scripts', 'ci', 'self-hosted');
@@ -199,8 +197,6 @@ test('validate_node_profiles.py requires the whimwren label and refuses the reti
     const clean = validate();
     assert.equal(clean.status, 0, `the current profiles validate clean: ${clean.stdout}${clean.stderr}`);
     const cases = [
-      ['clued added back', (profile) => profile.required_custom_labels.splice(1, 0, 'clued'), /still carries the retired clued label/],
-      ['clued as optional', (profile) => profile.optional_custom_labels.push('clued'), /still carries the retired clued label/],
       ['whimwren dropped', (profile) => profile.required_custom_labels.splice(profile.required_custom_labels.indexOf('whimwren'), 1), /must require the whimwren label/],
     ];
     for (const [why, mutate, message] of cases) {
@@ -216,7 +212,7 @@ test('validate_node_profiles.py requires the whimwren label and refuses the reti
   }
 });
 
-test('the Linux bootstrap installs the whimwren containment drop-in and --replace removes both names (B4)', () => {
+test('the Linux bootstrap installs the whimwren containment drop-in and --replace removes it (B4)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'whimwren-bootstrap-dropin-'));
   try {
     const base = path.join(dir, 'scripts', 'ci', 'self-hosted');
@@ -230,13 +226,13 @@ test('the Linux bootstrap installs the whimwren containment drop-in and --replac
       return run(python, ['-I', '-B', path.join(base, 'validate_node_profiles.py')]);
     };
     const install = 'dropin_path="${dropin_dir}/20-whimwren-process-containment.conf"';
-    const removals = ['whimwren', 'clued'].map((brand) => `"/etc/systemd/system/\${old_unit}.d/20-${brand}-process-containment.conf"`);
+    const removals = ['"/etc/systemd/system/${old_unit}.d/20-whimwren-process-containment.conf"'];
     for (const fragment of [install, ...removals]) {
       assert.equal(source.split(fragment).length, 2, `the bootstrap carries ${fragment} once`);
     }
     const clean = validate(source);
     assert.equal(clean.status, 0, `${clean.stdout}${clean.stderr}`);
-    const broken = [source.replace(install, install.replace('whimwren', 'clued')), ...removals.map((path_) => source.replace(path_, ''))];
+    const broken = [source.replace(install, install.replace('whimwren', 'other')), ...removals.map((path_) => source.replace(path_, ''))];
     for (const text of broken) {
       const result = validate(text);
       assert.notEqual(result.status, 0);

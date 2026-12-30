@@ -53,7 +53,7 @@ test('anything that is not a private RSA key or a ci-admission token is refused 
   const publicPem = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' });
   const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' });
   for (const bad of [publicPem, ec, 'not a key', '', pem.slice(0, 120)]) assert.throws(() => fingerprintAppKey(bad), { code: 'SECRET_FINGERPRINT_REFUSED' });
-  for (const bad of ['', 'clued_bnd_short', 'bnd_' + token, token + 'x y', token.replace('clued_bnd_', 'clued_xyz_')]) assert.throws(() => fingerprintCiToken(bad), { code: 'SECRET_FINGERPRINT_REFUSED' });
+  for (const bad of ['', 'clued_bnd_short', 'bnd_' + token, token + 'x y', token.replace('clued_bnd_', 'whimwren_xyz_')]) assert.throws(() => fingerprintCiToken(bad), { code: 'SECRET_FINGERPRINT_REFUSED' });
 });
 
 test('as a process: the secret comes on stdin, only the fingerprint comes out, nothing of the secret is printed', async () => {
@@ -85,7 +85,7 @@ test('heartbeat-token: only clued_hbt_ tokens, under their own domain; a CI toke
   const out = await run('heartbeat-token', hbt + '\n');
   assert.equal(out.code, 0); assert.equal(out.stderr, '');
   assert.deepEqual(JSON.parse(out.stdout), { kind: 'heartbeat-token', fingerprint: fingerprintHeartbeatToken(hbt) });
-  assert.doesNotMatch(out.stdout, /clued_hbt_/);
+  assert.doesNotMatch(out.stdout, /whimwren_hbt_/);
   const refused = await run('heartbeat-token', token);
   assert.deepEqual([refused.code, refused.stdout, refused.stderr], [2, '', 'SECRET_FINGERPRINT_REFUSED\n']);
 });

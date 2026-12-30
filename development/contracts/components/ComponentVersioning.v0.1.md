@@ -42,7 +42,7 @@ These describe the released build. A checkout ahead of production is unreleased 
 - **SessionStart**: reads the service's component versions and compares them with this checkout's manifest, and with every installed copy of the Whimwren Skill it finds (`~/.claude/skills/whimwren`, synced claude.ai Skills under `~/.claude/skills/synced/*/whimwren`, `$CODEX_HOME/skills/whimwren`; copies still under the old folder name `clued` are found too). It reports a checkout older than the service, a contract newer than the served one, and a Skill copy that has no version, is older than the latest, or whose files differ from its version (for example a missing `references/`).
 - **PostToolUse on `whimwren_session_resume`**: compares the resume's `contract_version` and `clued_components` with the checkout. A newer served contract tells the Agent to read and follow the served contract, as agent-contract §1.6 requires.
 
-The hook adds context and never blocks. `WHIMWREN_VERSION_CHECK=off` disables it; `=offline` skips the service read; `WHIMWREN_ORIGIN` sets the service origin. The old names `CLUED_VERSION_CHECK` and `CLUED_ORIGIN` are still read when the new ones are unset.
+The hook adds context and never blocks. `WHIMWREN_VERSION_CHECK=off` disables it; `=offline` skips the service read; `WHIMWREN_ORIGIN` sets the service origin.
 
 ## 5. Git tags
 

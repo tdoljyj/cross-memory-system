@@ -234,7 +234,7 @@ test('prepare 发布可复验的运输资产，续跑保持正式 tar、清单�
   } }));
   const tags = w.deps.versionTags;
   const deps = { ...w.deps, versionTags: { ...tags, read: tag => tag === oldTag ? {
-    contract: 'clued.independent-ci.fleet-package-generation/1', version: old.source.version, release_tag: oldTag,
+    contract: 'whimwren.independent-ci.fleet-node-version-claim/1', version: old.source.version, release_tag: oldTag,
     commit: old.source.commit, archive_sha256: old.source.archive_sha256
   } : tags.read(tag) } };
   const transportBase = path.join(old.build, `${oldTag}.tar`);
@@ -295,7 +295,7 @@ function fleetProjection(candidate, at, fault) {
 }
 
 async function stagedProjection(operation, candidate, details, time, fault, runSha = candidate.commit) {
-  const { buildInput, qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+  const { buildInput, qualifyDelivery } = await import('../../../../scripts/ci/whimwren-fleet-accept.mjs');
   const { deliveryWorkflowClient, deliveryWorkflowPacket } = await import('../fleet/delivery-workflow.mjs');
   assert.equal(operation, 'preflight');
   const deps = { fetchImpl: async () => assert.fail('暂存预检不得读 Release'), isAncestor: commit => commit === candidate.commit,
@@ -384,9 +384,9 @@ test('976a131c：登记环运行落在 main 的新尖端、候选是其祖先时
   assert.deepEqual(phases, ['preflight']);
 });
 
-// B7 rename: the second case is a template sealed before the rename, whose acceptance was published (and sealed) under the pre-rename name;
-// the published file says which name it carries, and the template is reused the same way.
-for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前封存的模板（接受文件带改名前的旧名）同样复用'
+// B7 rename: the second case is a template sealed before the rename, whose acceptance was published (and sealed) with the
+// Decision under the pre-rename key; the published file says which key it carries, and the template is reused the same way.
+for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前封存的模板（接受文件带改名前的旧键）同样复用'
   : '发布机没有已装节点时，从已封存 Release 复用精确 kit 和 Source 引用', async t => {
   const prior = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
   await prior.prep();
@@ -407,8 +407,8 @@ for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前
     const stateFile = path.join(prior.d, 'gh-state.json'), state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
     const asset = state.assets.find(a => a.name === `${prior.source.release_tag}.acceptance.json`);
     const sealed = JSON.parse(Buffer.from(asset.b64, 'base64').toString('utf8'));
-    assert.equal(sealed.contract, 'whimwren.independent-ci.fleet-node-acceptance/1');
-    const legacy = Buffer.from(JSON.stringify({ ...sealed, contract: 'clued.independent-ci.fleet-node-acceptance/1' }, null, 2) + '\n');
+    assert.ok(Object.hasOwn(sealed, 'whimwrenDecision'));
+    const legacy = Buffer.from(JSON.stringify(Object.fromEntries(Object.entries(sealed).map(([k, v]) => [k === 'whimwrenDecision' ? 'cluedDecision' : k, v])), null, 2) + '\n');
     Object.assign(asset, { b64: legacy.toString('base64'), size: legacy.length, sha256: sha(legacy) });
     await fs.writeFile(stateFile, JSON.stringify(state));
     old.acceptanceSha256 = sha(legacy);
@@ -618,9 +618,9 @@ test('4d2db214：真实清单含 pwsh MSI，候选预检认这一项并照钉值
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE', JSON.stringify(error?.detail ?? error?.message ?? null));
   assert.deepEqual(error.detail.failures.filter(f => f.field === 'pwsh').map(f => f.asset), ['PowerShell-7.6.11-win-x64.msi']);
   assert.equal(error.detail.failures.length, manifest.items.length + manifest.debs.length, 'every file is reported at once');
-  // Whimwren rename, round C: the manifest is written with whimwren; one under the pre-rename name is no longer read
+  // Whimwren rename, round C: the manifest is written with whimwren; one under another name is refused
   assert.equal(manifest.contract, 'whimwren.independent-ci.fleet-node-prereq-manifest/1');
-  const legacy = await fetchCandidatePrerequisites({ ...manifest, contract: 'clued.independent-ci.fleet-node-prereq-manifest/1' }, { root }).then(() => null, e => e);
+  const legacy = await fetchCandidatePrerequisites({ ...manifest, contract: 'other.independent-ci.fleet-node-prereq-manifest/1' }, { root }).then(() => null, e => e);
   assert.equal(legacy?.code, 'PREPARE_PREREQ_MANIFEST_REFUSED');
   const other = await fetchCandidatePrerequisites({ ...manifest, contract: 'whimwren.independent-ci.fleet-node-prereq-manifest/2' }, { root }).then(() => null, e => e);
   assert.equal(other?.code, 'PREPARE_PREREQ_MANIFEST_REFUSED');
@@ -1085,7 +1085,7 @@ test('seal 减负：开单到封存不下载 tar 与角色镜像，不在本机�
 });
 
 test('previous-interfaces 入口把多行拒绝原因完整写进 CI 日志', async () => {
-  const { main } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+  const { main } = await import('../../../../scripts/ci/whimwren-fleet-accept.mjs');
   const output = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-output-')), 'out');
   const errors = [];
   const exit = await main(['previous-interfaces'], { GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'fixture/repo', GITHUB_SHA: 'a'.repeat(40),
@@ -1634,7 +1634,7 @@ test('受信确认入口只核 GitHub 资产 digest：大资产不下载即通�
     const fleetWorkflow = async (operation, candidate, details) => {
       if (operation !== 'confirm') return deps.fleetWorkflow(operation, candidate, details);
       if (changed) await replace();
-      const { main } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+      const { main } = await import('../../../../scripts/ci/whimwren-fleet-accept.mjs');
       const { generateKeyPairSync } = await import('node:crypto');
       const { publicKey } = generateKeyPairSync('x25519');
       const tag = `fleet-node-${candidate.version}`;
@@ -1827,7 +1827,7 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   } }));
   const tags = w.deps.versionTags;
   const versionTags = { ...tags, list: async () => ['fleet-node-g000025', oldTag, ...await tags.list()],
-    read: name => name === oldTag ? { contract: 'clued.independent-ci.fleet-package-generation/1', version: old.source.version,
+    read: name => name === oldTag ? { contract: 'whimwren.independent-ci.fleet-node-version-claim/1', version: old.source.version,
       release_tag: oldTag, commit: old.source.commit, archive_sha256: old.source.archive_sha256 } : tags.read(name) };
   const time = fakeTime('2026-11-27T01:00:00Z');
   const freshAttachment = transportAssetNames(version, 'gzip').payload;
@@ -2577,7 +2577,7 @@ test('发布收件资格与节点的已装代次和运行证据无关', async ()
 });
 
 test('直派发布工作流使用同一预检，登记读取通过后才进入开单 SQL', async () => {
-  const { qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+  const { qualifyDelivery } = await import('../../../../scripts/ci/whimwren-fleet-accept.mjs');
   const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000027' };
   const at = '2026-11-25T01:00:00Z';
   const nodes = [legacyNode('11111111-1111-4111-8111-111111111111', 'DESK', 'ACTIVE', at),
@@ -2649,7 +2649,7 @@ const contractSource = (body = "await seams.ready;\n") => "import test from 'nod
 test('assertContractShape: a database handle, the internal schema and a platform branch are three findings, at once', async () => {
   const { assertContractShape } = await previousCheckModule();
   assert.equal(typeof assertContractShape, 'function', 'previous-interface-check.mjs exports assertContractShape');
-  const source = contractSource("const rows = await db.query('x');\nconst table = 'clued_private.ci_nodes_v1';\nif (process.platform === 'win32') {}\n");
+  const source = contractSource("const rows = await db.query('x');\nconst table = 'whimwren_private.ci_nodes_v1';\nif (process.platform === 'win32') {}\n");
   const packageFiles = new Set(['work/independent-ci-resident-v1/src/client.mjs']);
   assert.doesNotThrow(() => assertContractShape(contractSource(), { file: CONTRACT, packageFiles }));
   const error = (() => { try { assertContractShape(source, { file: CONTRACT, packageFiles }); } catch (e) { return e; } return null; })();
@@ -2658,7 +2658,7 @@ test('assertContractShape: a database handle, the internal schema and a platform
   assert.equal(head, 'FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED');
   assert.equal(findings.length, 3, error.message);
   assert.match(findings.join('\n'), /\.query\(/);
-  assert.match(findings.join('\n'), /clued_private/);
+  assert.match(findings.join('\n'), /whimwren_private/);
   assert.match(findings.join('\n'), /process\.platform/);
   // The other rules, one each: SQL, a skip, a direct call of an injection point, an import from outside the package.
   for (const [body, rule] of [["const q = 'insert into public.t values (1)';\n", /SQL/], ["test.skip('x', () => {});\n", /skip/],
@@ -2873,7 +2873,7 @@ test('c8e981aa R2：入口资产超过 256 KiB 时，登记里有第 36 代或�
       ['22222222-2222-4222-8222-222222222222', 'TURING', {}]].map(([id, name, extra]) => ({ ...legacyNode(id, name, 'STANDBY', at), ...extra }));
     const snapshot = { candidate, repository: candidate.repository, scope: candidate.scope, observedAt: at, complete: true,
       snapshotToken: 'e'.repeat(64), nodes };
-    const { qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+    const { qualifyDelivery } = await import('../../../../scripts/ci/whimwren-fleet-accept.mjs');
     return JSON.parse(JSON.stringify(await qualifyDelivery({ delivery: { operation, candidate } }, async () => snapshot, time.clock)));
   };
   const outcome = await run({ fleetWorkflow }, 'prepare').then(value => ({ value }), error => ({ error }));

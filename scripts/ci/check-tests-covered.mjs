@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Every test file in the repository runs in a required suite or is listed in ci-uncovered-tests.json, with why
-// (FABLE-tests-outside-required-suites-20261121 §2; Clued Task 700f2b68). A test no required check runs goes red
+// (FABLE-tests-outside-required-suites-20261121 §2; Whimwren Task 700f2b68). A test no required check runs goes red
 // unnoticed: the Connect release tests, the fleet publishing tools and the database tests each did.
 //
 //   node scripts/ci/check-tests-covered.mjs [--root <checkout>] [--base <main commit>]
@@ -13,7 +13,7 @@
 //   - a test file that does not run and is not listed;
 //   - a listed file that runs, no longer exists, or is no test file and no runner file (below); a listed pattern
 //     that matches none of them, or matches a file that runs: remove or narrow the entry;
-//   - an entry without a known kind, a reason of 20 characters or a Clued Task id; a pattern of any kind but
+//   - an entry without a known kind, a reason of 20 characters or a Whimwren Task id; a pattern of any kind but
 //     archive; an other-workflow entry whose workflow file is missing, has no pull_request trigger or does not
 //     name the test;
 //   - a file that imports a test runner (node:test, or a Python unittest TestCase) under a name that is no test
@@ -43,7 +43,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = path.resolve(HERE, '../..');
 export const TABLE_PATH = 'scripts/ci/ci-uncovered-tests.json';
 // A table of this schema only shrinks against the base: the change that brought the rule listed the gaps of its day.
-export const SHRINKING_SCHEMA = 'clued.ci-uncovered-tests/2';
+export const SHRINKING_SCHEMA = 'whimwren.ci-uncovered-tests/2';
 // B4 改名：新名 whimwren.ci-uncovered-tests/2 与旧名是同一条规则：基准是其中一个，候选是其中一个就算没变；表本身换写新名另一个 PR。
 export const SHRINKING_SCHEMAS = Object.freeze(['whimwren.ci-uncovered-tests/2', SHRINKING_SCHEMA]);
 export const KINDS = ['environment', 'stale-or-suspect', 'other-workflow', 'unsorted', 'archive'];
@@ -649,7 +649,7 @@ for (const [reader, inputs] of [
 // Readers whose unbounded opaque loads are known to load only these checkout prefixes (d23c91c7 A3); an empty list: only a
 // temporary directory or a generated file. A prefix-bounded load of the same reader keeps its own prefix. A registered
 // reader without an unbounded opaque load fails the plan: the entry is stale.
-// esbuild outfile readers in the clued-cloud tests: each loads a bundle it built into a mkdtemp directory from clued-cloud
+// esbuild outfile readers in the whimwren-cloud tests: each loads a bundle it built into a mkdtemp directory from whimwren-cloud
 // sources, which import only apps/clued-cloud (and its @/ alias) and kernel/ (check-tests-covered.test.mjs T9 walks the imports).
 const CLOUD_BUNDLE_READERS = `
   authorization-end-to-end ci-scheduling-stage1-worker context-ownership-api context-ownership-db
@@ -925,7 +925,7 @@ export function namedTargetInputs(root, named) {
 // bears only on the file it names: the guard lets a listed file's clock through only in a process of a listed test, and
 // the allowlist names the test file whose sleep()/elapsedMs() it lets through. A changed list therefore affects the
 // files its added and removed lines (allowlist entries) name, and the clock scan run with every --run-files and in
-// clued-cloud judges the list itself. A list that cannot be read here, or a changed entry that names no file, keeps the
+// whimwren-cloud judges the list itself. A list that cannot be read here, or a changed entry that names no file, keeps the
 // coverage fallback.
 const CLOCK_LISTS = {
   'config/test-clock-debt.txt': (text) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
@@ -1235,7 +1235,7 @@ const entryProblems = (entry) => {
   if (typeof entry?.path !== 'string' || entry.path === '') problems.push(`${name}: path must be a repository path`);
   if (!KINDS.includes(entry?.kind)) problems.push(`${name}: kind must be one of ${KINDS.join(', ')}`);
   if (!(typeof entry?.reason === 'string' && [...entry.reason.trim()].length >= 20)) problems.push(`${name}: reason of at least 20 characters`);
-  if (!(typeof entry?.task === 'string' && TASK_ID.test(entry.task))) problems.push(`${name}: task must be a Clued Task id`);
+  if (!(typeof entry?.task === 'string' && TASK_ID.test(entry.task))) problems.push(`${name}: task must be a Whimwren Task id`);
   if (typeof entry?.path === 'string' && entry.path.includes('*') && entry.kind !== 'archive') {
     problems.push(`${name}: only an archive entry may be a pattern; list ${entry.kind} files one by one`);
   }
@@ -1280,7 +1280,7 @@ function platformGapProblems(gaps, table) {
   for (const entry of entries) {
     if (!found.has(keyOf(entry))) problems.push(`platformGaps ${keyOf(entry)}: no such platform gap; remove or correct the entry`);
     else if (!(typeof entry.reason === 'string' && [...entry.reason.trim()].length >= 20 && typeof entry.task === 'string' && TASK_ID.test(entry.task))) {
-      problems.push(`platformGaps ${keyOf(entry)}: an entry has a reason of at least 20 characters and a Clued Task id`);
+      problems.push(`platformGaps ${keyOf(entry)}: an entry has a reason of at least 20 characters and a Whimwren Task id`);
     }
   }
   return problems;

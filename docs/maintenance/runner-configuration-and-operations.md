@@ -27,15 +27,15 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 
 | 主机 / HostId | 容量配置 | runner | 独立根目录 |
 | --- | --- | --- | --- |
-| DESK-W-591 / company-primary | workstation-v1 | company-win-01 | `C:\clued-ci\runner-company-win-01` |
+| DESK-W-591 / company-primary | workstation-v1 | company-win-01 | `C:\whimwren-ci\runner-company-win-01` |
 | 同上 | 同上 | company-linux-01 | `/home/runner/actions-runner` |
 | 同上 | 同上 | company-linux-02 | `/home/runner/actions-runner-02` |
 | 同上 | 同上 | company-linux-03 | `/home/runner/actions-runner-03` |
 | 同上 | 同上 | company-linux-04 | `/home/runner/actions-runner-04` |
-| Turing / home-primary | compact-v1 | home-win-01 | `C:\clued-ci\runner-home-win-01` |
+| Turing / home-primary | compact-v1 | home-win-01 | `C:\whimwren-ci\runner-home-win-01` |
 | 同上 | 同上 | home-linux-01（已退役，保持离线） | `/opt/actions-runner` |
 
-表内名称均加前缀 `clued-ci-`。公司 WSL 为 `WhimwrenCI-Linux`，家里为 `Ubuntu-24.04`；Linux 服务用户为 `runner`。完整服务名、路由标签和看门狗路径从清单取，不能按机器名猜测。
+表内名称均加前缀 `whimwren-ci-`。公司 WSL 为 `WhimwrenCI-Linux`，家里为 `Ubuntu-24.04`；Linux 服务用户为 `runner`。完整服务名、路由标签和看门狗路径从清单取，不能按机器名猜测。
 
 `home-linux-01` 随 2026-10-21 家里独立 CI 切到 Source v2 退役：家里的必需检查改由常驻独立 CI 执行器给出，它不是 GitHub runner，不在本清单内。清单保留该条目并标 `retired`；健康监控不再期望它，路由心跳不再探测它，注册保留但离线不算异常。不要重新启用它；按 Owner 的切换决定，恢复旧 runner 前必须先撤销独立 CI 正式资格并清除其签名能力。
 
@@ -43,7 +43,7 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 
 ### 2.1 身份、目录与路由
 
-- 名称唯一，遵循 `clued-ci-<site>-<win|linux>-NN`；服务名、根目录、工作区和诊断目录不可复用。旧编号已退役时，复用必须是明确的恢复操作，不能覆盖历史身份。
+- 名称唯一，遵循 `whimwren-ci-<site>-<win|linux>-NN`；服务名、根目录、工作区和诊断目录不可复用。旧编号已退役时，复用必须是明确的恢复操作，不能覆盖历史身份。
 - 每个 runner 只使用自己的 `_work`、`_diag`；同机新增槽位不得共享 checkout 根目录。
 - Windows 作业由专用标准账号 `whimwren-runner` 的自动启动服务运行；不得以日常登录账号、管理员或 SYSTEM 接活。看门狗只报告 Windows 服务状态，不拉起登录模式 runner。
 - Linux 作业由无 sudo 权限的 `runner` 服务账号运行；安装管理员与作业账号分离。服务必须使用 GitHub 的 `runsvc.sh` 入口和 `KillMode=control-group`。
@@ -92,7 +92,7 @@ Get-CimInstance Win32_Service -Filter "Name='actions.runner.tdoljyj-cross-memory
   Select-Object Name,State,StartMode,StartName
 Get-ScheduledTask -TaskName 'Whimwren-CI-Watchdog-home-primary' -ErrorAction SilentlyContinue
 Get-ScheduledTaskInfo -TaskName 'Whimwren-CI-Watchdog-home-primary' -ErrorAction SilentlyContinue
-Get-Content -LiteralPath 'C:\clued-ci\logs\watchdog-home-primary.log' -Tail 20
+Get-Content -LiteralPath 'C:\whimwren-ci\logs\watchdog-home-primary.log' -Tail 20
 # 家里 home-linux-01 已退役，不再核对其 unit；下面的 Linux unit 示例针对公司，在 DESK-W-591 上执行
 wsl.exe -d WhimwrenCI-Linux -u runner -e systemctl show actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-01.service -p ActiveState -p SubState -p User -p MainPID -p KillMode
 ```

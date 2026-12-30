@@ -280,35 +280,35 @@ test('bd07449b must-red 5: readBranchRules( is called from the one entry only (t
   assert.deepEqual(found.sort(), ['independent-control-checks-v2/train-rules.mjs:1', 'src/github.mjs:1']);
 });
 
-// Whimwren rename B7 step 3: the six are this package's under their new names only, for the pin rule (rulesetFacts, sixPinned), for
-// the final main ruleset (finalMainPinned) and for the doubt of requiredCheckFailure. An old name pinned to this App is a doubt like any
-// other name it does not publish, and an old name alone pins nothing.
-test('B7 rename step 3: the six are pinned under their new names only; an old name pinned to this App is a doubt; the old seal is not the seal', () => {
-  const OLD = { 'whimwren-work-admission': 'kooyumi-work-admission', 'whimwren-admission-verified': 'kooyumi-admission-verified', 'whimwren-merge-slot': 'kooyumi-merge-slot' };
+// The six are this package's under these names only, for the pin rule (rulesetFacts, sixPinned), for
+// the final main ruleset (finalMainPinned) and for the doubt of requiredCheckFailure. Any other name pinned to this App is a doubt,
+// and another name alone pins nothing.
+test('the six are pinned under their names only; another name pinned to this App is a doubt; another seal is not the seal', () => {
+  const OTHER = { 'whimwren-work-admission': 'other-work-admission', 'whimwren-admission-verified': 'other-admission-verified', 'whimwren-merge-slot': 'other-merge-slot' };
   assert.deepEqual(REQUIRED_CHECK_NAMES, ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot']);
   assert.equal(TrainRules.TRAIN_ONLY_CHECK, 'whimwren-train-landed');
   assert.deepEqual([...TrainRules.TRAIN_ONLY_CHECKS], ['whimwren-train-landed']);
   assert.equal(Object.hasOwn(TrainRules, 'REQUIRED_CHECK_NEW_NAMES'), false);
-  const old = REQUIRED_CHECK_NAMES.map(n => OLD[n] ?? n);
+  const other = REQUIRED_CHECK_NAMES.map(n => OTHER[n] ?? n);
   const facts = { requiredPinned: true, strict: true, mergeOnly: false, appScans: ['gitleaks', 'trivy', 'contract-placement'] };
-  assert.deepEqual(rulesetFacts([required({ names: REQUIRED_CHECK_NAMES })], APP), facts, 'the new names');
-  fails(() => rulesetFacts([required({ names: old })], APP));
+  assert.deepEqual(rulesetFacts([required({ names: REQUIRED_CHECK_NAMES })], APP), facts);
+  fails(() => rulesetFacts([required({ names: other })], APP));
   fails(() => rulesetFacts([required({ names: REQUIRED_CHECK_NAMES.filter(n => n !== 'whimwren-merge-slot') })], APP));
   const pins = names => names.map(context => ({ context, integration_id: APP }));
   assert.equal(TrainRules.sixPinned(pins(REQUIRED_CHECK_NAMES), APP), true);
-  assert.equal(TrainRules.sixPinned(pins(old), APP), false, 'the old names pin nothing');
-  assert.equal(TrainRules.finalMainPinned([{ context: 'kooyumi-train-landed', integration_id: APP }, { context: 'other', integration_id: 1 }], APP), false,
-    'the old seal is not the seal');
+  assert.equal(TrainRules.sixPinned(pins(other), APP), false, 'other names pin nothing');
+  assert.equal(TrainRules.finalMainPinned([{ context: 'other-train-landed', integration_id: APP }, { context: 'other', integration_id: 1 }], APP), false,
+    'another seal is not the seal');
   assert.equal(TrainRules.finalMainPinned([{ context: 'whimwren-train-landed', integration_id: APP }, ...pins(['whimwren-merge-slot'])], APP), false);
   assert.equal(TrainRules.finalMainPinned([{ context: 'whimwren-train-landed', integration_id: APP }, { context: 'other', integration_id: 1 }], APP), true);
-  // requiredCheckFailure: every one green under the new name is no failure and no doubt; a red one is a failure; an old name pinned to
-  // this App parks, and an old-name green does not stand for a new-name check.
+  // requiredCheckFailure: every one green is no failure and no doubt; a red one is a failure; another name pinned to
+  // this App parks, and its green does not stand for a required check.
   let id = 0;
   const green = REQUIRED_CHECK_NAMES.map(name => checkRun(++id, name, APP, H));
   assert.deepEqual(requiredCheckFailure([required({ names: REQUIRED_CHECK_NAMES })], { complete: true, checks: green }, H, APP), []);
   assert.deepEqual(requiredCheckFailure([required({ names: REQUIRED_CHECK_NAMES })], { complete: true, checks: [...green, checkRun(++id, 'whimwren-merge-slot', APP, H, 'failure')] }, H, APP),
     ['whimwren-merge-slot']);
-  fails(() => requiredCheckFailure([required({ names: REQUIRED_CHECK_NAMES, extra: [{ context: 'kooyumi-merge-slot', integration_id: APP }] })], { complete: true, checks: green }, H, APP),
+  fails(() => requiredCheckFailure([required({ names: REQUIRED_CHECK_NAMES, extra: [{ context: 'other-merge-slot', integration_id: APP }] })], { complete: true, checks: green }, H, APP),
     'REQUIRED_CHECKS_UNREADABLE');
   fails(() => requiredCheckFailure([required({ names: REQUIRED_CHECK_NAMES, extra: [{ context: 'whimwren-gitleaks', integration_id: APP }] })], { complete: true, checks: green }, H, APP),
     'REQUIRED_CHECKS_UNREADABLE');

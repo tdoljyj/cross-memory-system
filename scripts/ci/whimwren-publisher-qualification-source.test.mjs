@@ -41,7 +41,7 @@ test('PR qualification compiler refuses forks/dispatch/other branches, generic r
     for(const mutate of [v=>v.on.workflow_dispatch={},v=>v.on.pull_request.branches=['other'],
       v=>v.on.pull_request.paths=['**'],v=>v.jobs[id].if="needs.admission-gate.outputs.admitted == 'true'",
       v=>v.jobs[id]['runs-on']=['self-hosted','Linux','X64'],v=>v.jobs[id]['runs-on']='ubuntu-24.04',
-      v=>v.jobs[id].environment='clued-release',v=>v.jobs[id].strategy={matrix:{case:['success','failure']}},
+      v=>v.jobs[id].environment='whimwren-release',v=>v.jobs[id].strategy={matrix:{case:['success','failure']}},
       v=>v.jobs[id]['timeout-minutes']=30,v=>v.permissions.actions='write',
       v=>v.jobs[id].steps[0].with.ref='main',v=>v.jobs[id].steps[0].with['persist-credentials']=true,
       v=>v.jobs[id].steps[0].uses='actions/checkout@v4',v=>v.jobs[id].steps[0].with['fetch-depth']=0,
@@ -53,7 +53,7 @@ test('PR qualification compiler refuses forks/dispatch/other branches, generic r
       const value=structuredClone(f.value);mutate(value);
       assert.throws(()=>compilePublisherPrQualificationSource(file,f.text,{parseYaml:()=>value,accepted_roles:roles(value)}));
     }
-    const secret=f.text.replace('run-publisher-qualification-case.mjs','run-publisher-qualification-case.mjs ${{ secrets.CLUED_TOKEN }}');
+    const secret=f.text.replace('run-publisher-qualification-case.mjs','run-publisher-qualification-case.mjs ${{ secrets.WHIMWREN_TOKEN }}');
     assert.throws(()=>compilePublisherPrQualificationSource(file,secret,{parseYaml,accepted_roles:roles(parseYaml(secret))}));
   }
 });

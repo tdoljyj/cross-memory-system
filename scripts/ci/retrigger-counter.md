@@ -11,12 +11,12 @@ node scripts/ci/retrigger-counter.mjs --since 2026-11-18T00:00:00+08:00 --until 
 ## 样本和证明
 
 1. **落地。** 从 main 的仓库活动取样，同一批按第一父链从旧到新排列。各条活动必须相接，最新记录须匹配 main 端点。列车落地同时核对四项。
-   - 列车 App ID 取自 main 生效规则中 `kooyumi-train-landed` 的唯一 App 钉。
+   - 列车 App ID 取自 main 生效规则中 `whimwren-train-landed` 的唯一 App 钉。
    - Bot 登录取自该 PR 落地 head 上 `app.id` 等于列车 App ID 的检查。取唯一非空 `app.slug`，再加 `[bot]`。检查的名字、状态和结论均不限。此步只用于识别 Bot 登录，准入由流水线校验。slug 缺失或有多个不同值时，仅对应 PR 记 `train-app-unverified`。同批证据给出的登录不一致时，须以各成员自己的检查对上 main 推送者。
    - main 活动须为 `push`，发起者须为上述 Bot，`after` 为 S。沿 S 的第一父链回到 `before`，每个成员对应的合并提交的第二父须等于该 PR 的落地 head。
    - 暂存分支活动须显示同一 Bot 在 main 落地之前将暂存分支指到 S。
 
-   页面合并以活动的 `after` 精确查找 PR，记未证实。`kooyumi-train-landed` 是限制页面合并的规则项，列车不会在 S 上发布它。能在节点上驱动 `clued-control` 的人理论上可以让列车代推。
+   页面合并以活动的 `after` 精确查找 PR，记未证实。`whimwren-train-landed` 是限制页面合并的规则项，列车不会在 S 上发布它。能在节点上驱动 `whimwren-control` 的人理论上可以让列车代推。
 2. **推送历史。** 逐页检查 PR 分支活动，须从该次 `branch_creation` 连到落地 head。推送数含分支创建与后续每次变更。当分支已删除、来自 fork 或活动保留期不足时，仍须以实际返回的记录核实。
 3. **每次推送。** PR 分支上的 Bot 推送均记未证实。User 内容推送分别检查树发生变化、分支前进且活动不是强推、完整新增提交范围不包含合并提交。创建没有旧分支端点，取本次落地前的 main 对象与第一个 head 的共同祖先作为初始比较基点，缺基点则记未证实。
 4. **规则和 PR 运行。** 读取出数时生效的规则和旁路名单。main 有落地检查钉时逐条核旁路，不符项收集后一次报全并退出：任何非 App 旁路（User、Team、OrganizationAdmin、RepositoryRole、DeployKey）均不符；带落地检查的规则集旁路须恰为列车 App 且为 `always`；暂存分支创建、更新和删除规则所在规则集须含列车 App 的 `always` 旁路，其余 App 旁路允许并写进 `config.staging_extra_bypass`（证明落在推送记录的发起者上，多一个 App 只让结果更严）；其他规则集旁路须为空或恰为列车 App。经典分支保护接口必须明确返回分支未受保护的 `404`。规则不可读时退出。main 缺少落地检查项时输出 `train_landing: "not-enabled"`，照常报告样本，已证实及连续数均为 0。此时 User 的 `pr_merge` 记 `user-action`，`push` 落地记 `train-app-unverified`。按每次推送的 `after` 读取检查和 Actions 运行，包含后来被强推移除的 head。按检查名称、应用 ID 和检查套件 ID 找到承载必需检查的工作流。核对所有额外尝试和 `workflow_dispatch` 的初次发起，分别读取额外尝试的 `triggering_actor` 和首次运行的发起者。必需工作流上的 User 与 Bot 发起都记未证实。非必需工作流（如上车门）只记开始早于落地、发起者不是 Bot 的那些；disposable 工作流第 1 次失败后由 `github-actions[bot]` 自动重跑是正常路径，不记。

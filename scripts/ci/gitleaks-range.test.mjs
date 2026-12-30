@@ -220,7 +220,7 @@ test('a scanner that exits non-zero for any reason fails the range', { skip: noB
 const yaml = createRequire(cloudPackageJson(ROOT))('yaml');
 const workflow = () => yaml.parse(readFileSync(WORKFLOW, 'utf8'));
 const SCANS = ['gitleaks', 'trivy', 'contract-placement'];
-const TESTS = ['clued-cloud-tests', 'ci-suites', 'migration-verify'];
+const TESTS = ['whimwren-cloud-tests', 'ci-suites', 'migration-verify'];
 const AFFECTED = ['affected-plan', 'affected-part', 'affected-part-windows', 'affected-tests'];
 const step = (job, name) => {
   const found = job.steps.find((s) => s.name === name);
@@ -338,7 +338,7 @@ function runJob(resolution) {
   const range = { BASE: out.base, HEAD: out.head, TRUSTED_BASE_SHA: trustedSha.slice('sha='.length) };
   r = bashStep(step(job, 'Copy the changed history into a fresh Git directory').run, { cwd: w.ws, env: { ...w.env, ...range } });
   assert.equal(r.code, 0, r.out);
-  assert.equal(readFileSync(path.join(w.ws, '_temp', 'clued-gitleaks', 'repo', '.gitleaks.toml'), 'utf8'), w.policy);
+  assert.equal(readFileSync(path.join(w.ws, '_temp', 'whimwren-gitleaks', 'repo', '.gitleaks.toml'), 'utf8'), w.policy);
   return bashStep(step(job, 'Scan the changed range with Gitleaks 8.30.1').run, { cwd: w.ws, env: { ...w.env, ...range } });
 }
 

@@ -138,7 +138,7 @@ const repoShallow = () => git(ROOT, 'rev-parse', '--is-shallow-repository') === 
 // GitHub's candidate M = merge(B, H), first parent B. The event still says base.sha = A, as #1292's did (43e2c3baa while the
 // candidate b4752987d held b404f735a). Same tree everywhere: only the history differs, so every registry stays valid.
 function prShape(t, { checkout = false } = {}) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-ci-base-'));
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-ci-base-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = path.join(dir, 'candidate'), temp = path.join(dir, 'temp');
   mkdirSync(repo); mkdirSync(temp);
@@ -213,7 +213,7 @@ test('every job that resolves a base does it with the one ci-base.mjs step, befo
 
 // ---- 4. the rule, event by event ----
 function ruleRepo(t, { withHook = true } = {}) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-ci-base-rule-'));
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-ci-base-rule-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   git(dir, 'init', '-q', '-b', 'work');
   if (withHook) {
@@ -335,7 +335,7 @@ test('the step loads ci-base.mjs from origin/main; the candidate copy only while
   const H = r.commit(r.T), B = r.commit(r.T), M = r.commit(B, H);
   const step = stepsOf(jobsOf(workflowText('whimwren-required-tests.yml')).get('ci-suites')).find((s) => s.id === 'train-base');
   const github = { event_name: 'pull_request', sha: M, ref: 'refs/pull/9/merge', event: { pull_request: { base: { sha: r.T }, head: { sha: H } } } };
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-ci-base-temp-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-ci-base-temp-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   git(r.dir, 'update-ref', 'refs/remotes/origin/main', B);
   // main without the file, the candidate working tree with a copy that marks itself

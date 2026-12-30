@@ -28,8 +28,8 @@ const sha256 = b => createHash('sha256').update(b).digest('hex');
 const spki = key => createPublicKey(key).export({ type: 'spki', format: 'der' });
 // the policy keys that belong to this node (first-node-facts.py) besides NODE_OR_RECORD
 export const POLICY_NODE = Object.freeze([...NODE_OR_RECORD, 'dockerExecutableSha256', 'gitExecutableSha256', 'nodeExecutableSha256']);
-// The template may be signed over the pinned node's path from before the rename (publish renames the payload and keeps the signature,
-// rollout/fleet/sealed-template-rename.mjs): that one path is restored for the check, nothing else. TRANSITION: delete only after the
+// The template may be signed over the pinned node's path from before the rename (the payload carries the new path, the signature is over the
+// old one): that one path is restored for the check, nothing else. TRANSITION: delete only after the
 // first-install kit has been sampled again from a new-name node (publish only carries the previous version's kit forward).
 const OLD_NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node';
 const signedAsWritten = (t, pem, node) => [t.payload, ...(t.payload?.nodeExecutable === node ? [{ ...t.payload, nodeExecutable: OLD_NODE }] : [])]

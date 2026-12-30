@@ -98,7 +98,7 @@ export const REQUIRED_YIELD_REASONS = Object.freeze(['REQUIRED_RERUNS_EXHAUSTED'
 // first, takes a step a minute and looks at a head again every 2 minutes: 2 x 2 = 4 minutes, plus a step for its five heads a step), and
 // the gate's check run of a re-run is created at once. The deadline and the attempt budget above stay the limits.
 export const REQUIRED_RERUN_WINDOW_MS = 10 * 60_000;
-// Whimwren rename B7 step 3: the admission check under its new name only (the old name kooyumi-work-admission is refused).
+// The admission check, under this name only.
 const ADMISSION_CHECK = 'whimwren-work-admission';
 export const ACTIONS_APP_ID = 15368;
 const GATE_JOB = 'admission-gate';
