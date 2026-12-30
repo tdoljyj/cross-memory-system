@@ -53,7 +53,7 @@ SCOPE_MIGRATIONS.push('20261230101000_response_reminders_v1.sql', '2026123011000
 // The board reader adds its branch to the OAuth dispatcher after the reminders' one.
 SCOPE_MIGRATIONS.push('20261231020000_board_read_tool_v1.sql');
 // Taking the next task adds its branch to the same dispatcher.
-SCOPE_MIGRATIONS.push('20261231070000_work_next_v1.sql');
+SCOPE_MIGRATIONS.push('20261231090000_work_next_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
@@ -103,7 +103,7 @@ export const RULES_BRIEF_SIGNATURE = 'whimwren_rules_brief_v1(text)';
 export const RESPONSE_REMINDERS_SIGNATURE = 'whimwren_response_reminders_v1(text,jsonb)';
 // The task board an agent reads (20261231020000): for the Worker gateway only.
 export const BOARD_READ_SIGNATURE = 'whimwren_board_read_v1(text,jsonb)';
-// Taking the next task (20261231070000): for the Worker gateway only.
+// Taking the next task (20261231090000): for the Worker gateway only.
 export const WORK_NEXT_SIGNATURE = 'whimwren_work_next_v1(text,jsonb)';
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {

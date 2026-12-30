@@ -5,7 +5,7 @@
 //
 //   node scripts/issuer-provision.mjs ensure --mode deploy|release
 //
-// Per declared issuer (table: ISSUERS in kooyumi-issuer-provision.mjs, keyed by resource):
+// Per declared issuer (table: ISSUERS in alt-issuer-provision.mjs, keyed by resource):
 //   KV        the declared namespace id must exist; the config writes the id, so a missing one is a failure, never an
 //             edit of the repository.
 //   secret    `wrangler secret list` decides. A missing Worker secret is generated here (CSPRNG), masked, put into
@@ -19,7 +19,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { readWranglerConfig } from './projection-postflight.mjs';
-import { ISSUERS, PREFLIGHT, verifierOf } from './kooyumi-issuer-provision.mjs';
+import { ISSUERS, PREFLIGHT, verifierOf } from './alt-issuer-provision.mjs';
 
 // The release path reads wrangler configurations only through readWranglerConfig (production-release-gate guard):
 // the constant is a path definition and reaches readWranglerConfig as its argument.

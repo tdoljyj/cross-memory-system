@@ -16,6 +16,7 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import {allowRawTestBindings} from './raw-binding-grants-fixture.mjs';
+import {CV1_STOP,testCredentialsToCv2} from './issuer-credentials-fixture.mjs';
 import {workerGatewayRpc,setWorkerGatewayCaller} from './worker-gateway-caller-fixture.mjs';
 import {makeJobV2} from '../../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import {createIndependentScanStartPort} from '../../../work/actions-hosted-migration/independent-ci-v1/src/scan-start-v1/native-port.mjs';
@@ -53,10 +54,12 @@ async function withCluster(prefix,body){
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const names=(await fs.readdir(path.join(root,'supabase/migrations'))).filter(n=>n.endsWith('.sql')).sort();
     assert.ok(names.includes(MIGRATION));
+    const proofs=[];
     const migrate=async filter=>{for(const name of names.filter(filter)){
+      if(name===CV1_STOP)await testCredentialsToCv2(admin,proofs);
       try{await admin.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));}
       catch(e){throw new Error(`Migration ${name}: ${e.message}`,{cause:e});}}};
-    await body({admin,connect,json,migrate});
+    await body({admin,connect,json,migrate,proofs});
   }finally{
     for(const c of clients.reverse())await c.end().catch(()=>{});
     const actual=await fs.realpath(dir).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
@@ -138,7 +141,7 @@ async function verifyAtomicEntrypoints(ctx,t){
 
 // Account, project, claim holder, designated CI Binding with the ci-admission role, qualified consumer and an
 // active scan-start policy, all through the real doors where one exists.
-async function fixture({admin,connect,json}){
+async function fixture({admin,connect,json,proofs}){
   await allowRawTestBindings(admin);
   const gateway=await connect();await setWorkerGatewayCaller(gateway);
   const ci=await connect('anon'),user=uuid(),holderToken=digest(uuid()),ciToken=digest(uuid());
@@ -149,6 +152,7 @@ async function fixture({admin,connect,json}){
   await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,recognition_confidence,recognition_source,basis,disposition_hash)
     values($1,$2,'recognized_project','Synthetic isolated Native test',1,'v2_explicit_create','{}',$3)`,[project,user,digest('project')]);
   await admin.query('commit');
+  proofs.push(holderToken,ciToken);
   const binding=async(token,name,scopes)=>(await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
     values($1,'synthetic',$2,$3,$4,array['*'])returning id`,[user,name,token,scopes])).rows[0].id;
   await binding(holderToken,'claim holder',['context:read','context:write']);

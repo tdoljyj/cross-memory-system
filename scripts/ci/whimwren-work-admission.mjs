@@ -114,9 +114,8 @@ export const PUBLIC_CONFIG_SOURCE = "apps/whimwren-cloud/app/supabase-public-con
 export const VERIFY_RPC = "whimwren_work_verify_v1";
 
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
-  // CLUED_* are the names before the Whimwren rename; the cloud app's tests still set them (rename batch B5).
-  const url = (env.WHIMWREN_SUPABASE_URL ?? env.CLUED_SUPABASE_URL ?? "").trim();
-  const key = (env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY ?? env.CLUED_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
+  const url = (env.WHIMWREN_SUPABASE_URL ?? "").trim();
+  const key = (env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
   if (url && key) return { url: url.replace(/\/$/, ""), key, source: "env" };
   if (url || key) throw new Error("WHIMWREN_SUPABASE_URL and WHIMWREN_SUPABASE_PUBLISHABLE_KEY must be set together.");
   if (!workspace) throw new Error(`GITHUB_WORKSPACE is not set; cannot read ${PUBLIC_CONFIG_SOURCE}.`);
@@ -425,30 +424,8 @@ export async function changedPathsOfPullRequest(fetchImpl, env, repository, numb
 // two-step change: first add the new job's digest here, then the workflows.
 
 const GATE_JOB = "admission-gate";
-// Whimwren rename B7 (formerly Clued): the self-hosted runners' brand label
-// becomes `whimwren` instead of `clued`. A named, narrow allowance, not a new
-// gate version: an admission-gate job counts as registered when its bytes are
-// one of GATE_JOB_SHA256, or when its single `runs-on:` flow list holds the
-// label `whimwren` exactly once (and no `clued`), and the same job with that one
-// list item spelled `clued` again is one of GATE_JOB_SHA256 byte for byte. So
-// every other line, every other label, their order, spacing and comments stay
-// the registered gate's; the block-list form, quoted labels, a second runs-on,
-// any other label and the reverse direction are not covered.
-const GATE_LABEL_FROM = "clued";
-const GATE_LABEL_TO = "whimwren";
-const GATE_RUNS_ON_FLOW = /^( {4}runs-on: *\[)([^\]\n#]*)(\] *)$/;
 export function gateJobRegistered(lines) {
-  if (GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")))) return true;
-  const runsOn = lines.map((line, i) => [i, GATE_RUNS_ON_FLOW.exec(line)]).filter(([, match]) => match);
-  if (runsOn.length !== 1 || lines.filter((line) => /^ {4}runs-on:/.test(line)).length !== 1) return false;
-  const [index, [, open, body, close]] = runsOn[0];
-  const items = body.split(",");
-  const swapped = items.map((item) => item.trim() === GATE_LABEL_TO ? item.replace(GATE_LABEL_TO, GATE_LABEL_FROM) : item);
-  if (items.filter((item) => item.trim() === GATE_LABEL_TO).length !== 1 ||
-    items.some((item) => item.trim() === GATE_LABEL_FROM)) return false;
-  const registered = [...lines];
-  registered[index] = `${open}${swapped.join(",")}${close}`;
-  return GATE_JOB_SHA256.has(sha256Hex(registered.join("\n")));
+  return GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")));
 }
 const GATE_CONDITION = "needs.admission-gate.outputs.admitted == 'true'";
 export const GATE_JOB_SHA256 = new Set([
@@ -497,10 +474,10 @@ export const GATE_JOB_SHA256 = new Set([
   "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6",
   // Whimwren 改名 B4（预登记）：门的两个作业变量只设新名 WHIMWREN_ADMISSION_GATE_SOURCE / _WAIT_SECONDS（读取方 gateSetting
   // 先认新名、旧名兜底），别的字节不变。先在 main 上登记这两版，gitleaks / trivy / contract-placement（3f48159e… 的改名版）
-  // 和 whimwren-g4-database（9c582144… 的改名版，盘上的 whimwren 标签按上面的换标签规则对回 clued）下一个 PR 再改。
+  // 和 whimwren-g4-database（9c582144… 的改名版，盘上 whimwren 标签的那一版见本表末尾）下一个 PR 再改。
   "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
   "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33",
-  // Whimwren 改名 B4（PR-1 预登记）：上面三种门（9b78998f…、a998b5fb…、104912c7…，后两种是按换标签规则对回的已登记版）
+  // Whimwren 改名 B4（PR-1 预登记）：上面三种门（9b78998f…、a998b5fb…、104912c7…，后两种是 whimwren 标签的那两版，见本表末尾）
   // 只把门里跑的评估器路径换成 scripts/ci/whimwren-work-admission.mjs，别的字节不变。先在 main 上登记，十二个工作流下一个 PR 再改。
   "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
   "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
@@ -509,6 +486,10 @@ export const GATE_JOB_SHA256 = new Set([
   // 只把注释里的准入 App 名换成现名 whimwren-work-admission。先在 main 上登记，四个工作流下一个 PR 再改。
   "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
   "423f786e3875d679f9a39f06c42067cc0b3aeaf1ce87cd075c5686d993f70c78",
+  // Whimwren 改名收尾：d6d96a1e… 和 d887be1c… 两种门在 whimwren runner 标签下的原样字节。以前由“把标签换回旧名再比”的规则认，
+  // 现在盘上的门都已逐字节登记，规则删掉，这两版直接登记（只有已装过的历史工作流还用它们）。
+  "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+  "104912c7993d76961b6ba08a56e51adaf39ad8f7a2408ef1c5e9e10e9d4143a9",
 ]);
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml";
@@ -4871,13 +4852,8 @@ async function hostedIdentityProof(fetchImpl, env) {
     return value;
   } catch { return null; }
 }
-// 489152fa B8-C: the door header is read under both names. Both names with different values count as an
-// invalid header (no door), never one of the two picked silently.
-const HOSTED_IDENTITY_DOOR_HEADERS = Object.freeze(["x-whimwren-hosted-identity", "x-clued-hosted-identity"]);
 function hostedIdentityDoor(headers) {
-  const values = HOSTED_IDENTITY_DOOR_HEADERS.map((name) => headers?.get?.(name)).filter((value) => typeof value === "string" && value !== "");
-  if (values.length > 1 && values.some((value) => value !== values[0])) return false;
-  return values[0] === "1";
+  return headers?.get?.("x-whimwren-hosted-identity") === "1";
 }
 // The door's reply when it is final, or null when the token is to be used.
 async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {

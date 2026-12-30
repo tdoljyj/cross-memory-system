@@ -7,6 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {allowRawTestBindings} from './raw-binding-grants-fixture.mjs';
+import {CV1_STOP,testCredentialsToCv2} from './issuer-credentials-fixture.mjs';
 import {workerGatewayRpc,assertGatewayCloseoutBoundary} from './worker-gateway-caller-fixture.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -78,6 +79,7 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
     };
     for(const migration of chain){
       try{
+        if(migration.name===CV1_STOP)await testCredentialsToCv2(admin,[legacy.token]);
         if(migration.name!==candidateName){await admin.query(migration.text);continue;}
         await allowRawTestBindings(admin);legacy=await makeReader();
         legacyBefore=await rpc(admin,legacy.token,{context_key:'global',limit:2});beforeCatalog=await catalog(admin);

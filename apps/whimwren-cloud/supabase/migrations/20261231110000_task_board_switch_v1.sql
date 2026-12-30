@@ -1,6 +1,6 @@
 -- New task board, step 3 (Task 4a303e9d, PLAN-503ec706-step3 §7): the signed-in Owner moves one project from the board
 -- kept as text to the board_* task fields and back. Applies with or without the claim-needs-occupancy migration
--- (20261231080000): nothing here reads anything it adds.
+-- (20261231100000): nothing here reads anything it adds.
 --
 -- Lock order: the board row, then the user's work claim lock. An accepted run writes one audit receipt, which is also
 -- what a replay of its idempotency_key answers from; a refused run and a dry run leave nothing behind.

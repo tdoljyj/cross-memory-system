@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 // Migration 20261009050000 closes "a Binding without a v12 authorization is let through" (P0-4 step 7b; Whimwren Task
@@ -121,7 +122,9 @@ test('a Binding without a v12 authorization needs an explicit raw grant', { time
     // The final database, after every later migration, keeps the same boundary. Migration 20261225231000 revokes this
     // Builder (it was replaced), so its raw grant no longer lets it in; another granted Binding shows that a grant still
     // opens exactly what it names.
-    await apply(migrations.filter((name) => name > MIGRATION));
+    await apply(migrations.filter((name) => name > MIGRATION && name < CV1_STOP));
+    await testCredentialsToCv2(admin, [builder.proof, before.proof, after.proof]);
+    await apply(migrations.filter((name) => name >= CV1_STOP));
     await boundary();
     assert.ok((await admin.query('select revoked_at from public.whimwren_agent_bindings where id=$1', [BUILDER])).rows[0].revoked_at,
       'the replaced Builder is revoked');

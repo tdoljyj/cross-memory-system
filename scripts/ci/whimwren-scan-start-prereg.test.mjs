@@ -1253,6 +1253,9 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   stripRegisteredG4NodeSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4AutomationSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4Successor(profileBefore, rolesBefore);
+  // Both catalogues carried the schema names from before the Whimwren rename.
+  profileBefore.schema = 'clued.gated-proof-profiles/2';
+  rolesBefore.schema = 'clued.gated-proof-role-specs/2';
   assert.equal(roleDefinitionDigest(profileBefore), 'ee9f3a94a83bb9dbfa0b02c5c7d2c9daaa7c48019bf98302a9f48877c7130c87');
   assert.equal(roleDefinitionDigest(rolesBefore), 'b884d1473b6aa27a124019f8e4a836a9e861fe7b8b96a970bdd8188d755bf75b');
   const admission = fs.readFileSync(new URL('./whimwren-work-admission.mjs', import.meta.url), 'utf8');
