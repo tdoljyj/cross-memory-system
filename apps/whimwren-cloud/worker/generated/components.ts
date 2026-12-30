@@ -8,7 +8,7 @@ export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "mcp.server": "0.9.23",
   "hook.runner-job-started": "1.0.15",
   "hook.runner-loader": "1.4.0",
-  "hook.capture-guard": "1.0.8",
+  "hook.capture-guard": "1.0.9",
   "hook.work-claim-guard": "1.2.1",
   "hook.version-check": "1.0.8",
   "hook.run-python": "1.0.5",
