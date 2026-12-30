@@ -33,8 +33,8 @@ export const ISSUERS = Object.freeze([
 ]);
 const manualRow = resource => ISSUERS.find(row => row.manual && row.resource === resource);
 const KEYS = [...Object.keys(ISSUERS[0].manual), 'identity_key', 'verifier'];
-export const verifierOf = proof => 'cv1:' + createHash('sha256')
-  .update('clued.credential-verifier.v1:' + proof, 'utf8').digest('hex');
+export const verifierOf = proof => 'cv2:' + createHash('sha256')
+  .update('whimwren.credential-verifier.v2:' + proof, 'utf8').digest('hex');
 class OperatorInputError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
@@ -50,7 +50,7 @@ export function validateMetadata(input) {
       Object.entries(FIXED).some(([key, value]) => input[key] !== value)) fail();
   if (typeof input.identity_key !== 'string' || input.identity_key.length !== 64 ||
       !/^[0-9a-f]{64}$/.test(input.identity_key) || typeof input.verifier !== 'string' ||
-      input.verifier.length !== 68 || !/^cv1:[0-9a-f]{64}$/.test(input.verifier) ||
+      input.verifier.length !== 68 || !/^cv2:[0-9a-f]{64}$/.test(input.verifier) ||
       input.verifier === verifierOf(input.identity_key)) fail();
   return Object.freeze(Object.fromEntries(KEYS.map(key => [key, input[key]])));
 }
@@ -78,8 +78,8 @@ export const PREFLIGHT = `  IF current_user IN ('anon','authenticated','service_
         AND t.tgfoid=to_regprocedure('whimwren_private.issuer_identity_provision_v1()')) THEN
     RAISE EXCEPTION 'alt_issuer_identity_trigger_required' USING ERRCODE='55000';
   END IF;
-  IF expected_verifier='cv1:'||encode(extensions.digest(
-       'clued.credential-verifier.v1:'||identity_key,'sha256'),'hex') THEN
+  IF expected_verifier='cv2:'||encode(extensions.digest(
+       'whimwren.credential-verifier.v2:'||identity_key,'sha256'),'hex') THEN
     RAISE EXCEPTION 'alt_issuer_identity_is_not_a_credential' USING ERRCODE='22023';
   END IF;`;
 
@@ -161,8 +161,8 @@ SELECT i.id AS issuer_id, a.resource,
     AND (c.valid_until IS NULL OR c.valid_until>clock_timestamp())) AS usable_credentials,
   coalesce(bool_or(c.verifier='${m.verifier}' AND c.state='active'
     AND (c.valid_until IS NULL OR c.valid_until>clock_timestamp())),false) AS expected_credential_active,
-  count(c.generation) FILTER (WHERE c.state='active' AND c.verifier='cv1:'||encode(
-    extensions.digest('clued.credential-verifier.v1:'||i.legacy_key,'sha256'),'hex'))=0
+  count(c.generation) FILTER (WHERE c.state='active' AND c.verifier='cv2:'||encode(
+    extensions.digest('whimwren.credential-verifier.v2:'||i.legacy_key,'sha256'),'hex'))=0
     AS identity_is_not_active_proof
 FROM whimwren_private.issuer_identities_v1 i
 JOIN whimwren_private.authorization_issuers_v12 a ON a.token_hash=i.legacy_key
