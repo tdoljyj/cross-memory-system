@@ -60,9 +60,9 @@ def reminder(payload: dict, now: datetime | None = None) -> str | None:
                 "Write the keys nowhere but the summary. State that the first step after it is whimwren_work_renew "
                 "action=ack_key for each claim.")
     if event == "SubagentStart":
-        return ("Whimwren: the session that started you holds claim " + named(claims) + ". Work under it; do not claim, "
-                "renew or release for it, and do not ask for its lease_key. If you claim a Task of your own, confirm it "
-                "(whimwren_work_renew action=ack_key), keep that key in your own context only, and release it before you end.")
+        return ("Whimwren: the session that started you holds claim " + named(claims) + ". Work under it: do not claim, "
+                "renew, release or take over any Task yourself, and do not ask for its lease_key. When you need a path the "
+                "claim may not cover, return to that session.")
     return None
 
 
