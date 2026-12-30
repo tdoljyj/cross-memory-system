@@ -1,0 +1,154 @@
+{
+  "schema": "whimwren.agent-contract-key-confirm-successor/1",
+  "source_version": 80,
+  "target_version": 81,
+  "source_document_normalized_sha256": "2aafd2c6e302f285db8dc6e9e78a92ebb0cbf585c0b1efb59827420a578e3ff7",
+  "target_document_normalized_sha256": "48f44c1172288fef10c35cf00dae86a2cbf46785f981efeb65a24a767b71e7e7",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 80",
+      "after": "Contract version: 81"
+    },
+    {
+      "id": "section-1-rule-7",
+      "before": "Follow Appendix A.6 for trigger changes and A.1 for storage claims. Keep its private key only in your own context and, copied exactly, in every compaction summary (Appendix A.2).",
+      "after": "Trigger changes: A.6; storage claims: A.1. At `confirmed: false`, confirm the private key first. Keep that key only in your own context and, copied exactly, in every compaction summary (Appendix A.2)."
+    },
+    {
+      "id": "section-1-rule-7-slot",
+      "before": "Follow Appendix A.6 for refreshing main,",
+      "after": "A.6 covers refreshing main,"
+    },
+    {
+      "id": "section-1-rule-7-pr",
+      "before": "Appendix A.5 governs association and discovery.",
+      "after": "Association and discovery: A.5."
+    },
+    {
+      "id": "section-1-rule-7-short",
+      "before": "Follow Appendix A.8 for rates, continuation and races. When the service does not offer work-claim tools, say so in the PR and continue.",
+      "after": "Rates, continuation and races: A.8. Without work-claim tools, say so in the PR and continue."
+    },
+    {
+      "id": "table-conflict",
+      "before": "Do not start. When messages are enabled, write to each holder `coordinate` names",
+      "after": "Do not start. When every conflict in the answer shows `confirmed: false`, message nobody: try again after `confirm_by`, or release it if it is your own lost claim ([Appendix A.3](#appendix-a3)). Otherwise, when messages are enabled, write to each holder `coordinate` names"
+    },
+    {
+      "id": "table-key-required",
+      "before": "Pass the current `lease_key` from your own context or compaction summary. If it is truly gone, replay your original claim or takeover call unchanged; if that is refused or you no longer have the call, stop, wait for the lease to end, then take over ([Appendix A.2](#appendix-a2)). Do not ask the Owner |",
+      "after": "Pass the current `lease_key` from your own context or compaction summary. If it is truly gone, follow \"Lost key\" in [Appendix A.2](#appendix-a2). Do not ask the Owner |"
+    },
+    {
+      "id": "table-key-invalid",
+      "before": "Check for a copy error. Otherwise this key was replaced: use the newest one this session received. If this session did not replace it, another session holds the claim: stop. Never guess or omit a required key |",
+      "after": "Check for a copy error. Otherwise this key was replaced: use the newest one this session confirmed or received. If this claim was offered or handed to another session, or another session now holds it, stop. If none of that applies and no key works, follow \"Lost key\" in [Appendix A.2](#appendix-a2). Never guess or omit a required key |\n| `work_claim_unconfirmed` | The claim is only held (`confirmed: false`), or this key belongs to a move that is not confirmed yet | Confirm first: `whimwren_work_renew` action `ack_key` with the claim's `scope`, `claim_id` and that key, before `confirm_by` ([Appendix A.2](#appendix-a2)). If the key never reached you, the claim failed: release it or let it end, then claim again with a new `idempotency_key` |\n| `work_claim_unconfirmed_cooldown` | Your connection's last 3 holds on this Task were never confirmed | Claim it again at `retry_after` and confirm at once ([Appendix A.8](#appendix-a8)). Do not ask the Owner for extra claims, and do not go round it with another Task or Binding |"
+    },
+    {
+      "id": "table-renew-ended",
+      "before": "Ended: stop writing, claim the Task again if work remains, then authorize your current commit;",
+      "after": "Ended: stop writing, claim the Task again if work remains, then authorize your current commit; a hold that ended because it was not confirmed claimed nothing, so claim again with a new `idempotency_key`;"
+    },
+    {
+      "id": "table-decisions",
+      "before": "| `copy_not_adopted` | The Task ran as a race",
+      "after": "| `decision_answers_required`, `owner_decision_required` | The project's new-decision check blocks: Owner decisions listed in `new_decisions` have no answer on this work; or a task or note written as the Owner's own words (`user_explicit`) does not name its decision | Nothing was done. Read each listed decision. On a refused claim or takeover do not start the work: answer `later` for what you will do under the claim. On any other call bring the work in line first. Then send the call again with a new `idempotency_key` and the missing `decision_answers` or `owner_decision` ([Appendix A.4](#appendix-a4)) |\n| `copy_not_adopted` | The Task ran as a race"
+    },
+    {
+      "id": "table-not-holder",
+      "before": "Yours after a reconnect: renew with `lease_key` and a new `progress_ref` (for example `reconnect:<session id>:<UTC time>`, different each time), then authorize your current commit again",
+      "after": "Yours after a reconnect: renew with `lease_key` and a new `progress_ref` (for example `reconnect:<session id>:<UTC time>`, different each time); when the answer says `key_status: confirm_to_move`, confirm the new key with `ack_key`; then authorize your current commit again. A claim still `confirmed: false` cannot be moved: release it or let it end, then claim again"
+    },
+    {
+      "id": "section-1-rule-7-hold",
+      "before": "Retry only after release or narrowing. A merge reference",
+      "after": "Retry only after release or narrowing; for a claim at `confirmed: false`, after its `confirm_by`, messaging nobody. A merge reference"
+    },
+    {
+      "id": "a1-hold",
+      "before": "as for a `work_claim_conflict` in [Appendix A.3](#appendix-a3). A merge slot ref",
+      "after": "as for a `work_claim_conflict` in [Appendix A.3](#appendix-a3), or, when that claim shows `confirmed: false`, only try again after its `confirm_by`. A merge slot ref"
+    },
+    {
+      "id": "a2-trigger",
+      "before": "Read this section before reconnect recovery,",
+      "after": "Read this section before any claim or takeover, after every compaction, and before reconnect recovery,"
+    },
+    {
+      "id": "a2-recovery",
+      "before": "recovery rotates the key.",
+      "after": "recovery rotates the key, unless it answers `key_status: not_repeated`: then no key is sent again, so use the one you confirmed."
+    },
+    {
+      "id": "a2-page-free",
+      "before": "the same scope/request id and its own receiving key.",
+      "after": "the same scope/request id and its own receiving key. When the answer says `key_status: confirm_to_move`, confirm the new key with `ack_key`; only that moves the claim."
+    },
+    {
+      "id": "a2-confirm",
+      "before": "- A successful claim, takeover, reconnect or completed service handover may return a private `lease_key`",
+      "after": "- Confirm the key before anything else. When a claim or takeover answer says `confirmed: false`, the Task is only held for you until `confirm_by` (normally 5 minutes). Send `whimwren_work_renew` action `ack_key` with the claim's `scope`, `claim_id` and the `lease_key` you received. Only its success makes the claim yours, and the lease runs from that moment. Until then only confirming and releasing work: do not edit, push or delegate. If the confirm answer is lost, send the same confirm again; repeating it costs nothing. If the claim or takeover answer itself is lost, send that call once more unchanged: with a key in the answer, confirm it; with `confirmed: false` and no key, the key never reached you and this claim failed, so release it (`abandoned`) and claim again with a new `idempotency_key`, or, when the release asks for a key, wait until `confirm_by` and then do so. If the repeated call is refused because the hold has already ended (`work_claim_idempotency_spent`), claim again with a new `idempotency_key` too. Only the connection that made the hold can confirm it: if yours changed meanwhile, do not renew; release it with its key, or wait until `confirm_by`, and claim again.\n\n- After every compaction or resume, before anything else, send `ack_key` again with the key from your summary. For a key you already confirmed it changes nothing and tells you at once whether the key survived; a key still waiting is confirmed by it. If the claim turns out to be on your previous connection, renew once with this key, then confirm the new one. No key in the summary, or refused as invalid: follow \"Lost key\" below.\n\n- Every session may claim the same work; session type only changes how you guard the key. At session start look for one line from the Whimwren plugin: `Whimwren: this session restores lease keys after compaction` (type 1), or `Whimwren: this session only reminds about lease keys at compaction` (type 2). No such line, or unsure: type 3. Every type copies the key into its compaction summary and sends `ack_key` first after a compaction. In types 2 and 3 an omitted key cannot be restored, so keep the loss small: work in small commits, and when a commit is ready authorize it and open its pull request at once. If a promised restore does not appear after a compaction, act as type 2 from then on.\n\n- A successful claim, takeover, reconnect or completed service handover may return a private `lease_key`"
+    },
+    {
+      "id": "a2-newest-key",
+      "before": "Every newly issued key replaces the earlier one.",
+      "after": "A newly issued key replaces the earlier one, except that a key returned with `key_status: confirm_to_move` replaces nothing until you confirm it (below)."
+    },
+    {
+      "id": "a2-claim-call",
+      "before": "is a record, not a compaction summary. Keep your exact claim or takeover call, `idempotency_key` included, in the compaction summary too.",
+      "after": "is a record, not a compaction summary."
+    },
+    {
+      "id": "a2-subsession",
+      "before": "work the parent will still own after the sub-session ends.",
+      "after": "work the parent will still own after the sub-session ends. A sub-session confirms its own key, and asks for a short lease (`lease_seconds`) that fits its work."
+    },
+    {
+      "id": "a2-reconnect",
+      "before": "- A reconnect can renew with the current key, fresh `progress_ref` and this Host's session metadata, preserving the claim id and fence.",
+      "after": "- A reconnect can renew with the current key, fresh `progress_ref` and this Host's session metadata, preserving the claim id and fence. When a reconnect or handover answer says `key_status: confirm_to_move`, nothing has moved yet: the new key works only for `ack_key`, until `confirm_by`, and the previous key and holder stay valid. Confirm it at once; you must not start work with it before. If that answer or the deadline is missed, repeat the call with your previous key (reconnect; the same `progress_ref` still works) or with the same `request_id` and `receiver_key` (handover); if a handover is then refused as stale, prepare a new request. At a compaction before it succeeds, copy both this key and the previous key (or `request_id` and `receiver_key`) into the summary. Once it succeeds the previous key is dead, the lease is 2 hours, and earlier authorizations no longer count: authorize your current commit again. While your own claim shows `pending_move`, another session may confirm it: finish up, and stop when your key is refused. Do not change `write_set` or `trigger_refs` in the same call as a reconnect (`work_claim_move_scope_changed`): move the claim first, then renew with the change."
+    },
+    {
+      "id": "a2-lost-key",
+      "before": "Lost key: first replay your original claim or takeover call unchanged, with the same `idempotency_key`; the answer has a new key and the claim id stays. If the replay is refused, or you no longer have the call, stop, wait for the lease to end, then take over. Do not ask the Owner for a handover because a key was lost.",
+      "after": "Lost key: first look at the claim. If its view has no `confirmed` field, it is not `lease_key_required` and you still have its original claim or takeover call, send that call once more unchanged: the answer has a new key and the claim id stays. In every other case a key you confirmed is never reissued. If the claim is not `lease_key_required` and you are on the connection that made it, release it without a key (outcome `abandoned`), claim the Task again at once and authorize your current commit again, because a release ends earlier authorizations; while an authorized pull request is open the release is refused, so let it merge, or close it first. Otherwise stop writing and wait for `expires_at`, then claim or take over. If that end is far because an authorization that is still valid holds the lease, and no pull request is open, open one for exactly that commit, wait until its admission check has run and bound it to the Task, then close it: the claim is released or its lease returns to 2 hours. This is only for a lost key; it is not a way to release a claim whose key you have. An open pull request whose authorization is still valid can merge without the key; an authorization ends when the claim moves or its connection is revoked. Never ask the Owner for a handover because a key was lost."
+    },
+    {
+      "id": "a2-owner-page",
+      "before": "When the Owner gives you completed handover text, renew with its exact scope/claim/fence/lease version/key, a new `handover:<receipt id>` progress reference and your own self-report.",
+      "after": "When the Owner gives you handover text, do exactly what it says. If it says the Task has not been moved to you yet and gives a time to confirm by, call `ack_key` with its scope, `claim_id` and `lease_key`, plus your own `holder_session_ref` and `holder_label`, before that time; success moves the claim to you, with no extra renewal. If the answer is lost, send the same confirm again; if it is refused or too late, stop and tell the Owner that the handover did not go through. If the text gives a `fence` and `lease_version` and tells you to renew, `ack_key` alone moves nothing: after it, renew with its exact scope/claim/fence/lease version/key, a new `handover:<receipt id>` progress reference and your own self-report."
+    },
+    {
+      "id": "a2-owner-confirmation",
+      "before": "Its exact single-use confirmation moves the fence and, after protection is active,",
+      "after": "When the handover text says the Task has not been moved yet, the Owner's single-use confirmation has only issued a key that waits for the new session: the present holder keeps the claim until that session confirms. Otherwise the confirmation moves the fence and, after protection is active,"
+    },
+    {
+      "id": "a3-hold",
+      "before": "Coordinate with the holder rather than asking the Owner to relay:",
+      "after": "When every conflict in the answer shows `confirmed: false`, the steps below do not apply, and you message neither its holder nor the Owner: a hold becomes a claim or ends by `confirm_by`, so try again after it (if it is your own lost claim, release it). Coordinate with the holder rather than asking the Owner to relay:"
+    },
+    {
+      "id": "a4-ack",
+      "before": "After a new key is delivered, confirm receipt with `whimwren_work_renew` action `ack_key` and that key; it changes no lease, fence or version, and a current key left unconfirmed after the grace period shows `key_unconfirmed` on the claim and in `whimwren_session_resume`, an early-loss signal only, never a block or proof of custody.",
+      "after": "After a new key is delivered, confirm it with `whimwren_work_renew` action `ack_key` and that key ([Appendix A.2](#appendix-a2)). Confirming a `confirmed: false` claim starts its lease, and confirming a `confirm_to_move` key moves the claim; the 24 hours still run from the claim. On a claim that already is yours, `ack_key` changes no lease, fence or version. A claim view without a `confirmed` field needs no confirmation to work, but confirm it anyway: a key left unconfirmed there shows `key_unconfirmed`, an early sign that it was lost."
+    },
+    {
+      "id": "a4-decisions",
+      "before": "- `whimwren_work_takeover` is only for an expired claim whose holder is gone.",
+      "after": "- New Owner decisions. When the project has this check on, `new_decisions` in an answer lists Owner decisions this work has not answered yet. Read each one before you go on, and change the work where it applies. Then answer with `decision_answers` in your next claim, takeover or `authorize_head`, when you close the Task as completed, or when you write a plan note (a `note` with `note_kind: proposal`, or with 方案 in its title): name the refs exactly as listed (`<decision id>@<version>`), an `answer` and one line of `note`. `changed`: this work now follows it, and what you changed. `later`: it applies but is done elsewhere or at a later step, and where; when closing a Task or writing a plan note, `left_to` must name the Task or version that takes it. A `later` given at a claim is asked again at `authorize_head` and at the close; one given at `authorize_head` is asked again at the close. `unrelated`: why it does not apply. A decision that changes later has to be answered again. After a compaction, check the key first, then the decisions. While the check only reminds, the call goes through and the open ones stay listed; when it blocks, the call is refused with `decision_answers_required` until all are answered. In a resume the list is the last 3 days' decisions, for reading; a renewal or checkpoint shows only the newest few open ones and their count. When you create a `task` or `note` as `user_explicit`, or change its title or content, also send `owner_decision`: the id of the active decision record that holds what the Owner decided (record it first if there is none), or `not_a_decision` when the words decide nothing. When an update of a decision changes only its wording, send `wording_only: true`, so work that has answered it is not asked again. Only the Owner changes this setting; do not ask for it to be turned off.\n\n- `whimwren_work_takeover` is only for an expired claim whose holder is gone."
+    },
+    {
+      "id": "a5-close-reopen",
+      "before": "Never close and reopen a pull request just to release: it loses its queue place, its checks may run again, the lease shrinks to 2 hours and the claim may be released.",
+      "after": "Never open, close or reopen a pull request just to release: it loses its queue place, its checks may run again, the lease shrinks to 2 hours and the claim may be released. The one exception is a lost key ([Appendix A.2](#appendix-a2))."
+    },
+    {
+      "id": "a8-holds",
+      "before": "- Exhausting a claim's renewal budget stops renewal of that claim,",
+      "after": "- A claim that is not confirmed yet counts like any claim: it conflicts, takes a place in the limits and spends its token, which is not returned when it ends unconfirmed. After 3 holds in a row on the same Task that your connection never confirmed (released ones included), it waits 30 minutes before it can claim that Task again (`work_claim_unconfirmed_cooldown`); one confirmation resets the count. An unconfirmed hold is skipped when the service looks for the claim a continuation continues.\n\n- Exhausting a claim's renewal budget stops renewal of that claim,"
+    }
+  ]
+}
