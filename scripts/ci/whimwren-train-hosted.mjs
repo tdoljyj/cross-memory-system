@@ -1286,7 +1286,7 @@ if (import.meta.main) {
     if (failure) {
       console.error(`whimwren-train-hosted: ${failure}`);
       process.exitCode = 1;
-    } else if (result.stage10 === 'TRAIN_SOURCE_UNREADABLE') console.log('clued-train-hosted: train_standby:main_ruleset_unidentified');
+    } else if (result.stage10 === 'TRAIN_SOURCE_UNREADABLE') console.log('whimwren-train-hosted: train_standby:main_ruleset_unidentified');
   }, error => {
     // 块 A 独审返修 2：抛错那一拍已做的带起（结论挂在错误上）也进本拍日志。
     if (Array.isArray(error?.bringUps) && error.bringUps.length) console.log(JSON.stringify({ bringUps: error.bringUps }));

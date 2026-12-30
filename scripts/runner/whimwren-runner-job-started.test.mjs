@@ -233,8 +233,8 @@ test('train v2: frozen admission prevents staging even with a green member check
   assert.match(result.reason, /mode is unreadable/);
 });
 
-// B4：准入状态、恢复账号两个仓库变量用 WHIMWREN_ 名字；准入环境只读 whimwren-admission
-// （旧环境 whimwren-admission 2026-12-26 已删），环境缺了（404）按读不到拒；列车协议版本两个名字都认。
+// B4：准入状态、恢复账号两个仓库变量用 WHIMWREN_ 名字；准入环境只读 whimwren-admission，
+// 环境缺了（404）按读不到拒；列车协议版本两个名字都认。
 const named = (name, value) => ({ body: { total_count: 1, variables: [{ name, value }] } });
 const missing = { status: 404, body: { message: 'Not Found' } };
 test('admission names: the environment variable before the repository one; only the admission environment is read', async () => {

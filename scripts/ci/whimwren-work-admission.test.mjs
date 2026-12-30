@@ -203,8 +203,20 @@ const b4R3Swap = (text, row, back = false) => row.swaps.reduce((t, [from, to, co
 // Whimwren rename B8 moved the G4 database workflow's exported schema list to the new private schema name.
 const G4_B8 = { file: ".github/workflows/whimwren-g4-database.yml", before: "4a150bb96cee7ee14038c91d7daeb4a9d2cef23b",
   after: "ddf6397a6259068fd01ffee4ca49af6924363253", now: "--schema public,whimwren_private ", old: "--schema public,clued_private " };
+// Whimwren 改名 B4（第四轮预登记）：五个门控工作流只认新名的下一版已登记（fixtures/whimwren-b4-single-name-prereg.json）。
+// installed=false 时盘上仍是 before；工作流 PR 装上后改成 true，读盘时先按逐字替换倒回 before，再走下面原来的还原链。
+const B4_R4 = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/whimwren-b4-single-name-prereg.json"), "utf8"));
+const readR4Unwound = (rel) => {
+  const text = fs.readFileSync(path.join(ROOT, rel), "utf8"), row = B4_R4.rows.find((r) => r.file === rel);
+  if (!row) return text;
+  assert.equal(workflowBlob(text), B4_R4.installed ? row.after : row.before, `${rel}: disk generation`);
+  if (!B4_R4.installed) return text;
+  const before = b4R3Swap(text, row, true);
+  assert.equal(workflowBlob(before), row.before, rel);
+  return before;
+};
 const readB8Unwound = (rel) => {
-  const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const text = readR4Unwound(rel);
   if (rel !== G4_B8.file || workflowBlob(text) !== G4_B8.after) return text;
   const before = text.replaceAll(G4_B8.now, G4_B8.old);
   assert.equal(workflowBlob(before), G4_B8.before, rel);
@@ -1733,15 +1745,16 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   assert.equal(gateOf(selfHostedRenamed), B4_GATE_ENV_SELF_HOSTED_DIGEST);
   assert.deepEqual([...GATE_JOB_SHA256], [legacyDigest, prReadDigest, noEnforceDigest, TEMPORARY_GATE_DIGEST, SOURCE_PROOF_GATE_DIGEST,
     HOSTED_SOURCE_PROOF_GATE_DIGEST, ANY_RUNNER_GATE_DIGEST, SELF_HOSTED_INDEPENDENT_GATE_DIGEST, gateOf(cancelOnly), EITHER_ADMISSION_GATE_DIGEST,
-    B4_GATE_ENV_HOSTED_DIGEST, B4_GATE_ENV_SELF_HOSTED_DIGEST, ...B4_GATE_PATH_DIGESTS.map(([, digest]) => digest)],
-    "only the fifteen exact gate versions");
+    B4_GATE_ENV_HOSTED_DIGEST, B4_GATE_ENV_SELF_HOSTED_DIGEST, ...B4_GATE_PATH_DIGESTS.map(([, digest]) => digest),
+    ...new Set(B4_R4.rows.filter((row) => row.gate_after !== row.gate).map((row) => row.gate_after))],
+    "only the seventeen exact gate versions");
   // Whimwren 改名 B4（PR-1）：改名 PR 里门作业改跑新路径的评估器（scripts/ci/whimwren-work-admission.mjs），别的字节不变；
   // 三个门版本各由盘上已装的门只换这一个路径得到。
   const evaluatorPathRename = (text) => text.replaceAll("node scripts/ci/clued-work-admission.mjs", "node scripts/ci/whimwren-work-admission.mjs");
   for (const [file, digest] of B4_GATE_PATH_DIGESTS) {
     const disk = readRepoWorkflow(file);
     assert.equal(gateOf(evaluatorPathRename(disk)), digest, file);
-    assert.equal(gateOf(fs.readFileSync(path.join(ROOT, ".github", "workflows", file), "utf8")), digest, `${file}: the final bytes carry this gate`);
+    assert.equal(gateOf(readR4Unwound(`.github/workflows/${file}`)), digest, `${file}: the installed bytes carry this gate`);
     assert.notEqual(gateOf(disk), digest, file);
   }
   // A gated base, so the hosted gate is judged too (an ungated or added hosted workflow needs no gate).
@@ -6877,6 +6890,50 @@ for (const row of B4_R3.rows) test(`whimwren B4 round 3 ${row.file}: the install
     repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
   assert.deepEqual(await judge(predecessor, next), []);
   assert.deepEqual(await judge(next, next), []);
+  assert.deepEqual(await judge(next, predecessor), [code]);
+  assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: row.file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+  // A skipped generation stays refused: the PR-1 predecessor of the installed bytes cannot jump straight to these.
+  const older = [profiles.workflows[row.file], ...profiles.workflows[row.file].accepted_sources]
+    .filter((source) => ![row.before, row.after].includes(source.workflow_blob) && workflowIsGated(source.source_yaml));
+  assert.ok(older.length > 0);
+  for (const source of older) assert.ok((await judge(source.source_yaml, next)).includes(code), source.workflow_blob);
+});
+
+// Whimwren 改名 B4（第四轮预登记）：contract-placement、gitleaks、trivy、whimwren-g4-database 的门只把注释里的准入 App 名换成
+// 现名；gitleaks 的 reviewed-finding 标记只认新名；contract-placement 与 public-mcp-protocol 不再定义 __CLUED_BUILD_SHA__
+// （Worker 先读 __WHIMWREN_BUILD_SHA__）。每个新字节都是登记簿里的 Source，唯一前驱是已装的那一版。候选文本取自登记簿。
+for (const row of B4_R4.rows) test(`whimwren B4 round 4 ${row.file}: the installed ${row.before.slice(0, 8)} to ${row.after.slice(0, 8)} passes the gate; every other transition stays refused`, async () => {
+  const kind = row.placement ? "placement" : "bootstrap_ordinary", g4 = !row.placement && !row.ordinary, code = `workflow_gate:${row.file}:${kind}_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/whimwren-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/whimwren-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, row.file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  const next = registered(row.after), predecessor = registered(row.before);
+  assert.equal(next, b4R3Swap(predecessor, row), "only the fixture's exact swaps differ");
+  assert.equal(admissionModule.sha256Hex(next), row.sha256);
+  assert.deepEqual(rolesForSource(roleSpecs, row.file, row.after).map((role) => [role.job_id, role.definition_sha256]), row.roles);
+  if (row.definitions) assert.ok(rolesForSource(roleSpecs, row.file, row.after).every((role) => roleDefinitionDigest(role.definition) === role.definition_sha256));
+  for (const [text, digest] of [[predecessor, row.gate], [next, row.gate_after]]) {
+    assert.equal(sha256Hex(workflowJobs(text).find((job) => job.name === "admission-gate").lines.join("\n")), digest);
+    assert.equal(GATE_JOB_SHA256.has(digest), true);
+  }
+  assert.equal(admissionModule.bootstrapOrdinaryKnownFile(row.file), row.ordinary);
+  assert.doesNotMatch(next, /__CLUED_BUILD_SHA__|kooyumi/);
+  const judge = async (base, head, entry = { filename: row.file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === row.file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  // whimwren-g4-database has no exact-successor row: its frozen gate job is what the gate checks, before and after.
+  if (g4) {
+    const refused = await judge(predecessor, next.replace("App 5368905 whimwren-work-admission", "App 5368905 other-work-admission"));
+    assert.equal(refused.length, 1); assert.match(refused[0], /^workflow_gate:\.github\/workflows\/whimwren-g4-database\.yml:/);
+    return;
+  }
   assert.deepEqual(await judge(next, predecessor), [code]);
   assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
   assert.deepEqual(await judge(predecessor, next, { filename: row.file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);

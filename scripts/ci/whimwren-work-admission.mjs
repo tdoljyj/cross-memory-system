@@ -504,6 +504,10 @@ export const GATE_JOB_SHA256 = new Set([
   "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
   "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
   "69d93e3c1040c0e620c10e56911fe81a05553e32aa5c9727461fb06973ad8a95",
+  // Whimwren 改名 B4（第四轮预登记）：上面 5b602122…（gitleaks / trivy / contract-placement）和 whimwren-g4-database 的门，
+  // 只把注释里的准入 App 名换成现名 whimwren-work-admission。先在 main 上登记，四个工作流下一个 PR 再改。
+  "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+  "423f786e3875d679f9a39f06c42067cc0b3aeaf1ce87cd075c5686d993f70c78",
 ]);
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml";
@@ -551,6 +555,13 @@ const PLACEMENT_SUCCESSORS = Object.freeze([
     role: "71a285f47416a19f5324fab2ae4f37bd6cbd079de004ab69dd782f7e6e294433",
     gate: "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
     bases: Object.freeze(["08754d49dec6ba5534ed5e6a80a489d6c3c92433", "1360f654a972420766ff05008a7d93b3e30d4758"]) }),
+  // Whimwren 改名 B4（第四轮预登记）：再下一版只认新名：门里的注释写准入 App 的现名（门 060233f6…），esbuild 不再定义
+  // __CLUED_BUILD_SHA__。它的前一版只能是已装的 1360f654… 或它自己；跳代和回滚都不认。
+  Object.freeze({ blob: "6385408a320e4e780feefc6bd9bcc7178ed2b607",
+    sha256: "890a314e67346b1538cc50fc2128cb987eafbedf09b7800ce06d45b484434b4a",
+    role: "ab7b7aba94afd2d38de957e8f9d2781b183575a65ed06789fb7265c14c86deed",
+    gate: "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+    bases: Object.freeze(["1360f654a972420766ff05008a7d93b3e30d4758", "6385408a320e4e780feefc6bd9bcc7178ed2b607"]) }),
 ]);
 
 // Only this independently reviewed Source/FullRole can cross the old ungated
@@ -1206,6 +1217,49 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
     "candidate_blob": "57b2dca597dcef3278653e4d54ba4b317f0244ef",
     "candidate_sha256": "b40a5e73c7e5a6277b398a198aed847cbc0fb440699ae828055c64d6c37786dd",
     "gate_sha256": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "a23e793de9465283c47f6486e6427ec719bf166e23be8ae8e184e76e6d43e367"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "4e1e50c8583a9ef5c970f058f216ee7e37260775",
+    "candidate_blob": "6647e4cca9451bf7986ccd71d8f1f1fe120465a1",
+    "candidate_sha256": "176c4bb0b24e4f417c820dd2c7f1cb6160a4b0c7e4c36749fe581db3dd0c0930",
+    "gate_sha256": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "1449261716581109e4aee92313767fb263281744288423b831857805827f9da7"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "95a1cab52361f9d26254158120ee80e0818c2393",
+    "candidate_blob": "4158cb22071576933ab8a00f276f47778ebdf0ea",
+    "candidate_sha256": "1a55706a0b52ae2858cbd9b2b9e6be9e9e666ca8761ba9ffcc666b85b68cfe8b",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "413bde5bf7eec34eae2ea1ce14ca6498fb292435d252e158fd5cbf991aa18490"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "4ed864f7022d0d2e7cf3a301bb9273051bb687b6606a56a7672386e49eb853d3"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "57b2dca597dcef3278653e4d54ba4b317f0244ef",
+    "candidate_blob": "187a26fbbdef173772a59a95175068c28be2f7d1",
+    "candidate_sha256": "032078b4d1a010ffbaa59e399555e784d23021ab15c7faa502cf0c9c585829c1",
+    "gate_sha256": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
     "roles": [
       {
         "job_id": "trivy-trusted-self-hosted",
