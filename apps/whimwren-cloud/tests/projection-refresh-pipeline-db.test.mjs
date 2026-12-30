@@ -19,7 +19,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('post-commit projection refresh is coalesced, least-privilege, CAS-safe, and fail-closed',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-projection-refresh-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-projection-refresh-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -491,7 +491,7 @@ const snapshotSource = async (client) => (await client.query(
 
 test('production chain: the watchdog and heartbeat are retired, the snapshot stays without heartbeat', async () => {
   const { plain, pending } = await productionReplay();
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-watchdog-retire-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-watchdog-retire-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

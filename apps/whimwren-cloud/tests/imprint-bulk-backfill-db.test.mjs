@@ -13,7 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 test('bounded Native first batch: preview, eligibility fences, durable receipts and safe undo', { timeout: 300000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-imprint-bulk-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-imprint-bulk-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });
   const clients = [];

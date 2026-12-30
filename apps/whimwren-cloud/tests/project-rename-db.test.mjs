@@ -69,7 +69,7 @@ const scope = async name => (await admin.query('select whimwren_private.event_ca
   [owner, `project:${name}`])).rows[0].scope;
 
 before(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-rename-'));
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-project-rename-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

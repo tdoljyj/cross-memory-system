@@ -53,7 +53,7 @@ async function applyPublisherMigration(admin, filename, bytes) {
 
 test('D01 optional Binding expiry matches the production schema and retains actual Agent authorization',
   { timeout: 300000 }, async suite => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-task-production-schema-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-task-production-schema-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: proof(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {},
     onError(message) { process.stderr.write(message + '\n'); } });
