@@ -129,18 +129,9 @@ function safeAffinityKey(value: string | null) {
   return key.length >= 8 && key.length <= 256 && /^[A-Za-z0-9._~:-]+$/.test(key) ? key : null;
 }
 
-// 489152fa B8-C: both names are accepted; both given with different values count as an invalid header
-// (neither picked). Nothing here writes the header.
-export const SESSION_ID_HEADER_CURRENT = "x-whimwren-session-id";
-export const SESSION_ID_HEADER = "x-clued-session-id";
-export const SESSION_ID_HEADERS = [SESSION_ID_HEADER_CURRENT, SESSION_ID_HEADER] as const;
-function sessionHeaderValue(headers: Headers) {
-  const values = SESSION_ID_HEADERS.map((name) => headers.get(name)).filter((value): value is string => !!value);
-  // 489152fa B8-C: both names with different values are refused like an invalid session header (not one picked
-  // silently); the caller then falls back exactly as it does for an unsafe or missing value.
-  if (values.length > 1 && values.some((value) => value !== values[0])) return null;
-  return values[0] ?? null;
-}
+// Nothing here writes the header.
+export const SESSION_ID_HEADER = "x-whimwren-session-id";
+function sessionHeaderValue(headers: Headers) { return headers.get(SESSION_ID_HEADER) || null; }
 
 export function resolveVersionAffinity(request: Request) {
   const platformKey = safeAffinityKey(request.headers.get("Cloudflare-Workers-Version-Key"));

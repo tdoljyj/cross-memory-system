@@ -1,12 +1,10 @@
 export const RESOURCE_CENTER_POLICY_VERSION = "whimwren.resource-center-mutation-policy/1";
 
 // mutation.artifact_role. A new request carries only RESOURCE_CENTER_ARTIFACT_ROLE; the authority echoes the value the
-// request carried (20261226002000). The old value is still read, never sent, where the data was written before the
-// rename: an entry a classifier labelled earlier, or a recovery ticket journalled earlier.
+// request carried (20261226002000). It is the only accepted value (20261231040000).
 export const RESOURCE_CENTER_ARTIFACT_ROLE = "whimwren_resource";
-export const RESOURCE_CENTER_LEGACY_ARTIFACT_ROLE = "clued_resource";
 export function isResourceCenterArtifactRole(value) {
-  return value === RESOURCE_CENTER_ARTIFACT_ROLE || value === RESOURCE_CENTER_LEGACY_ARTIFACT_ROLE;
+  return value === RESOURCE_CENTER_ARTIFACT_ROLE;
 }
 
 // "restore" (StorageFullCapability P5) takes a trashed file out of the trash: source only, like delete.
