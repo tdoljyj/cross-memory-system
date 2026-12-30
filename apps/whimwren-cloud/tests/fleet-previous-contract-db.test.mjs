@@ -11,6 +11,11 @@ import { fileURLToPath } from 'node:url';
 import * as previousCheck from '../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 import { removeTestDirectory } from './cluster-cleanup.mjs';
 
+const { migrationTreeDigest, previousContractCheck } = previousCheck;
+const CONTRACT_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+const head = () => git(['rev-parse', '--verify', 'HEAD^{commit}']);
 function latestSealed() {
   const tag = git(['describe', '--tags', '--abbrev=0', '--match', 'fleet-node-g*', '--match', 'fleet-node-v*', 'HEAD']);
   return { tag, commit: git(['rev-parse', '--verify', `${tag}^{commit}`]) };

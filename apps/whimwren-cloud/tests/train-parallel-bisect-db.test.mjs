@@ -304,7 +304,8 @@ test('B⑥′：迁移重入——再执行一次 20261205100000_train_staging_h
     pg_get_functiondef('whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
     pg_get_functiondef('whimwren_private.ci_train_required_run_command_v2(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,jsonb,jsonb)'::regprocedure) run_body`);
   const before = await bodies();
-  await d.admin.query(fromLegacy(migration));
+  // 20261231150000 起函数体里的暂存引用只有新名；历史迁移原文照旧，重跑时按新名代入。
+  await d.admin.query(fromLegacy(migration).replaceAll('refs/heads/clued-train/', 'refs/heads/whimwren-train/'));
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
 

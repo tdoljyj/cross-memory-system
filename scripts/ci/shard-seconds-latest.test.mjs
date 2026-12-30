@@ -44,7 +44,6 @@ const ask = (fetchImpl, baseTable) => latestShardSeconds({
 const runsOf = (branch) => `/actions/workflows/whimwren-required-tests.yml/runs?branch=${branch}&event=push&status=success&per_page=10`;
 const RUNS = runsOf('whimwren-train/staging');
 // B7-1b rename window: the module reads the newest all-green run of both the old and the new staging branch.
-const noRuns = () => response({ json: { workflow_runs: [] } });
 
 test('最近一次全绿运行：分片作业有 failure 的那条跳过，取下一条；日志算出的键覆盖仓库表，其余键留下', async () => {
   const routes = [

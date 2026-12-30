@@ -37,7 +37,6 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { POLICY, readMechanicalPolicy } from './component-version-integration-policy.mjs';
 import { appDependencyGap } from './ci-required-selection.mjs';
-import { cloudPathIn } from './cloud-app.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '../..');
