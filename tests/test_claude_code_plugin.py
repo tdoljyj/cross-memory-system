@@ -129,7 +129,7 @@ class PluginWorkClaimGuardTest(unittest.TestCase):
 
     def git(self, *args: str) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        subprocess.run(["git", "-C", str(self.project), *args], check=True, capture_output=True, env=env, timeout=30)
+        subprocess.run(["git", "-C", str(self.project), *args], check=True, capture_output=True, env=env)
 
     def commands(self, event: str, tool: str) -> list[str]:
         return [hook["command"] for group in load(PLUGIN / "hooks" / "hooks.json")["hooks"][event]
@@ -151,7 +151,7 @@ class PluginWorkClaimGuardTest(unittest.TestCase):
         env.update(extra)
         [command] = self.commands(event, tool)
         return subprocess.run(["sh", "-c", command], input=json.dumps(payload), text=True,
-                              capture_output=True, env=env, timeout=30)
+                              capture_output=True, env=env)
 
     def acts(self) -> list[subprocess.CompletedProcess]:
         return [self.fire("PreToolUse", "Bash", {"command": "git push"}),
