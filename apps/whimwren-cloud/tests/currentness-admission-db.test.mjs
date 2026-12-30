@@ -365,7 +365,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       source_commit: 'a'.repeat(40), deployed_commit: 'a'.repeat(40),
       test_digest: 'b'.repeat(64), verification_status: 'passed',
       verification_context: 'production_post_deploy',source_worktree_dirty: false,
-      live_health_url: 'https://clued.pixelgrav.com/healthz',
+      live_health_url: 'https://whimwren.com/healthz',
       test_files: Array(8).fill('synthetic-fixture'),
     })]);
     const missingTerminal = await rpc('whimwren_mcp_currentness_g6_gate', {

@@ -973,9 +973,10 @@ class SinglePoolPlacementTests(unittest.TestCase):
         self.assertEqual(report["single_pool_source"], "3ba39ac0")
         kinds = {(workflow["workflow"], row["job"]): row["kind"] for workflow in report["workflows"] for row in workflow["jobs"]}
         # 提交 C (PLAN-s6v3-ding-followup-20261130 第 2 条③): place itself routes by repository visibility and ref only:
-        # public or whimwren-train/staging-hosted -> the hosted
+        # public or clued-train/staging-hosted (Whimwren rename B7-1c-a: whimwren-train/staging-hosted too) -> the hosted
         # slim machine, otherwise the node Linux pool.
         place_route = ("    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == "
+                       "'refs/heads/clued-train/staging-hosted' || github.ref == "
                        "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
                        "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}\n")
         for file in ["whimwren-required-tests.yml", "whimwren-required-tests-windows.yml"]:
