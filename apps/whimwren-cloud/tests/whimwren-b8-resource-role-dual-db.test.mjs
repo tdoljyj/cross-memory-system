@@ -346,6 +346,21 @@ test('stored names: rows, constraint and functions move to the whimwren names in
       assert.deepEqual(await snapshot(), after);
     });
     for (const name of names.slice(cut + 1)) await apply(name);
+
+    await t.test('the Worker can present an issuer by itself, which renews the stored form; nobody else can', async () => {
+      const present = (proof, kind = 'authorization') => admin.query('select public.whimwren_issuer_present_v1($1,$2) r', [proof, kind]);
+      const proof = hex();
+      const { id } = await issuer(cv1(proof));
+      await assert.rejects(present(hex()), (error) => error.code === '42501');
+      await assert.rejects(present(proof, 'storage'), (error) => error.code === '42501', 'an issuer of the other kind');
+      await admin.query('set role whimwren_worker_gateway');
+      try { assert.deepEqual((await present(proof)).rows[0].r, { status: 'ok' }); } finally { await admin.query('reset role'); }
+      assert.equal((await one('select verifier from whimwren_private.issuer_credentials_v1 where issuer_id=$1', [id])).verifier, cv2(proof));
+      assert.deepEqual((await present(proof)).rows[0].r, { status: 'ok' }, 'and stays accepted');
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        assert.equal((await one(`select has_function_privilege($1,'public.whimwren_issuer_present_v1(text,text)','EXECUTE') yes`, [role])).yes, false, role);
+      }
+    });
   } finally {
     await other?.end().catch(() => {});
     await admin?.end().catch(() => {});
