@@ -531,8 +531,7 @@ test('T5 HOSTED_REPLAYABLE 恰好是 role_probe、work_pending', () => {
   assert.deepEqual([...hostedEntry.HOSTED_REPLAYABLE], ['role_probe', 'work_pending']);
 });
 
-// Whimwren 改名 B4：重放的停顿基数先认 WHIMWREN_RPC_RETRY_BASE_MS，旧名 WHIMWREN_RPC_RETRY_BASE_MS 单独设也照认，新名非空时新名说了算。
-test('T5b 重放停顿基数：新名优先，旧名兜底', async () => {
+test('T5b 重放停顿基数读 WHIMWREN_RPC_RETRY_BASE_MS', async () => {
   const pausesWith = async (extra) => {
     const slept = [];
     let calls = 0;
@@ -545,8 +544,6 @@ test('T5b 重放停顿基数：新名优先，旧名兜底', async () => {
   const unset = await pausesWith({});
   assert.ok(unset.length === 1 && unset[0] > 0, JSON.stringify(unset));
   assert.deepEqual(await pausesWith({ WHIMWREN_RPC_RETRY_BASE_MS: '0' }), [0]);
-  assert.deepEqual(await pausesWith({ WHIMWREN_RPC_RETRY_BASE_MS: '0' }), [0]);
-  assert.deepEqual(await pausesWith({ WHIMWREN_RPC_RETRY_BASE_MS: '0', WHIMWREN_RPC_RETRY_BASE_MS: '5000' }), [0]);
 });
 
 test('T6 拍级：首个 work_pending 失败一次后恢复，这一拍正常结论，hostedTickFailure 为 null', async t => {
@@ -625,17 +622,15 @@ test('被跳过的队首：它的列车状态检查写出错误码', async t => 
   assert.match(written.output.title, /成员改动清单读不全（PR_FILES_PAGE_LIMIT）/, JSON.stringify(written));
 });
 
-// Whimwren rename B7 step 3 (readers accept only the new names): the boarding gate reads the head's admission check under its new
-// name only; an old-name success is refused, and another check's name never stands in. The train also wakes on the new admission
-// workflow name.
-test('B7 第 3 步：上车门的准入检查只认新名，旧名拒；触发名单含 whimwren-work-admission', () => {
+// The boarding gate reads the head's admission check under its exact name; another check's name never stands in.
+// The train also wakes on the admission workflow.
+test('上车门的准入检查只认 whimwren-admission-verified；触发名单含 whimwren-work-admission', () => {
   const sha = 'a'.repeat(40), pull = { head: { sha }, state: 'open', draft: false };
   const admission = (id, name, conclusion = 'success') => ({ id, name, app: { id: 77 }, head_sha: sha, status: 'completed', conclusion });
   const verdict = checks => hostedEntry.boardingVerdict({ boarding: [], runs: {}, checks, pull, executorAppId: 77 });
   assert.deepEqual(verdict([admission(1, 'whimwren-admission-verified')]), { lines: [], failed: false, red: [] });
   assert.equal(verdict([admission(1, 'whimwren-admission-verified'), admission(2, 'whimwren-admission-verified', 'failure')]).failed, true);
   assert.match(verdict([admission(1, 'whimwren-merge-slot')]).lines[0], /缺失/);
-  assert.match(verdict([admission(1, 'whimwren-admission-verified')]).lines[0], /缺失/);
-  assert.match(verdict([admission(1, 'whimwren-admission-verified')]).lines[0], /缺失/);
+  assert.match(verdict([admission(1, 'other-admission-verified')]).lines[0], /缺失/);
   assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes('whimwren-work-admission'));
 });

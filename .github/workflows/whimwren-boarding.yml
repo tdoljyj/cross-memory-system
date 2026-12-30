@@ -4,7 +4,7 @@ name: whimwren-boarding
 # pull request into main, on GitHub-hosted runners. The merge train's tick (scripts/ci/whimwren-train-hosted.mjs) composes a member
 # only when these jobs are green on its head (the boarding list in scripts/ci/merge-admission-policy.mjs names them by workflow file,
 # job and App); they are not a ruleset's required checks and do not run on the composed S (whimwren-required-tests.yml runs the tests
-# there). Their finishing is a trigger of clued-train-hosted.yml.
+# there). Their finishing is a trigger of whimwren-train-hosted.yml.
 # - The gitleaks job scans the pull request's changed range (hosted-runner-steps.test.mjs runs its steps). The trivy job
 #   runs the tree checks, DB preparation, Secrets and Misconfiguration, but its
 #   vulnerability verdict is only what this pull request adds to its base (scripts/ci/trivy-new-findings.mjs, taken from

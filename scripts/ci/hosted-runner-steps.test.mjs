@@ -302,10 +302,10 @@ test('任务 5f2ab233 T1：重套件工作流每个跑套件的作业在托管�
     }
   }
   assert.deepEqual(checked.sort(), ['whimwren-required-tests-windows.yml/ci-suites-windows', 'whimwren-required-tests.yml/ci-suites',
-    'whimwren-required-tests.yml/whimwren-cloud-tests', 'whimwren-required-tests.yml/migration-verify']);
+    'whimwren-required-tests.yml/migration-verify', 'whimwren-required-tests.yml/whimwren-cloud-tests']);
 });
 
-test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 WHIMWREN_CI_HOST_LACKS（过渡期旧名同值），托管机上为 non-elevated、节点上为空', () => {
+test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 WHIMWREN_CI_HOST_LACKS，托管机上为 non-elevated、节点上为空', () => {
   const steps = resolvedSteps(REQUIRED_WINDOWS, jobs(REQUIRED_WINDOWS).get('ci-suites-windows') ?? '');
   const step = steps[named(steps, 'Select and run the suites declared for Windows')] ?? '';
   const value = /\n {10}WHIMWREN_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1];

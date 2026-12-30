@@ -1544,8 +1544,6 @@ const APP_DEPS_RUN = [
   '  node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"',
   'done',
   `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
-  // Whimwren 改名 B4: the old marker too, while a trusted entry that predates the rename reads only it.
-  `echo "${selection.LEGACY_APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
 ].join('\n');
 
 function workflowJobs(text) {
@@ -1602,8 +1600,6 @@ const PLAN_APP_DEPS_RUN = [
   '  node scripts/ci/ci-deps.mjs install "$app"',
   'done',
   `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
-  // Whimwren 改名 B4: the old marker too, while a trusted entry that predates the rename reads only it.
-  `echo "${selection.LEGACY_APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
 ].join('\n');
 
 const stepEnv = (step, name) => new RegExp(`\\n {10}${name}: (.+)`).exec(`\n${step.text}`)?.[1] ?? null;
@@ -1734,7 +1730,6 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/whimwren-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // The marker reaches the suites' processes through the environment the selection gives them.
   assert.equal(selection.testEnv({ [selection.APP_DEPS_MARKER]: '1' })[selection.APP_DEPS_MARKER], '1');
-  assert.equal(selection.testEnv({ [selection.LEGACY_APP_DEPS_MARKER]: '1' })[selection.LEGACY_APP_DEPS_MARKER], '1', 'the old marker too');
   // Task 15a422bb: a job that runs a plan's suites (--run "$suite", --run-files $suite) can run every suite of its platform.
   const planned = (label, run) => 'name: planned\non:\n  pull_request:\njobs:\n  part:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        env:\n          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}\n'
@@ -1894,11 +1889,7 @@ test('a missing application dependency fails when the job provided them and is s
     assert.equal(missing.fail, false);
     assert.equal(missing.reason, `${needs[0]} is missing: this run did not provide the application dependencies (${marker} is not set)`);
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }).fail, true);
-    // Whimwren 改名 B4: the old marker alone still counts, and the reason names the one that was read.
-    const legacy = appDependencyGap(root, needs, { [selection.LEGACY_APP_DEPS_MARKER]: '1' });
-    assert.equal(legacy.fail, true);
-    assert.match(legacy.reason, /\(WHIMWREN_CI_APP_DEPS=1\)$/);
-    assert.match(appDependencyGap(root, needs, { [marker]: '1', [selection.LEGACY_APP_DEPS_MARKER]: '1' }).reason, /\(WHIMWREN_CI_APP_DEPS=1\)$/);
+    assert.match(appDependencyGap(root, needs, { [marker]: '1' }).reason, /\(WHIMWREN_CI_APP_DEPS=1\)$/);
     mkdirSync(path.join(root, 'apps/clued-cloud/node_modules/typescript'), { recursive: true });
     writeFileSync(path.join(root, needs[0]), '{}');
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }), null);

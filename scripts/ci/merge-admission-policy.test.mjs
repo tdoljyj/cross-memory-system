@@ -17,7 +17,6 @@ import { removeTestDirectory } from './test-temp-cleanup.mjs';
 import {
   BASELINE,
   BOARDING_DEFAULT,
-  boardingWorkflowsOf,
   CORE_PROTECTED_PATHS,
   effectiveProtectedPaths,
   effectiveRules,
@@ -34,7 +33,6 @@ import {
   resolveMode,
   resolveState,
   ROW_COLUMNS,
-  OLD_STATE_VARIABLE,
   STATE_VARIABLE,
   STATES,
   STRICTNESS,
@@ -189,22 +187,15 @@ test("layers: docs, the agent contract's exception, root Markdown, mixed pull re
   assert.equal(layerOf(["docs/a.md"], null), "code");
 });
 
-// B4：状态变量先认新名，新名为空才读旧名；策略文件的 state_variable 两个名字都认。
-test("B4: the state under the new name, the old name, or both (the new one first)", () => {
+test("the state variable: trimmed, blank and unknown values freeze, and the policy file names this variable only", () => {
   assert.equal(STATE_VARIABLE, "WHIMWREN_MERGE_ADMISSION_STATE");
-  assert.equal(OLD_STATE_VARIABLE, "WHIMWREN_MERGE_ADMISSION_STATE");
-  assert.deepEqual(resolveState({ [OLD_STATE_VARIABLE]: " frozen " }), { state: "frozen", source: OLD_STATE_VARIABLE });
+  assert.deepEqual(resolveState({ [STATE_VARIABLE]: " frozen " }), { state: "frozen", source: STATE_VARIABLE });
   assert.deepEqual(resolveState({ [STATE_VARIABLE]: "efficiency" }), { state: "efficiency", source: STATE_VARIABLE });
-  assert.deepEqual(resolveState({ [STATE_VARIABLE]: "efficiency", [OLD_STATE_VARIABLE]: "frozen" }), { state: "efficiency", source: STATE_VARIABLE });
-  assert.deepEqual(resolveState({ [STATE_VARIABLE]: " ", [OLD_STATE_VARIABLE]: "frozen" }), { state: "frozen", source: OLD_STATE_VARIABLE });
-  const unknown = resolveState({ [STATE_VARIABLE]: "", [OLD_STATE_VARIABLE]: "relaxed" });
+  const unknown = resolveState({ [STATE_VARIABLE]: "relaxed" });
   assert.equal(unknown.state, "frozen");
   assert.match(unknown.error, /^WHIMWREN_MERGE_ADMISSION_STATE=/);
-  for (const name of [STATE_VARIABLE, OLD_STATE_VARIABLE]) {
-    const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT);
-    doc.state_variable = name;
-    assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, [], name);
-  }
+  assert.equal(JSON.parse(COMPATIBILITY_POLICY_TEXT).state_variable, STATE_VARIABLE);
+  assert.deepEqual(loadPolicy(COMPATIBILITY_POLICY_TEXT).errors, []);
 });
 
 // ---------------------------------------------------------------------------
@@ -318,8 +309,7 @@ test("boarding: whimwren-boarding.yml matches the BOARDING_DEFAULT light jobs th
     const entries = BOARDING_DEFAULT.filter((entry) => entry.check === check);
     assert.equal(entries.length, 1, `${check} entry in BOARDING_DEFAULT`);
     const entry = entries[0];
-    assert.ok(boardingWorkflowsOf(entry).includes(".github/workflows/whimwren-boarding.yml"), `${check} matches whimwren-boarding.yml`);
-    assert.ok(boardingWorkflowsOf(entry).includes(".github/workflows/whimwren-boarding.yml"), `${check} still matches whimwren-boarding.yml`);
+    assert.equal(entry.workflow, ".github/workflows/whimwren-boarding.yml", `${check} boards on whimwren-boarding.yml`);
     assert.equal(entry.job, job);
     assert.equal(entry.app, 15368);
     assert.equal(entry.parts, parts);
@@ -606,11 +596,11 @@ test("compare 404 is the same claim_base_unknown notice in enforced and advise",
   await assert.rejects(judge({ table: RECOMMENDED_POLICY_TEXT, state: "normal", layer: "code", scenario: { claimBaseStatus: 500 } }), /returned 500/);
 });
 
-test("B7 step 3: historical Owner Grant carry-over reads the new admission name only, never an old name or a foreign App", async () => {
-  for (const oldName of ["whimwren-admission-verified", "whimwren-admission-verified"]) {
+test("historical Owner Grant carry-over reads the admission check's exact name only, never another name or a foreign App", async () => {
+  for (const otherName of ["other-admission-verified", "whimwren-merge-slot"]) {
     const { outcome } = await judge({ state: "normal", layer: "protected",
-      scenario: { ...SCENARIOS.grant_carried, historicalCheckName: oldName } });
-    assert.equal(outcome.admitted, false, oldName);
+      scenario: { ...SCENARIOS.grant_carried, historicalCheckName: otherName } });
+    assert.equal(outcome.admitted, false, otherName);
   }
   for (const historicalCheckName of ["whimwren-admission-verified"]) {
     const { outcome, calls } = await judge({ state: "normal", layer: "protected",
@@ -803,15 +793,14 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   assert.equal(posts[0].output.title, "ERROR");
 });
 
-// Whimwren rename B7 step 3 (readers accept only the new names): isCheckName is an exact match, so an old name is refused.
-test("B7 step 3: isCheckName accepts the new name of each check and job only, and refuses the old one", () => {
-  for (const [old, next] of [["whimwren-work-admission", "whimwren-work-admission"], ["whimwren-admission-verified", "whimwren-admission-verified"],
-    ["whimwren-merge-slot", "whimwren-merge-slot"], ["whimwren-train-landed", "whimwren-train-landed"], ["whimwren-train-status", "whimwren-train-status"],
-    ["whimwren-capture-guard-self-hosted-skipped", "whimwren-capture-guard-self-hosted-skipped"],
-    ["whimwren-cloud-tests-shard-2-of-3", "whimwren-cloud-tests-shard-2-of-3"]]) {
+// isCheckName is an exact match: another product's name for the same check, or a longer name, is refused.
+test("isCheckName accepts the exact name of a check or job only", () => {
+  for (const suffix of ["work-admission", "admission-verified", "merge-slot", "train-landed", "train-status", "capture-guard-self-hosted-skipped",
+    "cloud-tests-shard-2-of-3"]) {
+    const next = `whimwren-${suffix}`;
     assert.equal(isCheckName(next, next), true, next);
-    assert.equal(isCheckName(old, next), false, old);
-    assert.equal(isCheckName(next, old), false, next);
+    assert.equal(isCheckName(`other-${suffix}`, next), false, suffix);
+    assert.equal(isCheckName(next, `other-${suffix}`), false, next);
   }
   assert.equal(isCheckName("whimwren-merge-slot", "whimwren-admission-verified"), false);
   assert.equal(isCheckName("whimwren-train-status-x", "whimwren-train-status"), false);
@@ -819,9 +808,10 @@ test("B7 step 3: isCheckName accepts the new name of each check and job only, an
   assert.equal(isCheckName("constructor", "constructor"), true);
 });
 
-test("B4 rename: the policy schema is read under the new name and the old one", () => {
-  for (const schema of ["whimwren.merge-admission-policy/1", "whimwren.merge-admission-policy/1"]) {
-    const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT); doc.schema = schema;
-    assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, [], schema);
-  }
+test("the policy schema is read under its one name; another prefix is refused", () => {
+  const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT);
+  assert.equal(doc.schema, "whimwren.merge-admission-policy/1");
+  assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, []);
+  doc.schema = "other.merge-admission-policy/1";
+  assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, ["policy.schema: must be whimwren.merge-admission-policy/1"]);
 });

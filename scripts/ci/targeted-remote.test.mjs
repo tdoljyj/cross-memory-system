@@ -196,23 +196,19 @@ test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boardi
   assert.doesNotMatch(rest, TOKEN, 'whimwren-boarding.yml 别处不引用令牌');
 });
 
-test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 WHIMWREN_CI_TARGETED_REMOTE（旧名 WHIMWREN_ 兜底）是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
+test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 WHIMWREN_CI_TARGETED_REMOTE是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'targeted-actions-'));
   t.after(() => removeTestDirectory(temp));
   const env = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_TEMP: temp };
-  for (const name of ['NODE_TEST_CONTEXT', 'WHIMWREN_CI_TARGETED_REMOTE', 'WHIMWREN_CI_TARGETED_REMOTE', 'WHIMWREN_CI_HOST_LACKS',
-    'WHIMWREN_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
+  for (const name of ['NODE_TEST_CONTEXT', 'WHIMWREN_CI_TARGETED_REMOTE', 'WHIMWREN_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
   const run = (args, extra = {}) => spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--run-files', 'powershell-count',
     'scripts/ci/check-powershell-count.test.mjs', ...args], { cwd: ROOT, encoding: 'utf8', env: { ...env, ...extra } });
   const refused = run(['--only-named']);
   assert.equal(refused.status, 2);
   assert.match(refused.stdout + refused.stderr, /GITHUB_ACTIONS/);
   assert.equal(run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'anywhere' }).status, 2, '不认识的去向不放行');
-  assert.equal(run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'anywhere', WHIMWREN_CI_TARGETED_REMOTE: 'hosted' }).status, 2, '新名非空就用新名');
   const widened = run([], { WHIMWREN_CI_TARGETED_REMOTE: 'hosted' });
   assert.equal(widened.status, 2, '托管作业只跑点名文件，不扩展影响范围');
-  const legacy = run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'hosted' });
-  assert.equal(legacy.status, 0, `旧名兜底照样放行\n${legacy.stdout}${legacy.stderr}`);
   const named = run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'hosted' });
   const output = named.stdout + named.stderr;
   assert.equal(named.status, 0, output);

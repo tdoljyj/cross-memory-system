@@ -13,45 +13,45 @@ const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).for
 export const NON_PR_CONTROL_FILES=freeze({
   ".github/workflows/whimwren-compute-panel.yml": {
     "family": "compute_panel",
-    "workflow_blob": "ec552f434e83698eeaff2c02973b86edc9ae0b5e",
-    "source_sha256": "cad9fb10364997e4aa2248a46c087ef62716246521bb7354d44b31f53074a71b",
-    "workflow_definition_sha256": "2a5ae5b52afeff43a9a26571e79421983e48ff570924a01a2fec3e225e0aeaee",
+    "workflow_blob": "952b1e5bb875145bf5e4e8eede481f407f1e5469",
+    "source_sha256": "8c9bf69596b621fd9a59213703f1b38d383f3135223a3f24b486543c3508a5c5",
+    "workflow_definition_sha256": "ff8a411989f52e5ec984f85b952b0f4bdb435ee1c963fc9e3a346715df264043",
     "triggers": [
       "schedule",
       "workflow_dispatch"
     ],
     "roles": {
       "admission-gate": "3a1c2df3c779477eaa3e0474a3fb29200df48d900242754af8964566089fdb60",
-      "probe-company-linux-02": "d8d1fa22f98b276d12cd9b49b661029b73c150aa0224c5e037221096468e589e",
-      "probe-company-linux-03": "1933ea892664861cd066ec266292dbfbeefcb7dccf73cff7e5983bbccd192e34",
-      "probe-company-linux-04": "e08c80dddb327b47487de882c8e97928f93ea4b36b54f6c2b779ddb19df16272",
-      "probe-company-win-01": "28dc45277ba81d1fdecf1a679f7333de94f9843490ed2674e2b27661690a60c4",
-      "probe-home-win-01": "12f9c555fa9011a2d2950e18d594fa4bc5e03201e8a199a2e5e7c4ba6c92abd6",
+      "probe-company-linux-02": "f6253b0efee02bf2c37d6fbc780738d5182bd0bccb1494554e4c3546bf3730ac",
+      "probe-company-linux-03": "afe6d68f12ca72a4a4565a370c8cf2af22e737e347786cd3e5cbf201e5fc1e03",
+      "probe-company-linux-04": "1bc05f8c5465fb9b235d570416e1124c5121a4c9380224b14d51832ddc3ae83a",
+      "probe-company-win-01": "1c7e957ed1c4cd88114dd289a0e79bd7fa98df1d4d9e155a90eaf56c35bb819c",
+      "probe-home-win-01": "5cdb2c7427411ba592f2ddd67a6b743857a82a05eac27e6bec1dcc6a12466e6e",
       "panel": "c8e29fa2b60eb2faf30d61843174da3380653173d4d0b9aa152f77ca3f2d5e39"
     }
   },
   ".github/workflows/whimwren-runner-isolation-probe.yml": {
     "family": "runner_isolation_probe",
-    "workflow_blob": "3612c9a0709d733457ce389b0c1b61075405f87b",
-    "source_sha256": "f506d78677c638d0874f516c12d2baf82795998c11eedc431c1bcca94c089240",
-    "workflow_definition_sha256": "64aa329ba892930757ddba4a839f2bb415c5e4d7b4ef7e38d235514758cbc80f",
+    "workflow_blob": "09d4489ad759a14fa7c81452ce1c3bbcfffd34df",
+    "source_sha256": "14210abb0e7e85b420c8af1fb08073b39f1777b35f783661dd04ee7bb8187339",
+    "workflow_definition_sha256": "de060bd1a0777bd2d2caf40173b0f7e821f3b5f9c6a0649b14b36e3d92a47072",
     "triggers": [
       "workflow_dispatch"
     ],
     "roles": {
       "admission-gate": "3a1c2df3c779477eaa3e0474a3fb29200df48d900242754af8964566089fdb60",
-      "leave-company-win-01": "b1dcc2b69bd9e8395819b1c0bb2132fd426822bbc514d8eb0baf4cb6cdfa2389",
-      "check-company-win-01": "29ea0514a945bdccf98bc15f715bdebc56c1d49c49d30130fefdbf67bf978a45",
-      "leave-home-win-01": "6969796737e84b0734233aee2488ce15b0f723e45e41b765e9c710302dcc7967",
-      "check-home-win-01": "bf7151de8084d61e60b411f8eb32aea4f63b0db5126fa55fa59a8077237d5016",
-      "leave-company-linux-01": "ac640652e6328555714c010fc0b011b7af0b3fde53fb49ecaf951ccd18d01290",
-      "check-company-linux-01": "cc2782d1b94b16a90d97c284756b18793a1df6c0798996a0a0b5b8a8112cc9cd",
-      "leave-company-linux-02": "04cad36acedb5a66878a627adef6776c78c50b4d4c349615cb5bca0fc672e42e",
-      "check-company-linux-02": "34a0687dd585ffa21e60a104811f90a60b4da31bfa171ccef003699a1692481e",
-      "leave-company-linux-03": "b49dcb17a90b48547ce5518b373778bda920b7024e5e39484c7f4cf493656af2",
-      "check-company-linux-03": "6659c67bd938ab2a2eb3669c65eab5dd9fd4734fc8d8605de8a5eba02216be57",
-      "leave-company-linux-04": "51bb438cdb1b6692e623ee8ef0d0b2997edbec6b693b92c782e8cd511229ccb4",
-      "check-company-linux-04": "e981508ae0b150532c605940fb694eea4c6093f1beda0db0ed4056ab5ee2209f"
+      "leave-company-win-01": "a0c6f19a57e6ccdebad5edfda964c15303aa515d52f5fcf41d301cfbfb8c6763",
+      "check-company-win-01": "f282ed3f00f98f52ab38225c1e35bc04e70ee642d8757ccfea2b0f7be29478e5",
+      "leave-home-win-01": "7a501d025096e7da7f170b53220465018eb1ba31f895a321ae1e70b453a0002f",
+      "check-home-win-01": "38750f73897c3506e47cd260e0e83a5e358ff8a13c7eda2b630f6e32a03dd214",
+      "leave-company-linux-01": "58b0ddbaee6dc0c6121e2f0ba6377fd66cfb470e92917aa2644ac4e473abb94a",
+      "check-company-linux-01": "8bd3f35041abe844a8acdec82341170da551861e2c3f739f1dd3591451752ef0",
+      "leave-company-linux-02": "a9cc1f9609a05697cace10a27a79072957d99494536a6fc71467123ebd369e23",
+      "check-company-linux-02": "4e41bfe7e67536856edddfa12d34dde070028d9a040a80566e3e8f2c9556c161",
+      "leave-company-linux-03": "f44891d5d2f5425b3557a54d6d64513ffe8abf34630df15734e4f75fd60cb1b2",
+      "check-company-linux-03": "e2c1bca33d491db57415a999156c42538fcf955c6eba083c4b058fda6d2a45a1",
+      "leave-company-linux-04": "648b546805cafd6135901fb5110030275a89a47f7bfdab896f76d7286b2d5445",
+      "check-company-linux-04": "669777c96f0c186cca01ab8029529e26726ad2495cf13789c03aa0bb7761901a"
     }
   }
 });

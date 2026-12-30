@@ -48,8 +48,7 @@ const DOOR_MISSING = /发布门 whimwren_private\.release_door_v1 不在生产�
 test("release door v1: a missing door says why it is missing and not to rerun, as the workflow does", () => {
   const { reason } = explain({ mode: "deploy", answerText: "", errorText: "ERROR:  function whimwren_private.release_door_v1(jsonb) does not exist", env: env() });
   assert.match(reason, DOOR_MISSING);
-  // psql names the schema the call used; a call through the old compatibility schema reads the same way.
-  for (const errorText of ["ERROR:  function clued_private.release_door_v1(jsonb) does not exist", 'ERROR:  schema "whimwren_private" does not exist', 'ERROR:  schema "clued_private" does not exist']) {
+  for (const errorText of ['ERROR:  schema "whimwren_private" does not exist']) {
     assert.match(explain({ mode: "deploy", answerText: "", errorText, env: env() }).reason, DOOR_MISSING, errorText);
   }
   assert.doesNotMatch(reason, /自举|安装迁移/);

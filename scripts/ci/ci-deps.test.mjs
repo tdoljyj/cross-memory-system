@@ -43,9 +43,6 @@ test('the store key is the lockfile, the platform and Node\'s major version', ()
 test('the store is the runner account\'s ~/.npm unless WHIMWREN_CI_NPM_CACHE names another', () => {
   assert.equal(cacheRoot({}, '/home/runner'), path.resolve('/home/runner/.npm'));
   assert.equal(cacheRoot({ WHIMWREN_CI_NPM_CACHE: '/srv/npm' }, '/home/runner'), path.resolve('/srv/npm'));
-  // Whimwren 改名 B4: the old name alone still works; a non-empty new name wins.
-  assert.equal(cacheRoot({ WHIMWREN_CI_NPM_CACHE: '/srv/old' }, '/home/runner'), path.resolve('/srv/old'));
-  assert.equal(cacheRoot({ WHIMWREN_CI_NPM_CACHE: '/srv/npm', WHIMWREN_CI_NPM_CACHE: '/srv/old' }, '/home/runner'), path.resolve('/srv/npm'));
 });
 
 test('prepare: few sockets and long retries in a scratch copy, rounds that resume within a time budget', (t) => {

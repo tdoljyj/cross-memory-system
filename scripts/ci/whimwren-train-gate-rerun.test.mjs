@@ -199,9 +199,7 @@ test('E1 G4: refused attempt 1, hosted admission arrives, one train beat re-runs
   assert.ok(g4Gate && heavyJob, 'G4 has an admission-gate job and a heavy job that needs it');
   const step = gateStep(g4Gate);
   assert.equal(step.run, 'node scripts/ci/whimwren-work-admission.mjs --mode gate');
-  // Whimwren 改名 B4：G4 门作业只设新名 WHIMWREN_ADMISSION_GATE_SOURCE，旧名不再设。
   assert.equal(step.env.WHIMWREN_ADMISSION_GATE_SOURCE, 'independent-ci-native-work-admission', 'the G4 gate keeps its declared source');
-  assert.equal(Object.hasOwn(step.env, 'WHIMWREN_ADMISSION_GATE_SOURCE'), false, 'the G4 gate no longer sets the old name');
   const w = world();
   w.addRun({ id: 555, workflow: 'whimwren-g4-database.yml', jobs: [] });
   // 1. 第 1 次尝试：PR 改了工作流、还没有准入，钩子拒门作业。

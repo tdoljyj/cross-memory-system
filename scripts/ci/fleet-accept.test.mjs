@@ -179,8 +179,7 @@ test('T7 psql 调用不带 timeout 选项，第一次库调用前恰好一次 do
   assert.ok(logs.some(line => /登记读 1\/2 开始/.test(line)), logs.join('|'));
 });
 
-// Whimwren 改名 B4：库地址先认 WHIMWREN_FLEET_DATABASE_URL，旧名 WHIMWREN_FLEET_DATABASE_URL 单独设也照认，新名非空时新名说了算。
-test('T7b 库地址先认新名，旧名兜底', () => {
+test('T7b 库地址读 WHIMWREN_FLEET_DATABASE_URL，没设就拒', () => {
   const urlsOf = (env) => {
     const calls = [];
     const exec = (cmd, args) => { calls.push(args); return args[0] === 'pull' ? '' : JSON.stringify({ status: 'ok' }); };
@@ -188,9 +187,6 @@ test('T7b 库地址先认新名，旧名兜底', () => {
     return [...new Set(calls.map(args => args[args.indexOf('psql') + 1]))];
   };
   assert.deepEqual(urlsOf({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://new.invalid/db' }), ['postgresql://new.invalid/db']);
-  assert.deepEqual(urlsOf({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://old.invalid/db' }), ['postgresql://old.invalid/db']);
-  assert.deepEqual(urlsOf({ WHIMWREN_FLEET_DATABASE_URL: 'postgresql://new.invalid/db', WHIMWREN_FLEET_DATABASE_URL: 'postgresql://old.invalid/db' }),
-    ['postgresql://new.invalid/db']);
   assert.throws(() => callDeliveryDatabase({}, 'project', { x: 1 }, { exec: () => '', log: () => {}, dbImage: { pulled: true } }),
     /FLEET_DELIVERY_DATABASE_NOT_CONFIGURED/);
 });

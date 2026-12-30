@@ -68,7 +68,7 @@ test('必需检查未全绿：拒，逐项列出每一项不绿的检查', async
   const { api } = github({ runs: { 'hosted-whimwren-cloud-tests': 'failure', 'hosted-migration-verify': ['success', 'in_progress'] } });
   const detail = await refusal(admission.admitWorkerRelease({ api, repository, commit }));
   assert.deepEqual(detail.checks.map(c => [c.code, c.field]).sort(),
-    [['check_not_green', 'hosted-whimwren-cloud-tests'], ['check_not_green', 'hosted-migration-verify']]);
+    [['check_not_green', 'hosted-migration-verify'], ['check_not_green', 'hosted-whimwren-cloud-tests']]);
   assert.ok(!detail.checks.some(c => c.code === 'not_tip'));
 });
 

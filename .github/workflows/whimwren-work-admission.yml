@@ -3,7 +3,7 @@ name: whimwren-work-admission
 # Work Claim Admission v0.1 §4.6 L0a (development/contracts/execution-admission/
 # WorkClaimAdmission.v0.1.md). An unfiltered check on every pull request, a
 # `main` ruleset required check like gitleaks and trivy. It makes one Whimwren
-# call per run: clued_work_verify_v1 on the Whimwren database's PostgREST endpoint
+# call per run: whimwren_work_verify_v1 on the Whimwren database's PostgREST endpoint
 # (public publishable key, SHA-256 of the read-only Binding token in the
 # environment secret WHIMWREN_ADMISSION_TOKEN), asking whether the claim
 # named in the PR body or head commit (`Whimwren-Work-Claim: <id>`) admits this head, base, changed-file

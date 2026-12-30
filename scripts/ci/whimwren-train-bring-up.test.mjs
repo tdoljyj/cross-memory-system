@@ -129,12 +129,9 @@ test('证明没发出去、App 未配置、请求抛错：各有结论，从不�
   assert.equal((await trainBringUp({ env: ENV, fetchImpl: gh.fetchImpl, pr: 0, head: 'abc', sleep: async () => {} })).result, 'refused');
 });
 
-// Whimwren 改名 B4：执行者 App 的 id 和私钥先认 WHIMWREN_ADMISSION_APP_*（非空就用）。
-test('执行者 App 先认新名 WHIMWREN_ADMISSION_APP_*，新名为空时退回旧名', async () => {
+test('执行者 App 的 id 和私钥读 WHIMWREN_ADMISSION_APP_*，缺一个就跳过', async () => {
   const onlyNew = { GITHUB_REPOSITORY: REPO, WHIMWREN_ADMISSION_APP_ID: String(APP), WHIMWREN_ADMISSION_APP_PRIVATE_KEY: KEY };
   assert.equal((await run(github(), { env: onlyNew })).result, 'merged');
-  const newEmpty = { ...ENV, WHIMWREN_ADMISSION_APP_ID: '', WHIMWREN_ADMISSION_APP_PRIVATE_KEY: '' };
-  assert.equal((await run(github(), { env: newEmpty })).result, 'merged');
   const gh = github();
   const unconfigured = await run(gh, { env: { GITHUB_REPOSITORY: REPO, WHIMWREN_ADMISSION_APP_ID: String(APP) } });
   assert.equal(unconfigured.result, 'skipped');
