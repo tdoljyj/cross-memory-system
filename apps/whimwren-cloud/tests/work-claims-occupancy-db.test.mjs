@@ -373,6 +373,24 @@ test('(b) 3 件上限：fix_pr 占住按在做计', async () => {
   none(await take(who, id), 'session_limit');
 });
 
+test('(b) 3 件上限：只有 unknown 绑定的占住按在做计；开着真 PR 的不计', async () => {
+  const who = await agent();
+  const id = await project();
+  const held = [];
+  for (let n = 0; n < 3; n += 1) {
+    const one = await task(id, `unknown ${n}`);
+    await hold(who, id, one);
+    await pull(one, 'unknown');
+    assert.equal((await boardTask(id, one)).state, 'merging');
+    held.push(one);
+  }
+  const spare = await task(id, '第四件');
+  none(await take(who, id), 'session_limit');
+  await pull(held[0], 'active');
+  assert.equal((await boardTask(id, held[0])).state, 'merging');
+  assert.equal(assigned(await take(who, id)).task.id, spare);
+});
+
 test('(b) 3 件上限：别的项目里等 Owner 的占住不计', async () => {
   const who = await agent();
   const there = await project();
@@ -488,6 +506,28 @@ test('(j) 开关关时 board_states 不算 kind', async () => {
 });
 
 // ---- (g) ----
+test('打开开关前已成功的写入：打开后同一请求重放得到原回执，新请求照样被拒', async () => {
+  const who = await agent();
+  const id = await project({ live: false });
+  const closed = await closing(id, await task(id, '关单'), { mutation: {} });
+  const paused = await task(id, '暂停', { fields: { board_pause: { note: '搁置' } } });
+  const unpause = { operation: 'update', id: paused, record_type: 'task', record_schema_version: 1, scope: `project:${id}`,
+    idempotency_key: uuid(), base_version: 1, authority: 'observed', confidence_reason: 'fixture',
+    mutation: { type_fields: { board_pause: null } } };
+  unpause.base_version = Number((await admin.query('select version from public.whimwren_memories where id=$1',
+    [paused])).rows[0].version);
+  const first = [committed(await mutate(who, closed)), committed(await mutate(who, unpause))];
+  await setLive(id, true);
+  const again = [await mutate(who, closed), await mutate(who, unpause)];
+  for (const n of [0, 1]) {
+    assert.notEqual(again[n].status, 'rejected', JSON.stringify(again[n]));
+    assert.equal(again[n].receipt_id, first[n].receipt_id);
+    assert.ok(first[n].receipt_id);
+  }
+  rejected(await mutate(who, await closing(id, await task(id, '新关单'), { mutation: {} })), 'task_close_summary_required');
+  rejected(await update(who, id, paused, { type_fields: { board_pause: { note: '再停' } } }), 'board_pause_owner_only');
+});
+
 test('(g) 移交函数：确认前占住不动，新会话确认后占住跟着走', async () => {
   const from = await agent();
   const to = await agent();
@@ -571,7 +611,8 @@ test('(g) 开关关：认领、接手、关单、记录写入的返回和报错�
   const id = await project({ live: false });
   const one = await task(id, '关着认领', { fields: { board_pause: { note: '暂停' } } });
   const first = committed(await claimAs(who, id, one));
-  assert.deepEqual(Object.keys(first).filter(key => key === 'error_code' || key === 'holder'), []);
+  assert.equal(first.claim.task_id, one);
+  assert.deepEqual(await occupancies(one), []);
   rejected(await claimAs(other, id, one), 'work_claim_conflict');
   await admin.query(`update whimwren_private.work_claims_v1 set issued_at=issued_at-interval '2 hours',expires_at=issued_at-interval '1 hour'
     where claim_id=$1`, [first.claim.claim_id]);
