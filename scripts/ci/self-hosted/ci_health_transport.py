@@ -287,7 +287,7 @@ def main() -> int:
         })
         pr = created
 
-    ensure_labels(client, args.repository, X)
+    ensure_labels(client, args.repository)
     client.request("POST", f"/repos/{args.repository}/issues/{pr['number']}/labels", {
         "labels": [TRANSPORT_LABEL, DO_NOT_MERGE_LABEL],
     })
