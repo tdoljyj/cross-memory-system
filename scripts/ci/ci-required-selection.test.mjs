@@ -2862,7 +2862,7 @@ test('bors staging, Windows side: the train App push to clued-train/staging publ
     [{ ref: 'refs/heads/clued-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
     [{ ref: 'refs/heads/clued-train/staging-hosted' }, true], [{ ref: 'refs/heads/clued-train/staging-hosted', actor: 'owner' }, false],
     [{ ref: 'refs/heads/main' }, true], [{ ref: 'refs/heads/main', actor: 'o' }, true]]) {
-    assert.equal(eligible({ event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-ci-checks-turing-20261018[bot]', ...change }),
+    assert.equal(eligible({ event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'whimwren-ci-checks-turing-20261018[bot]', ...change }),
       allowed, JSON.stringify(change));
   }
 });

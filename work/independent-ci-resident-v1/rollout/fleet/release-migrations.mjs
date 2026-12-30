@@ -231,7 +231,7 @@ const probes = {
     and ${procedure('ci_node_heartbeat_v1(public.whimwren_agent_bindings,jsonb)', 'jsonb', `p.prosecdef
       and ${bodyContains("v_facts jsonb:=p_input->'fleet_facts';")}
       and ${bodyContains("p_input:=p_input-'fleet_delivery'-'fleet_runtime'-'alerts'-'fleet_facts';")}
-      and ${bodyContains("v_facts->>'contract'='whimwren.independent-ci.fleet-facts/1'")}
+      and ${bodyContains(".independent-ci.fleet-facts/1'")}
       and ${bodyContains('insert into whimwren_private.fleet_node_facts_v1 as existing')}`)}
     and ${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
       and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
@@ -294,11 +294,24 @@ const probes = {
       and ${bodyContains('statement_timestamp()-whimwren_private.fleet_evidence_max_age_v1()')})
     and exists (select 1 from pg_proc p where p.oid = to_regprocedure('whimwren_private.fleet_selfcheck_inline_v1(uuid,uuid,timestamptz)')
       and ${bodyContains('clock_timestamp()-whimwren_private.fleet_evidence_max_age_v1()')})`,
+  // 独立 CI 的合约名（Whimwren 改名 B8，20261225020000）：节点和发布端现在只写 whimwren.independent-ci.*。没应用的库只认旧名，
+  // 心跳事实不落表、发布身份和作业合约被拒，所以登记为必需。探针看心跳、发布身份、列车命令和上一版封存回填四处都认新名。
+  ciContractIds: `${[
+    ['ci_node_heartbeat_v1(public.whimwren_agent_bindings,jsonb)', "v_facts->>'contract'='whimwren.independent-ci.fleet-facts/1'"],
+    ['work_claim_independent_identity_valid_v1(jsonb)', "v->>'schema' is distinct from 'whimwren.independent-ci.publication-identity/1'"],
+    ['work_claim_independent_identity_valid_v1(jsonb)', "j->>'contract' is distinct from 'whimwren.independent-ci.job/3'"],
+    ['ci_train_command_v2(whimwren_private.ci_nodes_v1,text,jsonb)',
+      "payload#>>'{independent_identity,job,contract}' is distinct from 'whimwren.independent-ci.job/3'"],
+    ['fleet_backfill_previous_v1(whimwren_private.fleet_accepted_v1,text)',
+      "request->>'contract' is distinct from 'whimwren.independent-ci.fleet-node-acceptance-request/1'"],
+  ].map(([name, text]) => `exists (select 1 from pg_proc p where p.oid = to_regprocedure('whimwren_private.${name}')
+      and ${bodyContains(text)})`).join('\n    and ')}`,
 };
 
 // Migrations applied before the Whimwren rename spell the same objects clued_*. The release-list coverage test
 // (production-schema-drift.test.mjs) reads those texts through this, the expand migration's rewrite.
 export const renamed = text => text.replace(/\bclued_(private|storage_source|watchdog)\b/g, 'whimwren_$1').replace(/\bpublic\.clued_/g, 'public.whimwren_');
+
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
   cwd: root, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 4 << 20,
 })) {

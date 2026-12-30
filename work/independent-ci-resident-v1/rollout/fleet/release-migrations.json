@@ -168,5 +168,10 @@
     "file": "20261213150000_fleet_evidence_window_v1.sql",
     "requires": ["20261130150000_train_executor_v1.sql"],
     "probe": "fleetEvidenceWindow"
+  },
+  {
+    "file": "20261225020000_whimwren_b8_ci_contract_ids_dual_v1.sql",
+    "requires": ["20261127120100_fleet_pending_delivery_v1.sql", "20261210200000_fleet_node_facts_v1.sql"],
+    "probe": "ciContractIds"
   }
 ]
