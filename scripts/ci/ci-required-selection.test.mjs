@@ -497,9 +497,7 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
     }
   });
 
-// Whimwren 改名 B4: the slot wait a targeted run hands its worker is read under WHIMWREN_CI_TARGETED_WAIT_MS first; the old
-// WHIMWREN_CI_TARGETED_WAIT_MS alone still counts, and a non-empty new name wins.
-test('the targeted slot wait is read under the new name first and the old one alone still works', () => {
+test('the targeted slot wait is read from its setting', () => {
   const waited = (env) => {
     const lines = [];
     assert.throws(() => selection.executeSuite('no-such-suite', { root: os.tmpdir(), env, log: (line) => lines.push(String(line)) }),
@@ -507,8 +505,6 @@ test('the targeted slot wait is read under the new name first and the old one al
     return lines.find((line) => line.includes('等槽')) ?? null;
   };
   assert.equal(waited({ WHIMWREN_CI_TARGETED_WAIT_MS: '5' }), 'run-files no-such-suite 等槽 5 ms');
-  assert.equal(waited({ WHIMWREN_CI_TARGETED_WAIT_MS: '7' }), 'run-files no-such-suite 等槽 7 ms');
-  assert.equal(waited({ WHIMWREN_CI_TARGETED_WAIT_MS: '5', WHIMWREN_CI_TARGETED_WAIT_MS: '7' }), 'run-files no-such-suite 等槽 5 ms');
   assert.equal(waited({}), null);
 });
 
@@ -1152,9 +1148,9 @@ test('the Whimwren plugin bundle and the Codex package validator select the comp
   const bundle = selectSuites('ci-suites', ['plugins/whimwren/build_bundle.py']);
   assert.ok(bundle.suites.includes('components'));
   assert.ok(SUITE_COMMANDS.components.some(c => c.argv.includes('plugins/whimwren/test_build_bundle.py')));
-  assert.ok(SUITE_COMMANDS.components.every(c => !c.argv.some(a => a.includes('plugins/whimwren'))));
+  assert.ok(SUITE_COMMANDS.components.every(c => !c.argv.some(a => a.includes('plugins/kooyumi'))));
   assert.ok(selectSuites('ci-suites', ['integrations/codex/whimwren/validate-package.mjs']).suites.includes('components'));
-  assert.equal(selectSuites('ci-suites', ['plugins/whimwren/build_bundle.py']).suites.includes('components'), false);
+  assert.equal(selectSuites('ci-suites', ['plugins/kooyumi/build_bundle.py']).suites.includes('components'), false);
 });
 
 // Task 700f2b68 (PLAN-main-red-real-repo-20261124 §4.3, PR-A): a check that compares with the base gets it from the command
@@ -2131,7 +2127,6 @@ const runIdentity = (temp, { fail = false } = {}) => {
   });`;
   const fresh = { ...process.env };
   delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
-  delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
   const run = spawnSync(process.execPath, ['-e', script, temp], { env: fresh, encoding: 'utf8' });
   assert.equal(run.status, fail ? 1 : 0, run.stderr);
   return JSON.parse(run.stdout);
@@ -2152,16 +2147,10 @@ test('each run makes its own identity directory under the run temporary director
   assert.deepEqual(readdirSync(temp), [], 'removed when the run ends, failed or not');
 });
 
-// Whimwren 改名 B4: a child's identity directory comes from WHIMWREN_TEST_IDENTITY_DIR first; the old WHIMWREN_TEST_IDENTITY_DIR
-// alone (a parent that predates the rename) still counts, and the child gets both names.
-test('the identity directory is read under the new name first and the old one alone still works', () => {
-  const [fresh, legacy] = [path.resolve('/identity/new'), path.resolve('/identity/old')];
-  const both = selection.testEnv({ WHIMWREN_TEST_IDENTITY_DIR: fresh, WHIMWREN_TEST_IDENTITY_DIR: legacy });
-  assert.equal(both.GH_CONFIG_DIR, path.join(fresh, 'gh'), 'a non-empty new name wins');
-  assert.deepEqual([both.WHIMWREN_TEST_IDENTITY_DIR, both.WHIMWREN_TEST_IDENTITY_DIR], [fresh, fresh]);
-  const old = selection.testEnv({ WHIMWREN_TEST_IDENTITY_DIR: legacy });
-  assert.equal(old.GH_CONFIG_DIR, path.join(legacy, 'gh'), 'the old name alone');
-  assert.deepEqual([old.WHIMWREN_TEST_IDENTITY_DIR, old.WHIMWREN_TEST_IDENTITY_DIR], [legacy, legacy]);
+test('a child gets its identity directory from its setting', () => {
+  const dir = path.resolve('/identity/new');
+  const env = selection.testEnv({ WHIMWREN_TEST_IDENTITY_DIR: dir });
+  assert.deepEqual([env.GH_CONFIG_DIR, env.WHIMWREN_TEST_IDENTITY_DIR], [path.join(dir, 'gh'), dir]);
 });
 
 test('a run removes identity directories older than two days and keeps newer ones and other names', (t) => {
@@ -2175,7 +2164,7 @@ test('a run removes identity directories older than two days and keeps newer one
     utimesSync(path.join(temp, name), when, when);
   }
   runIdentity(temp);
-  assert.deepEqual(readdirSync(temp).sort(), ['whimwren-test-identity-recent', 'other-old']);
+  assert.deepEqual(readdirSync(temp).sort(), ['other-old', 'whimwren-test-identity-recent']);
 });
 
 test('a run whose identity directory cannot be made does not start', (t) => {
@@ -2184,7 +2173,6 @@ test('a run whose identity directory cannot be made does not start', (t) => {
   const notADirectory = path.join(temp, 'file');
   writeFileSync(notADirectory, '');
   const fresh = { ...process.env, RUNNER_TEMP: notADirectory };
-  delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
   delete fresh.WHIMWREN_TEST_IDENTITY_DIR;
   const run = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', ROOT],
     { env: fresh, encoding: 'utf8' });
@@ -3387,15 +3375,6 @@ const UNDET_MISSING = UNDET_FILES[2];
 
 const UNDET_SHA = 'c'.repeat(40);
 
-// Whimwren 改名 B4: a job variable is read under its new name when that is non-empty, else under the old one.
-test('renamedSetting reads WHIMWREN_<name> when it is non-empty, otherwise the old WHIMWREN_<name>', () => {
-  for (const [env, value, name] of [[{ WHIMWREN_TRAIN_TERMINAL_EXIT: '1', WHIMWREN_TRAIN_TERMINAL_EXIT: '0' }, '1', 'WHIMWREN_TRAIN_TERMINAL_EXIT'],
-    [{ WHIMWREN_TRAIN_TERMINAL_EXIT: '', WHIMWREN_TRAIN_TERMINAL_EXIT: '1' }, '1', 'WHIMWREN_TRAIN_TERMINAL_EXIT'],
-    [{ WHIMWREN_TRAIN_TERMINAL_EXIT: '1' }, '1', 'WHIMWREN_TRAIN_TERMINAL_EXIT'], [{}, undefined, 'WHIMWREN_TRAIN_TERMINAL_EXIT']]) {
-    assert.equal(selection.renamedSetting(env, 'TRAIN_TERMINAL_EXIT'), value, JSON.stringify(env));
-    assert.equal(selection.settingName(env, 'TRAIN_TERMINAL_EXIT'), name, JSON.stringify(env));
-  }
-});
 
 const UNDET_STAGING = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: UNDET_SHA,
   WHIMWREN_TRAIN_TERMINAL_EXIT: '1' };

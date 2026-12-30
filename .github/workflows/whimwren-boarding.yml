@@ -665,7 +665,6 @@ jobs:
             node scripts/ci/ci-deps.mjs install "$app"
           done
           echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       # REVIEW-k7b-20261203 3: whimwren-required-tests.yml whimwren-cloud-tests' "Install from lockfile". The whimwren-cloud and
       # production-schema suites run the application's own tests and need its lockfile install and the embedded
       # PostgreSQL binary; SUITE_APP_DEPENDENCIES covers pinned-registries only.
@@ -885,7 +884,6 @@ jobs:
           for app in $apps; do
             node scripts/ci/ci-deps.mjs install "$app"
           done
-          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
           echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the affected files
         shell: powershell

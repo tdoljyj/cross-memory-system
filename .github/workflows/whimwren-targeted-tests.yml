@@ -156,7 +156,6 @@ jobs:
             node scripts/ci/ci-deps.mjs install "$app"
           done
           echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the named files
         shell: powershell
         working-directory: candidate

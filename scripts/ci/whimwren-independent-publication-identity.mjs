@@ -3,8 +3,12 @@
 import { createHash } from 'node:crypto';
 
 export const COMPONENT_VERSION = '1.0.0';
-// Native's work_claim_independent_identity_valid_v1 checks this schema and the job contract below.
+// Native's work_claim_independent_identity_valid_v1 checks this schema and the job contract below, each under either name.
+// A stored identity (Native reply, ticket journal, revocation record) is compared by digest with one made again from the same
+// job, and the digest covers the schema. So the schema follows the job's own contract: a job made before the rename keeps
+// the identity it had, and a new job gets the new name.
 export const IDENTITY_SCHEMA = 'whimwren.independent-ci.publication-identity/1';
+export const IDENTITY_SCHEMA_BEFORE_RENAME = 'clued.independent-ci.publication-identity/1';
 export const APP_ID = 5368905;
 // Whimwren rename B7 step 3: the App posts the new names. A new identity always carries the new name.
 export const CHECKS = Object.freeze({
@@ -20,15 +24,16 @@ export const CHECKS = Object.freeze({
 // Such a stored identity still validates, so it can be read back, revoked or drained; its effect key stays the one
 // made from its own name. No new identity is made under an old name.
 export const STORED_OLD_CHECK_NAMES = Object.freeze({
-  'work-admission': 'whimwren-work-admission',
-  'control-admission': 'whimwren-admission-verified',
-  'control-merge-slot': 'whimwren-merge-slot',
+  'work-admission': 'kooyumi-work-admission',
+  'control-admission': 'kooyumi-admission-verified',
+  'control-merge-slot': 'kooyumi-merge-slot',
 });
 const nameOfRole = (role, name) => name === CHECKS[role] || (Object.hasOwn(STORED_OLD_CHECK_NAMES, role) && name === STORED_OLD_CHECK_NAMES[role]);
 // The job id is sha256 of [contract, ...fields], so it is domain-separated by the job's own contract string. A job carries its
-// contract; each name is checked with its own formula, so a job made under either name keeps its id. The writer
-// (job-v2.mjs makeJobV2) still makes the old name.
-export const JOB_CONTRACTS = Object.freeze(['whimwren.independent-ci.job/3']);
+// contract; each name is checked with its own formula, so a job made under either name keeps its id. job-v2.mjs makes the new name.
+export const JOB_CONTRACT = 'whimwren.independent-ci.job/3';
+export const JOB_CONTRACT_BEFORE_RENAME = 'clued.independent-ci.job/3';
+const schemaOfJob = job => job.contract === JOB_CONTRACT_BEFORE_RENAME ? IDENTITY_SCHEMA_BEFORE_RENAME : IDENTITY_SCHEMA;
 const JOB_KEYS = ['contract', 'id', 'repo', 'pr', 'headSha', 'baseSha', 'testSha', 'role', 'sourceManifestSha256', 'createdAt', 'attempt'];
 const JOB_ID_FIELDS = ['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt'];
 const CLAIM_KEYS = ['claim_id', 'fence', 'execution_epoch'];
@@ -54,7 +59,7 @@ function claimValid(claim) {
   return exact(claim, CLAIM_KEYS) && pattern(claim.claim_id, UUID) && positive(claim.fence) && positive(claim.execution_epoch);
 }
 function jobValid(job) {
-  if (!exact(job, JOB_KEYS) || !JOB_CONTRACTS.includes(job.contract) || job.repo !== 'tdoljyj/cross-memory-system'
+  if (!exact(job, JOB_KEYS) || ![JOB_CONTRACT, JOB_CONTRACT_BEFORE_RENAME].includes(job.contract) || job.repo !== 'tdoljyj/cross-memory-system'
     || !positive(job.pr) || job.pr > 9_999_999_999 || !pattern(job.id, HASH)
     || !['headSha', 'baseSha', 'testSha'].every(key => pattern(job[key], SHA))
     || !pattern(job.sourceManifestSha256, HASH) || !Object.hasOwn(CHECKS, job.role)
@@ -76,8 +81,8 @@ function publicationKey(effect) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 export function validateIndependentPublicationIdentity(value) {
-  if (!exact(value, IDENTITY_KEYS) || value.schema !== IDENTITY_SCHEMA || value.provider !== 'independent-ci'
-    || !jobValid(value.job) || !claimValid(value.claim) || value.app_id !== APP_ID
+  if (!exact(value, IDENTITY_KEYS) || value.provider !== 'independent-ci'
+    || !jobValid(value.job) || value.schema !== schemaOfJob(value.job) || !claimValid(value.claim) || value.app_id !== APP_ID
     || !nameOfRole(value.job.role, value.check_name) || !pattern(value.controller_id, UUID)) fail('independent_publication_identity_invalid');
   const effect = effectKey(value.job, value.claim, value.check_name);
   if (value.effect_key !== effect || value.publication_key !== publicationKey(effect)) fail('independent_publication_effect_invalid');
@@ -86,7 +91,7 @@ export function validateIndependentPublicationIdentity(value) {
 export function makeIndependentPublicationIdentity({ job, claim, controller_id }) {
   if (!jobValid(job) || !claimValid(claim) || !pattern(controller_id, UUID)) fail('independent_publication_subject_invalid');
   const effect = effectKey(job, claim, CHECKS[job.role]);
-  return validateIndependentPublicationIdentity({ schema: IDENTITY_SCHEMA, provider: 'independent-ci', job: clone(job), claim: clone(claim),
+  return validateIndependentPublicationIdentity({ schema: schemaOfJob(job), provider: 'independent-ci', job: clone(job), claim: clone(claim),
     app_id: APP_ID, check_name: CHECKS[job.role], controller_id, effect_key: effect, publication_key: publicationKey(effect) });
 }
 export function independentPublicationIdentityDigest(value) { return digest(validateIndependentPublicationIdentity(value)); }

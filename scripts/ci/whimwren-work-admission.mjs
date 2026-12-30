@@ -142,8 +142,8 @@ export async function executionEpochCurrent(fetchImpl, env, workspace, input) {
     throw new Error("Whimwren execution epoch observation is invalid");
   return !result.guard_required || result.epoch_current === true;
 }
-const CLAIM_TRAILER = /^Whimwren-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
-const SCOPE_TRAILER = /^Whimwren-Work-Scope:[ \t]*(global|project:[0-9a-fA-F-]{36})[ \t]*$/m;
+const CLAIM_TRAILER = /^(?:Whimwren|Clued)-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
+const SCOPE_TRAILER = /^(?:Whimwren|Clued)-Work-Scope:[ \t]*(global|project:[0-9a-fA-F-]{36})[ \t]*$/m;
 
 // ---------------------------------------------------------------------------
 // Claim reference: PR body first, then the head commit message.
@@ -520,7 +520,7 @@ const PLACEMENT_SUCCESSORS = Object.freeze([
     gate: "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
     bases: Object.freeze(["0f00c642b813551f15a7617a5af50397b66f4528", "08754d49dec6ba5534ed5e6a80a489d6c3c92433"]) }),
   // Whimwren 改名 B4（第三轮预登记）：再下一版只改 contract-placement 作业里两处：中继 OIDC 受众与通知标题
-  // 换成 whimwren-hosted-relay-v1，esbuild 在改名前的构建常量之外再定义 __WHIMWREN_BUILD_SHA__
+  // clued-hosted-relay-v1 换成 whimwren-hosted-relay-v1，esbuild 在旧的 __CLUED_BUILD_SHA__ 之外再定义 __WHIMWREN_BUILD_SHA__
   // （同一个值）。门不变（5b602122…）。它的前一版只能是已装的 08754d49… 或它自己；跳代和回滚都不认。
   Object.freeze({ blob: "1360f654a972420766ff05008a7d93b3e30d4758",
     sha256: "9b1ef4ab69cf4f88ae30660eff5ea83cbce5bd668eddb9e94feed8f3f40e3296",
@@ -578,7 +578,7 @@ function trustedPlacementCatalogues() {
 // BEGIN exact bootstrap ordinary Source integration; no runtime work inputs.
 const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
   {
-    "file": ".github/workflows/whimwren-cloud-quality-gate.yml",
+    "file": ".github/workflows/clued-cloud-quality-gate.yml",
     "predecessor_blob": "a811a0128db82fb23f78b51fefea73288a103223",
     "candidate_blob": "f00faf1d60179780f26f25dd338f591c4319b352",
     "candidate_sha256": "dd05c39a6dee035a500d4ba56c5d49a7f5f784ddfa7aa2f2032493d7d809739d",
@@ -595,7 +595,7 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
     ]
   },
   {
-    "file": ".github/workflows/whimwren-components.yml",
+    "file": ".github/workflows/clued-components.yml",
     "predecessor_blob": "c1d5649e420263e313ff5d52247b09d27920536f",
     "candidate_blob": "c146ce2f79ab4f6228c079d31a3dd2b9cfb4ae07",
     "candidate_sha256": "e652630eb5048a28eccfb02aa272ff5cfcb2267932272ba0e2a6705b06e53b49",
@@ -707,7 +707,7 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
     ]
   },
   {
-    "file": ".github/workflows/whimwren-connection-authorization.yml",
+    "file": ".github/workflows/clued-connection-authorization.yml",
     "predecessor_blob": "3d20ba406c8397cfa86bf29be6904bf9fb6ba287",
     "candidate_blob": "90cac082bf246af83377b19669d21ea82abd026f",
     "candidate_sha256": "0de704b484c993d5a9d9759d4c17d1644e2035d9e71172b0259ad2b3c3519ba9",

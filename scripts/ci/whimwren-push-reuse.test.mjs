@@ -121,21 +121,6 @@ test('PR, dispatch, untrusted, other branch and unknown target always execute wi
   }
 });
 
-// 双认: every table lookup goes through the registered name, so the renamed file walks the whole chain
-// (gate, merged run, artifact, report) exactly as the old one does; the artifact and report keep the actual name.
-test('双认: the main push of whimwren-g4-database.yml reuses tree-report evidence under the new file name', async () => {
-  const name = 'whimwren-g4-database.yml';
-  const p = proof(); p.workflow = name; p.run.path = `.github/workflows/${name}`; p.report.workflow = name;
-  const fake = api(p, {}, name); const result = await evaluatePush({ ...env, REUSE_WORKFLOW: name }, fake.fetch);
-  assert.equal(result.run_heavy, false); assert.equal(result.qualification, 'PR_EVIDENCE_ONLY');
-  assert.equal(result.current_sha_pass, false); assert.equal(fake.calls.length, 9);
-  assert.ok(fake.calls.some((url) => url.includes(`/actions/workflows/${name}/runs`)), fake.calls.join('\n'));
-  // The artifact and report keep the actual name: a report still naming the old alias never validates under the new one.
-  const stale = proof(); stale.workflow = name; stale.run.path = `.github/workflows/${name}`;
-  stale.report.workflow = 'whimwren-g4-database.yml';
-  assert.throws(() => validateEvidence(stale), /tested_tree_identity/);
-});
-
 test('wrong source, tree, workflow, attempt, PR or missing actual tests never reuse', () => {
   const mutations = [p => p.merge.parents.pop(), p => p.merge.commit.tree.sha = M,
     p => p.pr.head.repo.full_name = 'fork/repo', p => p.pr.merged_by.login = 'other',
@@ -159,13 +144,11 @@ test('archive parser rejects multiple entries, wrong names, truncated and inflat
   assert.throws(() => readReportZip(Buffer.alloc(10)));
   const two = zip({}); two.writeUInt16LE(2, two.length - 12); assert.throws(() => readReportZip(two));
   assert.throws(() => readReportZip(zip({ value: 'a'.repeat(70000) }, REPORT_NAME, 8)));
-  // 改名过渡：改名前的 PR 运行，工件里的文件名是 whimwren-tested-tree.json，照样认；新名在前。别的名字、两处名字不一致都不认。
+  // 别的名字、两处名字不一致都不认。
   assert.equal(REPORT_NAME, 'whimwren-tested-tree.json');
-  assert.deepEqual(readReportZip(zip(proof().report, 'whimwren-tested-tree.json')), proof().report);
-  assert.deepEqual(readReportZip(zip(proof().report, 'whimwren-tested-tree.json', 8)), proof().report);
   assert.throws(() => readReportZip(zip({}, 'tested-tree.json')));
   const mixed = zip(proof().report, 'whimwren-tested-tree.json');
-  mixed.write('whimwren', 30); assert.throws(() => readReportZip(mixed));
+  mixed.write('otherwre', 30); assert.throws(() => readReportZip(mixed));
 });
 
 // R3b (FABLE-tree-reuse-close-out 12.2 #1): the reads of the tested-tree proof are the step "report".

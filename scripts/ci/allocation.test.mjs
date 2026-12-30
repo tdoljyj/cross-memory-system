@@ -166,9 +166,7 @@ test('缺陷 216 暂存上每个必需名只由 whimwren-required-tests* 的汇�
     for (const [id, shards] of Object.entries(heavy)) {
       const job = blocks.get(id), verdict = blocks.get(`${id}-verdict`);
       assert.ok(job && verdict, `${file} ${id}`);
-      // B4-2：whimwren-cloud-tests 的检查名换成 whimwren-cloud-tests，作业 id 仍是 whimwren-cloud-tests（分片名与汇总作业 id 按 id 走）。
-      // 临时豁免：Whimwren B8 删旧名后撤。
-      const checkName = file === 'whimwren-required-tests.yml' && id === 'whimwren-cloud-tests' ? 'whimwren-cloud-tests' : id;
+      const checkName = id;
       // B7 第 2 步：分片名也随检查名换成 whimwren-cloud-tests-shard-{N}（作业 id 不变）。
       assert.ok(job.includes(`    name: \${{ format('${checkName}-shard-{0}', matrix.shard) }}\n`), id);
       assert.ok(job.includes(`        shard: \${{ fromJSON(startsWith(needs.place.outputs.${route}, '[') && '[1]' || '${shards}') }}\n`), id);
@@ -265,7 +263,9 @@ test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍�
 
 // C2（任务 a4980576，PLAN-s6v3-ding-followup-20261130 第 3 节）：main 推送时 place 按同一提交在暂存引用上的运行判 run。
 // 夹具是丁′ 形状的作业表（place 加各必需名字），GitHub 回复由下面的假 fetch 按 URL 给出，分支过滤照 GitHub 的语义执行。
-const STAGING_FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/fixtures/place-staging-run-ding.json'), 'utf8'));
+// 夹具是改名前录下的运行记录，读进来时换成现在的工作流文件名和登录名；分支名仍是当时的。
+const STAGING_FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/fixtures/place-staging-run-ding.json'), 'utf8')
+  .replaceAll('clued-required-tests', 'whimwren-required-tests').replaceAll('clued-admission', 'whimwren-admission'));
 const TRAIN_BOT = { login: 'whimwren-ci-checks-turing-20261018[bot]', type: 'Bot' };
 const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
 // stagingRun 改暂存那次运行（返回 null 即它不存在），jobs 改它的作业表；routes 可按读哪一步换回复。
@@ -316,8 +316,6 @@ async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'whimwre
   const reason = logs.map((line) => /按暂存运行判定：(\S+)/.exec(line)?.[1]).find(Boolean) ?? null;
   return { run, reason, calls };
 }
-// 历史夹具 scripts/ci/fixtures/place-staging-run-ding.json 的运行记录按当时的文件名（旧名）记；双认把旧名归一，
-// 所以这里保留旧名只作夹具键用，不读盘。
 const LINUX_WF = 'whimwren-required-tests.yml';
 const WINDOWS_WF = 'whimwren-required-tests-windows.yml';
 

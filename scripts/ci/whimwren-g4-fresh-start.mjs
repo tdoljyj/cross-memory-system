@@ -78,11 +78,11 @@ export function freshPortMap(source, base) {
 export function freshConfig(source, env, base = portCandidates(env)[0]) {
   const id = identity(env);
   need(validBase(base), 'fresh_port_base');
-  need(source.split('project_id = "whimwren-cloud"').length === 2, 'fresh_project_source');
+  need(source.match(/^project_id = "(?:whimwren|clued)-cloud"$/gm)?.length === 1, 'fresh_project_source');
   const seed = /^\[db\.seed\][ \t]*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(source)?.[1];
   need(seed && /^[ \t]*enabled[ \t]*=[ \t]*false[ \t]*$/m.test(seed), 'fresh_seed_must_be_disabled');
   // Preserve source settings and comments; every host listener has one slot.
-  return rewritePorts(source.replace('project_id = "whimwren-cloud"', `project_id = "${id.project}"`), base).text;
+  return rewritePorts(source.replace(/^project_id = "(?:whimwren|clued)-cloud"$/m, `project_id = "${id.project}"`), base).text;
 }
 
 export function parsePortPolicy(ephemeral, reserved) {

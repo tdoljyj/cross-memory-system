@@ -373,15 +373,7 @@ export async function evaluateStagingRun(env, fetchImpl = fetch) {
     const sha = env.GITHUB_SHA;
     const workflow = env.REUSE_WORKFLOW;
     const repository = env.GITHUB_REPOSITORY;
-    // 双认：别名文件此刻可能还不存在（PR-β 才改名），GitHub 答 404：按“没有运行”跳过；别的错误照旧记该步失败。
-    const listRuns = async suffix => {
-      try { return await get('staging_runs', suffix); }
-      catch (error) {
-        if (error instanceof StagingRefusal && error.code === 'github_request_failed@staging_runs:404')
-          return { workflow_runs: [], total_count: 0 };
-        throw error;
-      }
-    };
+    const listRuns = (suffix) => get('staging_runs', suffix);
     let staged;
     let tree = null;
     if (isStagingRef(env.GITHUB_REF)) {

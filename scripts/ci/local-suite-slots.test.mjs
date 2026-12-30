@@ -328,9 +328,8 @@ test('M: a log directory that does not exist falls back to piping; the verdict a
 
 // Task db810e43 (plan v2, option d): a programmatic reader declares itself. WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 makes the entry
 // pipe the suite's whole output through even outside a CI job: no log file, every line on the terminal (the nested replay
-// reads the ℹ summaries and the failing block from the same stream). Whimwren 改名 B4: the old WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1
-// alone still does.
-async function fullOutputThrough(t, name, other) {
+// reads the ℹ summaries and the failing block from the same stream).
+async function fullOutputThrough(t, name) {
   const base = mkdtempSync(path.join(os.tmpdir(), 'whimwren-slots-full-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const queue = path.join(base, 'queue');
@@ -350,10 +349,8 @@ async function fullOutputThrough(t, name, other) {
   // The full-output contract is explicit intent, not a job attribute: force the job flag off and set the variable.
   const actions = process.env.GITHUB_ACTIONS;
   const fullOutput = process.env[name];
-  const otherOutput = process.env[other];
   process.env.GITHUB_ACTIONS = '';
   process.env[name] = '1';
-  delete process.env[other];
   let terminal = '';
   let status;
   try {
@@ -366,8 +363,6 @@ async function fullOutputThrough(t, name, other) {
     else process.env.GITHUB_ACTIONS = actions;
     if (fullOutput === undefined) delete process.env[name];
     else process.env[name] = fullOutput;
-    if (otherOutput === undefined) delete process.env[other];
-    else process.env[other] = otherOutput;
   }
   assert.equal(status, 1);
   assert.deepEqual(readdirSync(logs), [], `no log file when the caller asked for the full output, found ${readdirSync(logs)}`);
@@ -377,6 +372,4 @@ async function fullOutputThrough(t, name, other) {
   assert.match(terminal, /test at fake\/fleet-node-contract-db\.test\.mjs:5:3/);
 }
 test('N: WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no log file', (t) =>
-  fullOutputThrough(t, 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT', 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT'));
-test('N: the old WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1 alone still pipes the whole output through', (t) =>
-  fullOutputThrough(t, 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT', 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT'));
+  fullOutputThrough(t, 'WHIMWREN_LOCAL_SUITE_FULL_OUTPUT'));

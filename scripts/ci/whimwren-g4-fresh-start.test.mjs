@@ -232,43 +232,35 @@ test('both G4 routes prove freshness before start, keep every database test, and
   }
 });
 
-// Whimwren 改名 B7: the project, the lock and the marker are named whimwren-g4; the job's variables are WHIMWREN_G4_*, and a
-// run that still sets only the names from before the rename (WHIMWREN_G4_*) is read the same way.
-test('the project, lock and marker use the whimwren-g4 prefix; the job variables are read by their new names first, else by the old ones', async () => {
+// The project, the lock and the marker are named whimwren-g4; the job's variables are WHIMWREN_G4_*.
+test('the project, lock and marker use the whimwren-g4 prefix; the job variables decide', async () => {
   assert.equal(identity(env).project, 'whimwren-g4-100-1');
   assert.match(startupLockPath('fixture-daemon-identity'), /^\/tmp\/whimwren-g4-docker-[0-9a-f]{24}\.lock$/);
-  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: 'new', WHIMWREN_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'new', 'the new name wins');
-  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'the old name alone still counts');
-  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: '', WHIMWREN_G4_FRESH_PROJECT: 'old' }, 'FRESH_PROJECT'), 'old', 'an empty new name is unset');
+  assert.equal(g4Env({ WHIMWREN_G4_FRESH_PROJECT: 'set' }, 'FRESH_PROJECT'), 'set');
   assert.equal(g4Env({}, 'FRESH_PROJECT'), undefined);
-  // the startup lock: fd 9 named by either variable, nothing else
+  // the startup lock: fd 9, nothing else
   const daemon = 'fixture-daemon-identity', same = { dev: 7, ino: 11 };
   const lockFs = { fstatSync: () => ({ ...same, isFile: () => true }),
     lstatSync: () => ({ ...same, isFile: () => true, isSymbolicLink: () => false, nlink: 1, uid: process.getuid(), mode: 0o100600 }),
     readFileSync: () => 'pos:\t0\nflags:\t02102001\nlock:\t1: FLOCK  ADVISORY  WRITE 4242 00:2a:11 0 EOF\n' };
   assert.doesNotThrow(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '9' }, lockFs));
-  assert.doesNotThrow(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '9' }, lockFs));
-  assert.throws(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '8', WHIMWREN_G4_START_LOCK_FD: '9' }, lockFs), /fresh_start_lock_required/);
+  assert.throws(() => verifyStartupLock(daemon, { WHIMWREN_G4_START_LOCK_FD: '8' }, lockFs), /fresh_start_lock_required/);
   assert.throws(() => verifyStartupLock(daemon, {}, lockFs), /fresh_start_lock_required/);
   const f = workflowFixture(140);
   try {
     await prepare(f.e, f.runtime);
     assert.match(fs.readFileSync(f.e.GITHUB_ENV, 'utf8'), /^WHIMWREN_G4_FRESH_PROJECT=whimwren-g4-140-1$/m);
-    assert.doesNotMatch(fs.readFileSync(f.e.GITHUB_ENV, 'utf8'), /WHIMWREN_G4/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'whimwren-g4-fresh-140-1.json'), 'utf8')).project, 'whimwren-g4-140-1');
-    const { WHIMWREN_G4_FRESH_PROJECT: project, ...rest } = f.e;
-    assert.doesNotThrow(() => verifyConfiguration({ ...rest, WHIMWREN_G4_FRESH_PROJECT: project }, f.runtime), 'the old variable alone');
-    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project', WHIMWREN_G4_FRESH_PROJECT: project }, f.runtime),
-      /fresh_cleanup_target_missing/, 'the new variable decides when both are set');
+    const { WHIMWREN_G4_FRESH_PROJECT: _project, ...rest } = f.e;
+    assert.doesNotThrow(() => verifyConfiguration(f.e, f.runtime));
+    assert.throws(() => verifyConfiguration({ ...f.e, WHIMWREN_G4_FRESH_PROJECT: 'foreign-project' }, f.runtime), /fresh_cleanup_target_missing/);
     assert.throws(() => verifyConfiguration(rest, f.runtime), /fresh_cleanup_target_missing/);
   } finally { f.dispose(); }
 });
 
-test('cleanup ownership accepts the whimwren-g4 and the old whimwren-g4 prefix, for the run\'s own project only', () => {
+test('cleanup ownership accepts the whimwren-g4 prefix, for the run\'s own project only', () => {
   assert.equal(ownName('supabase_db_whimwren-g4-100-1', 'whimwren-g4-100-1'), true);
   assert.equal(ownName('supabase_network_whimwren-g4-100-1', 'whimwren-g4-100-1'), true);
-  assert.equal(ownName('supabase_db_whimwren-g4-100-1', 'whimwren-g4-100-1'), true, 'a project named before the rename');
-  assert.equal(ownName('supabase_db_whimwren-g4-100-1', 'whimwren-g4-100-1'), false, 'another prefix is another project');
   assert.equal(ownName('supabase_db_whimwren-g4-100-2', 'whimwren-g4-100-1'), false, 'another attempt');
   assert.equal(ownName('supabase_db_other-g4-100-1', 'other-g4-100-1'), false, 'never a foreign prefix');
   assert.equal(ownName('supabase_db_xwhimwren-g4-100-1', 'xwhimwren-g4-100-1'), false);

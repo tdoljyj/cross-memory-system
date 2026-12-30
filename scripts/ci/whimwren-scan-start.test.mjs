@@ -54,8 +54,7 @@ test('loss of the only begin reply has no automatic retry or credential renderin
 });
 test('ambiguous/missing/extra-field subject markers and unknown admission cannot bootstrap a body', () => {
   const f = fixture();
-  // Whimwren rename B7 step 3: the old name whimwren-work-admission is not the admission.
-  for (const row of [{ ...f.row, app: { id: 15368 } }, { ...f.row, conclusion: 'failure' }, { ...f.row, name: 'whimwren-work-admission' },
+  for (const row of [{ ...f.row, app: { id: 15368 } }, { ...f.row, conclusion: 'failure' }, { ...f.row, name: 'other-work-admission' },
     { ...f.row, output: { summary: 'missing' } }, { ...f.row, output: { summary: f.row.output.summary + '\n' + f.row.output.summary.split('\n')[1] } },
     { ...f.row, output: { summary: 'quoted whimwren-scan-start-subject/1 unused\n' + f.row.output.summary } },
     { ...f.row, output: { summary: 'whimwren-scan-start-subject/1 ' + JSON.stringify({ ...f.metadata, approved: true }) } }])

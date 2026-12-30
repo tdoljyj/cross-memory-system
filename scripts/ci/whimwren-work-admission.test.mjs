@@ -115,7 +115,6 @@ test("admission CLI honors configured proxy routing and preserves child exit sem
 
 import {
   ADMISSION_APP_ID,
-  ADMISSION_WORKFLOWS,
   ADMISSION_TOKEN_HINT,
   withTokenHint,
   PUBLIC_CONFIG_SOURCE,
@@ -702,6 +701,8 @@ test("claim trailer parsing", () => {
   assert.equal(parseClaimReference(null), null);
   assert.equal(parseClaimReference("Whimwren-Work-Claim: not-a-uuid"), null);
   assert.deepEqual(parseClaimReference(`x\nWhimwren-Work-Claim: ${CLAIM}\n`), { claim_id: CLAIM, scope: "global" });
+  // Pull requests and commits written before the rename carry the old trailer names.
+  assert.deepEqual(parseClaimReference(`x\nClued-Work-Claim: ${CLAIM}\nClued-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f\n`), { claim_id: CLAIM, scope: "project:0597aa60-9b98-4da6-a4ab-63d7705b632f" });
   assert.equal(parseClaimReference(`  Whimwren-Work-Claim: ${CLAIM}`), null, "a trailer starts at column 0");
 });
 
@@ -4673,11 +4674,7 @@ test('Native proof cannot qualify through an undeclared source',async()=>{
  const f=fixture();delete f.env.WHIMWREN_ADMISSION_GATE_SOURCE;assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,false);
 });
 // Whimwren 改名 B4：门的作业变量先认 WHIMWREN_ADMISSION_GATE_*，非空就用它；没有再认旧的 WHIMWREN_ADMISSION_GATE_*。
-test('The gate source and wait fall back to the old WHIMWREN_ADMISSION_GATE_ names',async()=>{
- const f=fixture();f.env.WHIMWREN_ADMISSION_GATE_SOURCE=f.env.WHIMWREN_ADMISSION_GATE_SOURCE;delete f.env.WHIMWREN_ADMISSION_GATE_SOURCE;
- assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true,'the old source name still declares the native source');
- f.env.WHIMWREN_ADMISSION_GATE_SOURCE='';assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true,'an empty new name is not set');
- assert.equal(gateSetting({WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'5',WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'7'},'WAIT_SECONDS'),'5');
+test('The gate wait is read from its one setting',()=>{
  assert.equal(gateSetting({WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:'7'},'WAIT_SECONDS'),'7');
  assert.equal(gateSetting({},'WAIT_SECONDS'),undefined);
 });
@@ -4688,24 +4685,6 @@ function legacyFixture(){
  f.legacyOrigin={id:77,event:'pull_request_target',path:'.github/workflows/whimwren-work-admission.yml',status:'completed',conclusion:'success',repository:{full_name:repo},head_repository:{full_name:repo},created_at:'2026-11-17T06:59:00Z',actor:owner};
  return f;
 }
-// B4 批三 PR-α（双认）：准入工作流按文件查两个名字；prior admission 运行落在 whimwren-work-admission.yml 下也接受；g4/handover 新名算派发门控。
-// 修前红：ADMISSION_WORKFLOWS 不存在，DISPATCH_GATED_WORKFLOWS 只有旧名，priorRun.path 只认旧名。
-test('B4 批三双认：准入工作流两个文件名都认，g4/handover 新名在派发门控名单里', async () => {
-  assert.ok(ADMISSION_WORKFLOWS.includes('whimwren-work-admission.yml'));
-  assert.ok(ADMISSION_WORKFLOWS.includes('whimwren-work-admission.yml'));
-  assert.ok(DISPATCH_GATED_WORKFLOWS.includes('whimwren-g4-database.yml'));
-  // 旧名仍在（PR-α 不删过渡）。
-  assert.ok(DISPATCH_GATED_WORKFLOWS.includes('whimwren-g4-database.yml'));
-  // External2 退役：两个 handover 工作流新旧名都已从派发门控名单去掉。
-  for (const file of ['whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml', 'whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml'])
-    assert.ok(!DISPATCH_GATED_WORKFLOWS.includes(file), file);
-});
-test('B4 批三双认：prior admission 运行落在 whimwren-work-admission.yml 下也接受', async () => {
-  const f = legacyFixture();
-  f.legacyOrigin.path = '.github/workflows/whimwren-work-admission.yml';
-  const r = await qualifyTrustedAutomationRoute(f);
-  assert.equal(r.qualified, true, JSON.stringify(r));
-});
 test('Legacy proof remains valid with Native source configured during disaster recovery',async()=>{
  const f=legacyFixture();assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);
  delete f.env.WHIMWREN_ADMISSION_GATE_SOURCE;assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);

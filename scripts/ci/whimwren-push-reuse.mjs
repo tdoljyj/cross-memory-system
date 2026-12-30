@@ -27,9 +27,9 @@ export function isolatedConfig(source, workflow, run, attempt, portBase) {
   }, portBase);
   const prefix = ISOLATED_PROJECTS[workflow];
   requireProof(prefix && Number.isSafeInteger(run) && run > 0 &&
-    source.split('project_id = "whimwren-cloud"').length === 2, 'isolation_project');
+    source.match(/^project_id = "(?:whimwren|clued)-cloud"$/gm)?.length === 1, 'isolation_project');
   let count = 0;
-  const transformed = source.replace('project_id = "whimwren-cloud"', `project_id = "${prefix}-${run}"`)
+  const transformed = source.replace(/^project_id = "(?:whimwren|clued)-cloud"$/m, `project_id = "${prefix}-${run}"`)
     .replace(/^([ \t]*(?:port|shadow_port)[ \t]*=[ \t]*)5432([0-9])$/gm, (_, leading, digit) => {
       count++; return leading + (45000 + (run % 1000) * 10 + Number(digit));
     });

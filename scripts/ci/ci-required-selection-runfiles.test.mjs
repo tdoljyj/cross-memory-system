@@ -47,13 +47,13 @@ test('定向 #1362：选择器改动补跑预算测试的同套引用者', async
   const after = plan();
   const files = [TARGET_BUDGET, TARGET_LOCALS];
   assert.deepEqual(after.groups, [
-    { suite: 'whimwren-cloud', files, reasons: [] },
     { suite: 'selection', files, reasons: [] },
+    { suite: 'whimwren-cloud', files, reasons: [] },
   ]);
   assert.deepEqual(after.matches.map(({ suite, chain }) => [suite, ...chain]), [
+    ['selection', TARGET_SELECTOR, TARGET_LOCALS],
     ['whimwren-cloud', TARGET_SELECTOR, TARGET_BUDGET],
     ['whimwren-cloud', TARGET_SELECTOR, TARGET_LOCALS],
-    ['selection', TARGET_SELECTOR, TARGET_LOCALS],
   ]);
 });
 

@@ -266,7 +266,6 @@ jobs:
             node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
           done
           echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Select and run the suites declared for Windows
         id: test_verdict
         # Task 40fd3aed：分片时一片卡住 45 分钟即停；节点单片跑整套，沿用作业的 90 分钟。
