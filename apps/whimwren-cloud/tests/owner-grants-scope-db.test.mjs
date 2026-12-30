@@ -14,7 +14,7 @@ import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snaps
 
 // Owner Credential v0.1 §4 item 3 (migration 20261003190000, Task fcd55008,
 // Owner Decision c4e82dee): for "grant for a while" the Owner keeps a subset of
-// a request's resources and may widen each to a parent wildcard Clued offers.
+// a request's resources and may widen each to a parent wildcard Whimwren offers.
 // Nothing else is accepted, and "approve once" keeps the requested resources.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,7 +82,7 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
 
 test('owner grants: the confirmation page narrows or widens a request\'s resources',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-grants-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-grants-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

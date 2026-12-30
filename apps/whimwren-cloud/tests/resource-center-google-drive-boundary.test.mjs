@@ -125,7 +125,7 @@ test(mode+': malformed registered_sibling_roots fail closed before any read',asy
     assert.throws(()=>createGoogleDriveBoundaryScanner(f.config),/PROFILE_UNQUALIFIED/);
   }
 });
-test(mode+': rename between parent enumeration and child GET cannot hide a Clued sibling behind its old path',async()=>{
+test(mode+': rename between parent enumeration and child GET cannot hide a Whimwren sibling behind its old path',async()=>{
   const f=fixture({},mode);f.files.splice(3);const original=f.config.get_file;
   f.config.get_file=async id=>{const value=await original(id);if(id==='ordinary'){value.name='Whimwren-hidden';value.version='2';}return value;};
   await assert.rejects(f.scan(),/BOUNDARY_CHANGED/);

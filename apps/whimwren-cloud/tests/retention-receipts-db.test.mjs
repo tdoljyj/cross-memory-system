@@ -38,7 +38,7 @@ async function migrate(client, text) {
 
 test('receipt retention: trace receipts expire with their subject; evidence receipts are permanent',
   { timeout: 600000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-receipt-retention-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-receipt-retention-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

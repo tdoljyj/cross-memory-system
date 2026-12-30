@@ -22,7 +22,7 @@ const uuid = () => crypto.randomUUID();
 
 
 test('raw direct Event inventory is complete, scoped, and CAS transitions are atomic', { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-legacy-currentness-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-legacy-currentness-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

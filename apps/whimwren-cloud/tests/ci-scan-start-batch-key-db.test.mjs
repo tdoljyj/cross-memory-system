@@ -214,7 +214,7 @@ async function fixture({admin,connect,json}){
 }
 
 test('Native scan-start K per batch under its qualified Source: front batch and attempt 2 each get their own permission',{timeout:600000},async t=>{
-  await withCluster('clued-scan-batch-key-',async ctx=>{
+  await withCluster('whimwren-scan-batch-key-',async ctx=>{
     // The launch fixture qualifies this migration's exact Native predecessor.
     // Later Native rewrites intentionally invalidate its frozen source guard;
     // the final test below applies those rewrites and checks that refusal.
@@ -332,7 +332,7 @@ test('Native scan-start K per batch under its qualified Source: front batch and 
 });
 
 test('K rows taken before the migration are carried over as S = H, attempt 1 and keep burning exactly that batch',{timeout:600000},async t=>{
-  await withCluster('clued-scan-batch-key-legacy-',async ctx=>{
+  await withCluster('whimwren-scan-batch-key-legacy-',async ctx=>{
     await ctx.migrate(name=>name<MIGRATION);
     const f=await fixture(ctx);
     const H=sha('legacy head'),H2=sha('legacy hosted head'),T=sha('legacy main'),S=sha('test merge of legacy main and head');

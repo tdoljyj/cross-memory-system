@@ -11,7 +11,7 @@ import { checkDatabaseMaintenance } from './database-io-maintenance-db.case.mjs'
 import { checkWorkerDue } from './worker-due-db.case.mjs';
 import { toLegacy } from './legacy-name-fixture.mjs';
 
-// Database permission hygiene, P0-4 (migration 20261007120000, Clued Task 9a4d6d2c, Owner Decision
+// Database permission hygiene, P0-4 (migration 20261007120000, Whimwren Task 9a4d6d2c, Owner Decision
 // eed7154f; docs/maintenance/database-security.md). Two databases on one server: "plain" is what
 // CI's db reset builds; "prodlike" first adds what only production has (postgres's default
 // privileges in public, schema mtpe_m0 and the mtpe_m0_*_digest helpers). The migration must change
@@ -132,7 +132,7 @@ test('database permission hygiene: exact privilege changes, Worker RPCs stay cal
   const servers = [];
   const clients = [];
   const startDatabase = async (label) => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), `clued-db-security-hygiene-${label}-`));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), `whimwren-db-security-hygiene-${label}-`));
     const server = newCluster({
       databaseDir: directory, user: 'postgres', password: hash(), 
       persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

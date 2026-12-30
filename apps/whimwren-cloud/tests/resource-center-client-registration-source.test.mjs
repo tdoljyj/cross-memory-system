@@ -249,7 +249,7 @@ test('provider failure or mismatched client never falls back to another KV', asy
 });
 
 test('source output is new-file-only and never overwrites a prior evidence file or symlink', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'clued-source-collector-test-'));
+  const directory = await mkdtemp(join(tmpdir(), 'whimwren-source-collector-test-'));
   try {
     const output = join(directory, 'evidence.json'); const result = buildSourceSnapshot(input());
     await saveSource(output, result); assert.equal(await readFile(output, 'utf8'), result.text);
@@ -285,7 +285,7 @@ test('source Git subprocess receives no credentials or inherited Git helper conf
 });
 
 test('a repository fsmonitor helper cannot run during the actual collector Git status', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'clued-source-git-test-'));
+  const directory = await mkdtemp(join(tmpdir(), 'whimwren-source-git-test-'));
   try {
     const init = spawnSync('git', ['init', '--quiet', directory], { encoding: 'utf8', windowsHide: true });
     assert.equal(init.status, 0, 'isolated test repository initialized');

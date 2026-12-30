@@ -67,7 +67,7 @@ using System.Web.Script.Serialization;
 static class SpliceSeam {
   static Dictionary<string,object> seam;
   static Dictionary<string,object> Seam() {
-    if(seam==null) seam=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(Environment.GetEnvironmentVariable("CLUED_SPLICE_SEAM")));
+    if(seam==null) seam=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(Environment.GetEnvironmentVariable("WHIMWREN_SPLICE_SEAM")));
     return seam;
   }
   static string S(string k) { return (string)Seam()[k]; }
@@ -111,7 +111,7 @@ ${body}
 }
 static class SpliceHarness {
   static void Main(string[] args) {
-    string log=Environment.GetEnvironmentVariable("CLUED_SPLICE_LOG");
+    string log=Environment.GetEnvironmentVariable("WHIMWREN_SPLICE_LOG");
     AppDomain.CurrentDomain.FirstChanceException+=(s,e)=>{ if(!(e.Exception is BrokerRefusal)) try { File.AppendAllText(log,e.Exception+"\\n"); } catch {} };
     if(args.Length==3 && args[0]=="--renew-ci-once") { Environment.ExitCode=SpliceBroker.ReinstallOnce(args[1],args[2]); return; }
     Environment.ExitCode=2;
@@ -132,7 +132,7 @@ function run(command, args, options) {
 
 test('pending exchange: database without a standing Decision, Worker, compiled broker, real wait and progress', async t => {
   const f = await schedulingFixture();
-  const work = await mkdtemp(path.join(os.tmpdir(), 'clued-renew-splice-'));
+  const work = await mkdtemp(path.join(os.tmpdir(), 'whimwren-renew-splice-'));
   let server;
   try {
     const sql = async (q, args) => (await f.admin.query(q, args)).rows[0];
@@ -258,7 +258,7 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
 
     const ps = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fleetTest,
       '-Broker', exe, '-Contract', contractFile, '-Control', edge, '-ProgressRoot', path.join(work, 'progress')],
-    { env: { ...process.env, CLUED_SPLICE_SEAM: seam, CLUED_SPLICE_LOG: log, CLUED_UNDER_TEST: '1' } });
+    { env: { ...process.env, WHIMWREN_SPLICE_SEAM: seam, WHIMWREN_SPLICE_LOG: log, CLUED_UNDER_TEST: '1' } });
     const line = ps.stdout.split(/\r?\n/).find(l => l.startsWith('SPLICE-RESULT '));
     const brokerLog = await readFile(log, 'utf8').catch(() => '');
     const where = '\nexit=' + ps.code + '\nstdout=' + ps.stdout + '\nstderr=' + ps.stderr + '\nevents=' + events.join(',') + '\nbroker=' + brokerLog;

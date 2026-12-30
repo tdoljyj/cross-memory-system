@@ -19,7 +19,7 @@ const wireName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, '
 // and the real Host-disconnect path by integration-runtime-transport.test.mjs.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integrations-'));
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-integrations-'));
 await build({ entryPoints: [path.join(root, 'worker/integrations.ts')], outfile: path.join(directory, 'integrations.mjs'),
   bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
 stop();
@@ -68,7 +68,7 @@ const tokenHash = crypto.createHash('sha256').update(bindingToken).digest('hex')
 const ID = '11111111-1111-4111-8111-111111111111';
 const REQUEST = '22222222-2222-4222-8222-222222222222';
 
-const rpcRequest = (body, headers = {}, token = bindingToken) => new Request('https://clued.test/mcp', {
+const rpcRequest = (body, headers = {}, token = bindingToken) => new Request('https://whimwren.test/mcp', {
   method: 'POST',
   headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json', ...headers },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }),
@@ -79,7 +79,7 @@ const callTool = async (env, name, args = {}, { headers, token } = {}) => {
   return { status: response.status, body: await response.json() };
 };
 const rest = async (env, method, pathname, { body, token = 'account-jwt', headers = {} } = {}) => {
-  const response = await (await loadContinuityWorker()).fetch(new Request(`https://clued.test${pathname}`, {
+  const response = await (await loadContinuityWorker()).fetch(new Request(`https://whimwren.test${pathname}`, {
     method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
     ...(body ? { body: JSON.stringify(body) } : {}) }), env, ctx);
   const text = await response.text();
@@ -95,7 +95,7 @@ function mockFetch(handler) {
     if (url.pathname === '/auth/v1/user') {
       calls.push({ auth: true, token: headers.get('authorization') });
       return headers.get('authorization') === 'Bearer account-jwt'
-        ? Response.json({ id: '33333333-3333-4333-8333-333333333333', email: 'owner@clued.test', email_confirmed_at: '2026-10-01T00:00:00Z' })
+        ? Response.json({ id: '33333333-3333-4333-8333-333333333333', email: 'owner@whimwren.test', email_confirmed_at: '2026-10-01T00:00:00Z' })
         : Response.json({ message: 'invalid JWT' }, { status: 401 });
     }
     const rpc = /\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url.pathname)?.[1];
@@ -128,7 +128,7 @@ test('contract delivery: actual MCP and HTTP advertise the same LF source, with 
       assert.equal(item.isError, false);
       validateAgentContractResponse(item, { markdown: source, version, sha256 }, part);
       assert.deepEqual(item.structuredContent.agent_contract, { version, sha256, part, parts,
-        markdown_in: 'content[1]', url: 'https://clued.test/whimwren-agent.md' });
+        markdown_in: 'content[1]', url: 'https://whimwren.test/whimwren-agent.md' });
       assert.equal(item.structuredContent.authentication, undefined);
       fragments.push(item.content[1].text);
     }
@@ -294,7 +294,7 @@ test('T-W-2 flag off: bootstrap carries no integration_runtime key; /v1/integrat
   const { rpcCalls, calls, restore } = mockFetch(() => committed());
   try {
     const worker = await loadContinuityWorker();
-    const read = async (env, pathname) => (await worker.fetch(new Request(`https://clued.test${pathname}`), env, ctx)).text();
+    const read = async (env, pathname) => (await worker.fetch(new Request(`https://whimwren.test${pathname}`), env, ctx)).text();
     for (const pathname of ['/v1/continuity/bootstrap', '/.well-known/whimwren-continuity']) {
       const off = await read(production, pathname);
       const on = JSON.parse(await read(enabled, pathname));

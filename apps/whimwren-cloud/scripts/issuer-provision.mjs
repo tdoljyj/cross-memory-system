@@ -183,7 +183,7 @@ export async function ensureIssuers({ config, mode, deps }) {
     const result = await exec('psql', [], { input: sql });
     if (result.code !== 0) {
       // psql echoes statement text; only our own error codes are repeated.
-      const codes = [...new Set(String(result.stderr ?? '').match(/(?:issuer_step|kooyumi_issuer)_[a-z_]+/g) ?? [])];
+      const codes = [...new Set(String(result.stderr ?? '').match(/(?:issuer_step|alt_issuer)_[a-z_]+/g) ?? [])];
       throw new IssuerStepError('database_failed', `${expect} exit ${result.code}${codes.length ? ` ${codes.join(',')}` : ''}`);
     }
     return String(result.stdout ?? '').trim();

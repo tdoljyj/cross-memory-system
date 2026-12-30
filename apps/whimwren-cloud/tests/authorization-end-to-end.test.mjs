@@ -15,7 +15,7 @@ import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 const U = '10000000-0000-4000-8000-000000000001';
 const V = '10000000-0000-4000-8000-000000000002';
 const P = '20000000-0000-4000-8000-000000000001';
-const origin = 'https://clued.example', resource = origin + '/mcp';
+const origin = 'https://whimwren.example', resource = origin + '/mcp';
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 class MemoryKV {
   rows = new Map();
@@ -25,7 +25,7 @@ class MemoryKV {
   async list({ prefix = '' } = {}) { return { keys: [...this.rows.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })), list_complete: true, cursor: '' }; }
 }
 test('OAuth consent, MCP record receipt, replay and revoke use the real database together', { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-authorization-e2e-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-authorization-e2e-'));
   await build({ entryPoints: ['worker/delegated-oauth.ts'], outdir: directory, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' }, plugins: [{ name: 'worker-runtime-only', setup(b) {
     b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'worker-runtime', namespace: 'fixture' }));
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export class WorkerEntrypoint {}' }));
