@@ -45,14 +45,19 @@
 //     logs: each timed key's median (whole seconds, at least 1). The table packs --shard (the staging batch's
 //     shard jobs in whimwren-required-tests*.yml) and the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
 //   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree> [--base <commit>]
-//     runs PREPUSH_COMMANDS (a few static checks, seconds) in <tree>: the push entry's check of the tree a push would
-//     merge into main. Exit 0 all passed, 1 a command failed (named with its failed tests), 3 one could not run.
+//     runs PREPUSH_COMMANDS plus prepushDynamic's affected fast tests and change checks in <tree>: the push entry's check
+//     of the tree a push would merge into main. Exit 0 all passed, 1 a command failed or a dynamic check found a red
+//     (printed with "prepush 红：" lines; static commands still run), 3 one could not run and nothing was red.
 //     --base is what {base} expands to (the push entry gives the remote main tip); without it a command that compares
-//     with the base does not run. No suite slot, no application dependencies (runPrepush).
+//     with the base does not run. No suite slot, no application install (runPrepush, prepushDynamic).
+//   node scripts/ci/ci-required-selection.mjs --prepush-lint [--root <tree>] [--lint-modules <node_modules>] <file>...
+//     lints ONLY the listed changed cloud files with the app's eslint (temporarily junction/symlink linking a donor
+//     node_modules when <tree> has none, removing only the link afterwards), so eslint prints file:line errors.
 // The suite run modes (--run, --run-selected, --run-files) wait for a machine-wide suite slot outside GitHub Actions.
 import { spawn as spawnAsync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -60,7 +65,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ownIdentityDir, testEnv } from './test-env.mjs';
 import { clockGuardEnv, recordVerdict } from './test-clock-scan.mjs';
-import { canonicalCloudPath, cloudAppPath, cloudPathAliases, cloudPathIn, withCloudAliases } from './cloud-app.mjs';
+import { canonicalCloudPath, cloudAppDir, cloudAppPath, cloudPathAliases, cloudPathIn, withCloudAliases } from './cloud-app.mjs';
 
 // The resident layer imports Source v2, Source v2 imports scripts/ci (and
 // through it scripts/runner) and the resident's node profile, the admission
@@ -107,7 +112,7 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // Integration Runtime derivation and its 250,000 fixed-seed random facts, the CI half of IntegrationRuntime v0.1.8
 // §13.2 P2 (c) (the nightly 2,000,000 is whimwren-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
-const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/whimwren-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
+export const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/whimwren-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
   'apps/whimwren-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/whimwren-cloud/tests/fleet-delivery-release-db-2.test.mjs',
   'apps/whimwren-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/whimwren-cloud/tests/ci-connection-self-db.test.mjs',
   'apps/whimwren-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/whimwren-cloud/tests/integration-runtime-derivation-db.test.mjs',
@@ -229,6 +234,8 @@ const AUTHORIZATION_DB_TESTS = [
 // own files only (worker/*): worker/generated is rewritten by every component bump, and those version strings are
 // not what these tests check.
 const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/legacy-name-tokens.json', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs', 'apps/clued-cloud/tests/fixtures/integration-runtime/**',
+  // ci-scan-start-native-db imports this sub-test module directly (it runs inside that file's production-schema run).
+  'apps/whimwren-cloud/tests/work-claims-pr-merged-event-db.test.mjs',
   'apps/whimwren-cloud/tests/ci-connection-renew-db.test.mjs',
   'apps/whimwren-cloud/tests/fixtures/ci-connection-self-v1.json',
   'apps/whimwren-cloud/tests/*fixture*.mjs', 'apps/whimwren-cloud/tests/*.case.mjs', 'apps/whimwren-cloud/tests/worker/**',
@@ -631,6 +638,9 @@ export const PREPUSH_COMMANDS = [
   ...REPO_GUARD_COMMANDS,
   ...SUITE_COMMANDS['runner-budget-policy'],
   ...SUITE_COMMANDS['cron-budget'],
+  // Task c1076656 (#1796 red in check-ci-deps-entry.test.mjs while prepush stayed green): both commands of ci-deps-entry
+  // are pure standard library, pass with no node_modules on Windows and Linux alike (~5 s together), and run by reference.
+  ...SUITE_COMMANDS['ci-deps-entry'],
   // Red a whole CI round (#1742, a migration without a final newline; task bdf94f6c): node scripts/migration-ledger.mjs verify reads
   // tracked files and Node's standard library only, seconds, no database. The whimwren-cloud suite's own object. (production-schema-drift.test.mjs
   // stays out: one test imports async-exit-hook, an npm dependency, and --run-prepush links none.)
@@ -645,6 +655,639 @@ export const PREPUSH_TIMEOUT_MS = 120_000;
 // Exit codes of --run-prepush: 0 all passed, 1 a command failed (the push entry refuses), PREPUSH_ERROR_EXIT a command timed
 // out, did not start or could not be expanded (the push entry pushes and says the check did not run).
 export const PREPUSH_ERROR_EXIT = 3;
+
+// Task d8695114 (and merged ce0633ee, ab2def64, 0c241a16, 26861321, c1076656, 2e838684, 6d999c92, 309c8316):
+// dynamic prepush checks on top of PREPUSH_COMMANDS. Referencing tests are found by the repository's dependency graph
+// (check-tests-covered.mjs reverseSuiteEntries: relative/extensionless TS imports, execution edges, base blobs and
+// opaque esbuild/loader readers), never by basename grep. Only pure standard-library tests with measured runtime under
+// 20 s are run inline (grouped per owning suite cwd, with --test-timeout so a hung test is a red, not a timeout pass).
+// Tests needing a database or npm packages, or slow suites, are named with their owning suite and exact --run-files
+// command. Migrations follow B8 (no new clued_ shells/views/old schemas — retention-classes-db drops them), collision
+// checks compare new files against the base and origin/main trees, and fleet release-list coverage runs the existing
+// releaseCoverage test by name. Pure: prints nothing, returns { commands, reds, notices }; the CLI merges the verdicts.
+const DB_ONLY_SUITES = new Set(['production-schema', 'fleet-contract', 'fleet-publish-chain']);
+// Old names are assembled from parts (B8 rename coverage): a done-row old name written literally in scripts/** fails the
+// repository rename check, so the guard itself must never spell one out.
+const OLD_NAME_PREFIX = 'clued_';
+export const PREPUSH_AUTO_TEST_MAX_SECONDS = 20;
+// Inline test batches run at most this many files per spawn; --test-timeout bounds one test, the spawn timeout bounds
+// the whole batch (a hung top-level await is not bounded by --test-timeout) and a timeout there is a red, not "did not
+// run" (#2151 review).
+const PREPUSH_INLINE_BATCH_SIZE = 10;
+const PREPUSH_INLINE_BATCH_OVERHEAD_MS = 30_000;
+const PREPUSH_TIMEOUT_EXIT = 124;
+const B8_GRANT_DOOR_FUNCTION = `${OLD_NAME_PREFIX}owner_grant_door_consume_v1`;
+const B8_RETIRED_SCHEMAS = ['private', 'storage_source', 'watchdog'].map((suffix) => `${OLD_NAME_PREFIX}${suffix}`);
+
+const slashPath = (file) => file.replaceAll('\\', '/');
+const linkExists = (target) => { try { lstatSync(target); return true; } catch { return false; } };
+const escapeRegExpText = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Lexical token stream (strings, templates and comments consumed as whole tokens so `import x from "y"` inside a string
+// literal or a test's sample-source fixture is NEVER mistaken for a real import edge). Pure: no file reads.
+const JS_LEX = /\s+|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\\r\n])*"|'(?:\\[\s\S]|[^'\\\r\n])*'|`(?:\\[\s\S]|[^\\`])*`|[A-Za-z_$][\w$]*|[^\s]/g;
+
+function lexJs(source) {
+  const tokens = [];
+  for (const match of String(source).matchAll(JS_LEX)) {
+    const raw = match[0];
+    if (raw.trim() === '' || raw.startsWith('//') || raw.startsWith('/*')) continue;
+    if (raw[0] === '"' || raw[0] === "'") tokens.push({ kind: 'str', value: raw.slice(1, -1).replace(/\\(['"\\])/g, '$1') });
+    else if (/^[A-Za-z_$]/.test(raw)) tokens.push({ kind: 'id', value: raw });
+    else tokens.push({ kind: 'punct', value: raw });
+  }
+  return tokens;
+}
+
+export function analyzeJsImports(source) {
+  const tokens = lexJs(source);
+  const specifiers = new Set();
+  let dynamic = false;
+  const prevValue = (i) => (i > 0 ? tokens[i - 1]?.value : undefined);
+  const isCallOpen = (i) => tokens[i]?.kind === 'punct' && tokens[i].value === '(';
+  const fromTarget = (start) => {
+    for (let i = start; i < tokens.length && i < start + 60; i += 1) {
+      const token = tokens[i];
+      if (token.kind === 'punct' && (token.value === ';' || token.value === '=' || token.value === '(')) return null;
+      if (token.kind === 'id' && token.value === 'from') {
+        const next = tokens[i + 1];
+        return next?.kind === 'str' ? next.value : null;
+      }
+    }
+    return null;
+  };
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.kind !== 'id' || prevValue(i) === '.') continue;
+    if (token.value === 'import') {
+      const next = tokens[i + 1];
+      if (!next || (next.kind === 'punct' && next.value === '.')) continue; // import.meta
+      if (next.kind === 'str') { specifiers.add(next.value); continue; }
+      if (isCallOpen(i + 1)) {
+        const arg = tokens[i + 2];
+        if (arg?.kind === 'str') specifiers.add(arg.value);
+        else dynamic = true; // import(variable): target package cannot be proven stdlib statically
+        continue;
+      }
+      if (next.kind === 'id' || next.value === '{' || next.value === '*') {
+        const spec = fromTarget(i + 1);
+        if (spec) specifiers.add(spec);
+      }
+    } else if (token.value === 'require' && isCallOpen(i + 1)) {
+      const arg = tokens[i + 2];
+      if (arg?.kind === 'str') specifiers.add(arg.value);
+      else dynamic = true;
+    } else if (token.value === 'createRequire') {
+      // createRequire(<base>)('pkg'): the outer call's argument after the closing ')' is the module specifier.
+      let openDepth = 0;
+      let closeIndex = -1;
+      for (let j = i + 1; j < tokens.length && j < i + 30; j += 1) {
+        if (tokens[j].kind === 'punct' && tokens[j].value === '(') openDepth += 1;
+        else if (tokens[j].kind === 'punct' && tokens[j].value === ')') {
+          openDepth -= 1;
+          if (openDepth === 0) { closeIndex = j; break; }
+        }
+      }
+      if (closeIndex >= 0 && isCallOpen(closeIndex + 1)) {
+        const arg = tokens[closeIndex + 2];
+        if (arg?.kind === 'str') specifiers.add(arg.value);
+        else dynamic = true;
+      }
+    } else if (token.value === 'export') {
+      const next = tokens[i + 1];
+      if (next && (next.value === '{' || next.value === '*' || (next.kind === 'id' && next.value !== 'default' && next.value !== '{'))) {
+        const spec = fromTarget(i + 1);
+        if (spec) specifiers.add(spec);
+      }
+    }
+  }
+  return { specifiers: [...specifiers], dynamic };
+}
+
+function jsSpecifiers(source) {
+  return analyzeJsImports(source).specifiers;
+}
+
+function resolveTreeImport(fromRel, spec, filesSet) {
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
+  if (base === '..' || base.startsWith('../') || path.posix.isAbsolute(base)) return null;
+  const candidates = [base, `${base}.mjs`, `${base}.js`, `${base}.cjs`, `${base}.ts`, `${base}/index.mjs`, `${base}/index.js`, `${base}/index.ts`];
+  if (/\.js$/.test(base)) candidates.push(base.replace(/\.js$/, '.ts'));
+  return candidates.find((candidate) => filesSet.has(candidate)) ?? null;
+}
+
+// Transitive relative-import closure of a test file: is it a self-contained Node built-in unit test that can run in
+// seconds in a node_modules-free worktree? Tests that import or string-reference OTHER test files (sub-suite aggregators
+// and harnesses that spawn child `node --test` runs, e.g. fleet-node-children or gate-evidence) are NOT inline-safe:
+// their children are invisible to static import edges and can time out (which exits 1). Pure: file reads only.
+function pureNodeTestClosure(root, startFile, filesSet) {
+  const builtins = new Set(builtinModules);
+  const seen = new Set();
+  const stack = [startFile];
+  while (stack.length > 0) {
+    const file = stack.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const full = path.join(root, file);
+    if (!/\.(?:mjs|cjs|js)$/.test(file) || !existsSync(full) || statSync(full).size > 2 * 1024 * 1024) continue;
+    const text = readFileSync(full, 'utf8');
+    const analyzed = analyzeJsImports(text);
+    if (analyzed.dynamic) {
+      return { pure: false, reason: '含非字面量参数的动态 import/require/createRequire，无法在 prepush 静态确认依赖' };
+    }
+    for (const spec of analyzed.specifiers) {
+      if (spec.startsWith('node:') || spec.startsWith('data:') || builtins.has(spec) || builtins.has(spec.replace(/^node:/, ''))) continue;
+      if (spec.startsWith('./') || spec.startsWith('../')) {
+        const target = resolveTreeImport(file, spec, filesSet);
+        if (target && !target.endsWith('.json') && /\.(?:mjs|cjs|js)$/.test(target)) {
+          if (target !== startFile && /\.test\.(?:mjs|cjs|js)$/.test(target)) {
+            return { pure: false, reason: `导入其他测试文件 ${target}（子套件聚合器），按归属套件点名跑` };
+          }
+          stack.push(target);
+        }
+        continue;
+      }
+      return { pure: false, reason: `依赖非内置包 ${spec}` };
+    }
+    // A string literal naming a test file (`main(['--files', 'tests/foo.test.mjs'])`) schedules a child test process.
+    for (const token of lexJs(text)) {
+      if (token.kind !== 'str' || !/\.test\.(?:mjs|cjs|js)(?:$|\?)/.test(token.value)) continue;
+      const rawRef = token.value.split('?')[0].replaceAll('\\', '/');
+      const bases = file.startsWith('apps/whimwren-cloud/') || file.startsWith('apps/clued-cloud/')
+        ? [path.posix.dirname(file), path.posix.dirname(cloudPathIn(root, 'apps/whimwren-cloud/tests'))]
+        : [path.posix.dirname(file), '.'];
+      const candidates = [path.posix.normalize(path.posix.join(bases[0], rawRef)),
+        path.posix.normalize(path.posix.join(bases[1], rawRef)), path.posix.normalize(rawRef)];
+      if (candidates.some((candidate) => candidate !== startFile && filesSet.has(candidate))) {
+        return { pure: false, reason: `以字符串路径调度其他测试文件（${rawRef}），按归属套件点名跑` };
+      }
+    }
+  }
+  return { pure: true };
+}
+
+function alreadyInPrepushFiles() {
+  const set = new Set();
+  for (const command of PREPUSH_COMMANDS) {
+    for (const arg of command.argv) {
+      if (/\.test\.(?:mjs|cjs|js|py)$/.test(arg)) set.add(path.posix.normalize(path.posix.join(command.cwd, slashPath(arg))));
+    }
+  }
+  return set;
+}
+
+// ab2def64: every repository file reached through relative imports from MIGRATION_DB_TESTS must select production-schema
+// (the selection suite asserts it). Pure standard library, milliseconds; also runs on trees without git.
+export function migrationDbSelectionProblems(root, { roots = MIGRATION_DB_TESTS } = {}) {
+  const inventory = new Set();
+  const collect = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) collect(full);
+      else inventory.add(slashPath(path.relative(root, full)));
+    }
+  };
+  for (const top of ['apps', 'scripts', 'work', 'kernel', 'development']) collect(path.join(root, top));
+  const closure = new Set();
+  const pending = roots.filter((file) => existsSync(path.join(root, file)));
+  while (pending.length > 0) {
+    const file = slashPath(pending.pop());
+    if (closure.has(file) || !inventory.has(file)) continue;
+    closure.add(file);
+    if (!/\.(?:m?js|cjs|ts)$/.test(file)) continue;
+    for (const spec of jsSpecifiers(readFileSync(path.join(root, file), 'utf8'))) {
+      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+      const target = resolveTreeImport(file, spec, inventory);
+      if (target) pending.push(target);
+    }
+  }
+  const problems = [];
+  for (const file of [...closure].sort()) {
+    if (!selectSuites('migration-verify', [file], 'linux').suites.includes('production-schema')) {
+      problems.push(`数据库测试 import 闭包中的 ${file} 未被 migration-verify 的 production-schema 触发路径选中（MIGRATION_DB_TEST_INPUTS 漏登记；selection 套件会红，请补触发路径或收窄依赖）`);
+    }
+  }
+  return problems;
+}
+
+// B8 (20261227020000) dropped the old-name shells; retention-classes-db allows only the Grant door function as an
+// old-name function, and zero old-name views or old schemas. A new migration may NOT bring them back.
+export function migrationB8OldNameReds(file, sql) {
+  const clean = sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\r\n]*/g, ' ');
+  const reds = [];
+  for (const match of clean.matchAll(/\bcreate\s+(?:or\s+replace\s+)?function\s+(?:public\.)?(clued_[a-z0-9_]+)/gi)) {
+    const name = match[1].toLowerCase();
+    if (name !== B8_GRANT_DOOR_FUNCTION) {
+      reds.push(`迁移 ${file} 新建/替换旧名函数 ${name}：B8 已退役 clued_ 包装，retention-classes-db 只允许 Grant door（${B8_GRANT_DOOR_FUNCTION}）一个旧名函数`);
+    }
+  }
+  for (const match of clean.matchAll(/\bcreate\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+(?:public\.)?(clued_[a-z0-9_]+)/gi)) {
+    reds.push(`迁移 ${file} 新建旧名视图 ${match[1].toLowerCase()}：B8 禁止在 public 下新建 clued_ 前缀视图（retention-classes-db 全库扫描会红）`);
+  }
+  const retired = B8_RETIRED_SCHEMAS.map(escapeRegExpText).join('|');
+  const schemaHead = `\\bcreate\\s+schema\\s+(?:if\\s+not\\s+exists\\s+)?(?:${retired})\\b`;
+  const schemaObject = `\\bcreate\\s+(?:table|view|sequence|type|function)\\s+(?:if\\s+not\\s+exists\\s+)?(?:${retired})\\s*\\.`;
+  if (new RegExp(schemaHead, 'i').test(clean) || new RegExp(schemaObject, 'i').test(clean)) {
+    reds.push(`迁移 ${file} 重建了 B8 已删除的旧 schema（${B8_RETIRED_SCHEMAS.join(' / ')}）：retention-classes-db 会红`);
+  }
+  return reds;
+}
+
+// Donor node_modules (read-only, junction-linked temporarily by --prepush-lint; never installed into, never deleted into):
+// an explicit env override first, then the main checkout of this worktree's git common dir.
+export function findLintModules(root, { env = process.env, eslintModulesDir } = {}) {
+  const usable = (dir) => Boolean(dir) && existsSync(path.join(dir, 'eslint', 'bin', 'eslint.js'));
+  const override = eslintModulesDir ?? env.WHIMWREN_PRE_PUSH_LINT_MODULES;
+  if (usable(override)) return path.resolve(override);
+  for (const app of ['apps/whimwren-cloud', 'apps/clued-cloud']) {
+    if (usable(path.join(root, app, 'node_modules'))) return path.join(root, app, 'node_modules');
+  }
+  try {
+    const common = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8', timeout: 10_000, windowsHide: true });
+    if (common.status !== 0 || common.error) return null;
+    const commonDir = path.resolve(root, common.stdout.trim());
+    const mainCheckout = path.dirname(commonDir);
+    for (const app of ['apps/whimwren-cloud', 'apps/clued-cloud']) {
+      const candidate = path.join(mainCheckout, app, 'node_modules');
+      if (usable(candidate)) return candidate;
+    }
+  } catch { /* git unavailable: no donor found */ }
+  return null;
+}
+
+// --prepush-lint <root-relative cloud files...> (cwd is the tree to lint): lints ONLY those changed files with the app's
+// eslint config so file:line errors print. Without node_modules in this tree, links a donor node_modules as a temporary
+// junction/symlink and removes ONLY the link in finally (never rmSync on the link, so the shared store is never touched).
+export function runPrepushLint(root, files, { log = console.log, spawn = spawnSync, env = process.env, eslintModulesDir } = {}) {
+  const appDir = cloudAppDir(root);
+  const appAbs = path.join(root, appDir);
+  const relFiles = [...new Set(files.map(slashPath).filter((file) => {
+    const match = /^apps\/(?:whimwren-cloud|clued-cloud)\/(.+)$/.exec(file);
+    return Boolean(match) && existsSync(path.join(appAbs, match[1]));
+  }).map((file) => file.replace(/^apps\/(?:whimwren-cloud|clued-cloud)\//, '')))].sort();
+  if (relFiles.length === 0) return 0;
+  const modules = findLintModules(root, { env, eslintModulesDir });
+  if (!modules) {
+    log(`prepush: 本树与主检出均未找到可用的 eslint，未跑改动 cloud 文件的 lint：${relFiles.slice(0, 10).join('、')}${relFiles.length > 10 ? ` 等 ${relFiles.length} 个` : ''}；请在已装依赖的检出执行 npm run lint`);
+    return 0;
+  }
+  const ownModules = path.join(appAbs, 'node_modules');
+  const needLink = path.resolve(modules) !== path.resolve(ownModules);
+  let linked = false;
+  try {
+    if (needLink) {
+      if (linkExists(ownModules)) throw new Error(`node_modules 路径已存在但不是有效目录：${ownModules}`);
+      symlinkSync(path.resolve(modules), ownModules, process.platform === 'win32' ? 'junction' : 'dir');
+      linked = true;
+    }
+    const eslintBin = path.join(ownModules, 'eslint', 'bin', 'eslint.js');
+    let red = false;
+    let unran = false;
+    for (let at = 0; at < relFiles.length; at += 100) {
+      const batch = relFiles.slice(at, at + 100);
+      log(`prepush eslint（归属 clued-cloud，只查改动文件 ${batch.length} 个）：${batch.slice(0, 5).join('、')}${batch.length > 5 ? '…' : ''}`);
+      const result = spawn(process.execPath, [eslintBin, ...batch], { cwd: appAbs, env: { ...env }, stdio: 'inherit', timeout: PREPUSH_TIMEOUT_MS });
+      if (result.error || result.signal || result.status === null) {
+        log(`prepush eslint 没跑成：${result.error?.message ?? result.signal ?? '退出码为空'}`);
+        unran = true;
+      } else if (result.status !== 0) red = true;
+    }
+    return red ? 1 : unran ? PREPUSH_ERROR_EXIT : 0;
+  } catch (error) {
+    log(`prepush eslint 没跑成：${error.message}`);
+    return PREPUSH_ERROR_EXIT;
+  } finally {
+    if (linked && linkExists(ownModules)) {
+      try {
+        if (process.platform === 'win32') rmdirSync(ownModules);
+        else unlinkSync(ownModules);
+      } catch (error) {
+        log(`prepush: 警告，临时 node_modules 链接未能删除（${ownModules}）：${error.message}，请勿递归删除它指向的目录`);
+      }
+    }
+  }
+}
+
+// Identifiers renamed or removed from a unified diff (snake_case domain names and exported JS/TS symbols), split into
+// removed-old and added-new sets so 309c8316 can find tests pinning either spelling without running every test.
+export function prepushRenamedIdentifiers(diffText, { cap = 64 } = {}) {
+  const keywords = new Set(['as', 'const', 'let', 'var', 'function', 'class', 'return', 'import', 'export', 'default', 'from', 'async', 'await', 'public']);
+  const tokenize = (line, snakeOnly = false) => {
+    const out = [];
+    for (const match of line.matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+){2,}\b/g)) if (match[0].length >= 6 && match[0].length <= 80) out.push(match[0]);
+    if (!snakeOnly) {
+      const exp = /\bexport\s+(?:async\s+)?(?:const|let|function|class)\s+([A-Za-z_$][\w$]*)/g;
+      for (const match of line.matchAll(exp)) out.push(match[1]);
+      for (const match of line.matchAll(/\bexport\s*\{([^}]+)\}/g)) {
+        for (const part of match[1].split(',')) {
+          for (const name of part.trim().split(/\s+as\s+/)) if (/^[A-Za-z_$][\w$]*$/.test(name.trim())) out.push(name.trim());
+        }
+      }
+    }
+    return out.filter((name) => !keywords.has(name) && !/^\d/.test(name));
+  };
+  const removedLines = [];
+  const addedLines = [];
+  let active = false;
+  for (const line of diffText.split('\n')) {
+    if (line.startsWith('+++ ')) {
+      const target = line.slice(4).trim();
+      active = target !== '/dev/null' && /\.(?:[cm]?[jt]s|sql)$/.test(target);
+      continue;
+    }
+    if (line.startsWith('--- ')) continue;
+    if (!active) continue;
+    if (line.startsWith('-')) removedLines.push(line.slice(1));
+    else if (line.startsWith('+')) addedLines.push(line.slice(1));
+  }
+  const addedAll = new Set();
+  for (const line of addedLines) for (const match of line.matchAll(/[A-Za-z_$][\w$]*/g)) addedAll.add(match[0]);
+  const removedAll = new Set();
+  for (const line of removedLines) for (const match of line.matchAll(/[A-Za-z_$][\w$]*/g)) removedAll.add(match[0]);
+  const sortTop = (set) => [...set].sort((a, b) => b.length - a.length || a.localeCompare(b)).slice(0, cap);
+  return {
+    removed: sortTop(new Set(removedLines.flatMap((line) => tokenize(line)).filter((name) => !addedAll.has(name)))),
+    added: sortTop(new Set(addedLines.flatMap((line) => tokenize(line, true)).filter((name) => !removedAll.has(name)))),
+  };
+}
+
+export async function prepushDynamic(root, { base, env = process.env, platform = process.platform, eslintModulesDir } = {}) {
+  root = path.resolve(root);
+  const commands = [];
+  const reds = [...migrationDbSelectionProblems(root)];
+  const notices = [];
+  const pushRed = (text) => { if (!reds.includes(text)) reds.push(text); };
+
+  const gitRaw = (...args) => {
+    try {
+      const result = spawnSync('git', args, {
+        cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000, maxBuffer: 64 * 1024 * 1024,
+        env: { ...env, GIT_TERMINAL_PROMPT: '0' },
+      });
+      return result.status === 0 && !result.error ? result.stdout : null;
+    } catch {
+      return null;
+    }
+  };
+  const git = (...args) => {
+    const out = gitRaw(...args);
+    return out === null ? null : out.trim();
+  };
+
+  if (!base) {
+    notices.push('prepush: 没有 --base，跳过改动反查与迁移基准检查（数据库测试 import 闭包守卫已跑）');
+    return { commands, reds, notices };
+  }
+  if (git('rev-parse', '--verify', `${base}^{commit}`) === null) {
+    notices.push(`prepush: 读不出基准提交 ${base}（git rev-parse 失败），跳过改动反查与迁移基准检查`);
+    return { commands, reds, notices };
+  }
+  const mergeBase = git('merge-base', base, 'HEAD') ?? base;
+  const diffRaw = gitRaw('diff', '--no-ext-diff', '--no-color', '--name-status', '-z', '-M', mergeBase, '--');
+  if (diffRaw === null) {
+    notices.push(`prepush: 读不出 ${base} 的改动（git diff 失败），跳过改动反查与迁移基准检查`);
+    return { commands, reds, notices };
+  }
+  const tokens = diffRaw.split('\0');
+  const byFile = new Map();
+  for (let index = 0; index < tokens.length;) {
+    const status = tokens[index++];
+    if (!status) continue;
+    if (/^[RC]/.test(status)) {
+      const oldFile = tokens[index++];
+      const file = tokens[index++];
+      if (file) byFile.set(file, { status: status[0], file: slashPath(file), oldFile: slashPath(oldFile) });
+    } else {
+      const file = tokens[index++];
+      if (file) byFile.set(file, { status: status[0], file: slashPath(file), oldFile: null });
+    }
+  }
+  for (const untracked of (gitRaw('ls-files', '--others', '--exclude-standard', '-z') ?? '').split('\0')) {
+    if (untracked && !byFile.has(untracked)) byFile.set(untracked, { status: 'A', file: slashPath(untracked), oldFile: null, untracked: true });
+  }
+  const changed = [...byFile.values()].sort((a, b) => a.file.localeCompare(b.file));
+  const changedSet = new Set(changed.map((entry) => entry.file));
+  const filesSet = new Set((gitRaw('ls-files', '--cached', '--others', '--exclude-standard', '-z') ?? '')
+    .split('\0').map(slashPath).filter((file) => file && existsSync(path.join(root, file))));
+
+  const alreadyInPrepush = alreadyInPrepushFiles();
+  const shardFile = path.join(root, 'scripts/ci/ci-shard-seconds.json');
+  let shardSeconds = {};
+  try { shardSeconds = JSON.parse(readFileSync(shardFile, 'utf8')); } catch { shardSeconds = {}; }
+
+  // Dependency-graph reverse lookup + owners of every test file.
+  let graphMatches = [];
+  let affectedTests = [];
+  let testOwners = Object.create(null);
+  const graphSeeds = [...new Set(changed.flatMap((entry) => [entry.file, ...(entry.oldFile ? [entry.oldFile] : [])]))];
+  if (graphSeeds.length > 0 && existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'check-tests-covered.mjs'))) {
+    try {
+      const { reverseSuiteEntries } = await import('./check-tests-covered.mjs');
+      const graph = reverseSuiteEntries(root, { base: mergeBase, seeds: graphSeeds, env });
+      graphMatches = graph.matches;
+      affectedTests = graph.affectedTests ?? graphMatches.map((match) => match.file);
+      testOwners = graph.testOwners ?? testOwners;
+    } catch (error) {
+      notices.push(`prepush: 依赖图反查未跑成（${error.message}），改动引用方测试未能自动点名，请按受影响套件确认`);
+    }
+  }
+  const minChain = new Map();
+  const graphSeen = new Set();
+  for (const file of affectedTests) {
+    if (!changedSet.has(file)) graphSeen.add(file);
+  }
+  for (const match of graphMatches) {
+    if (!changedSet.has(match.file)) {
+      graphSeen.add(match.file);
+      const length = Array.isArray(match.chain) ? match.chain.length : 99;
+      minChain.set(match.file, Math.min(minChain.get(match.file) ?? 99, length));
+    }
+  }
+
+  // 309c8316: tests pinning an old or new renamed identifier, even by string literal (not an import edge).
+  const diffPatch = gitRaw('diff', '--no-ext-diff', '--no-color', '-U0', mergeBase, '--') ?? '';
+  const { removed: removedIds, added: addedIds } = prepushRenamedIdentifiers(diffPatch);
+  const idHits = new Set();
+  if (removedIds.length + addedIds.length > 0) {
+    const ids = [...new Set([...removedIds, ...addedIds])];
+    const combined = new RegExp(`(?<![\\w$])(?:${ids.map(escapeRegExpText).join('|')})(?![\\w$])`);
+    for (const file of filesSet) {
+      if (changedSet.has(file) || !/\.test\.(?:mjs|cjs|js)$/.test(file)) continue;
+      try { if (combined.test(readFileSync(path.join(root, file), 'utf8'))) idHits.add(file); } catch { /* unreadable test */ }
+    }
+  }
+
+  const candidates = new Set([...graphSeen, ...idHits]);
+  const runnableByCwd = new Map();
+  const noticeGroups = new Map();
+  for (const file of [...candidates].sort()) {
+    if (changedSet.has(file) || alreadyInPrepush.has(file) || !filesSet.has(file)) continue;
+    const owners = (testOwners[file] ?? []).filter((owner) => owner?.suite);
+    if (owners.length === 0) {
+      notices.push(`prepush: 改动相关测试 ${file} 不属于任何必跑套件命令（请归套件或确认 ci-uncovered-tests.json 登记）`);
+      continue;
+    }
+    const suites = [...new Set(owners.map((owner) => owner.suite))];
+    const recordNotice = (reason) => {
+      for (const suite of suites) {
+        const key = `${suite}\0${reason}`;
+        if (!noticeGroups.has(key)) noticeGroups.set(key, { suite, reason, files: [] });
+        noticeGroups.get(key).files.push(file);
+      }
+    };
+    if (/-db\.test\.mjs$/.test(file)) {
+      recordNotice('数据库测试需真实数据库');
+      continue;
+    }
+    const runnableOwners = owners.filter((owner) => !DB_ONLY_SUITES.has(owner.suite) && !SUITE_APP_DEPENDENCIES[owner.suite]);
+    if (runnableOwners.length === 0) {
+      recordNotice('归属套件需要数据库或应用 npm 依赖');
+      continue;
+    }
+    const platformOwners = runnableOwners.filter((owner) => !owner.platforms || owner.platforms.includes(platform));
+    if (platformOwners.length === 0) {
+      recordNotice(`归属套件仅声明在 ${[...new Set(runnableOwners.flatMap((owner) => owner.platforms ?? []))].join('/') || 'linux'} 平台运行，当前平台为 ${platform}`);
+      continue;
+    }
+    const entry = platformOwners[0];
+    const seconds = shardSeconds[file] ?? shardSeconds[canonicalCloudPath(file)];
+    if (typeof seconds === 'number' && seconds > PREPUSH_AUTO_TEST_MAX_SECONDS) {
+      recordNotice(`实测耗时约 ${seconds}s，超过 prepush 内联 ${PREPUSH_AUTO_TEST_MAX_SECONDS}s 上限`);
+      continue;
+    }
+    const pure = pureNodeTestClosure(root, file, filesSet);
+    if (!pure.pure) {
+      recordNotice(pure.reason);
+      continue;
+    }
+    if (typeof seconds !== 'number' && statSync(path.join(root, file)).size > 65_536) {
+      recordNotice('未测速且测试文件较大');
+      continue;
+    }
+    const cwd = cloudPathIn(root, entry.cwd || '.');
+    const rel = path.posix.relative(cwd, file);
+    if (!runnableByCwd.has(cwd)) runnableByCwd.set(cwd, []);
+    runnableByCwd.get(cwd).push(rel);
+  }
+  for (const [cwd, files] of [...runnableByCwd.entries()].sort()) {
+    for (let at = 0; at < files.length; at += PREPUSH_INLINE_BATCH_SIZE) {
+      const batch = files.slice(at, at + PREPUSH_INLINE_BATCH_SIZE);
+      commands.push({
+        cwd,
+        timeoutMs: batch.length * PREPUSH_AUTO_TEST_MAX_SECONDS * 1000 + PREPUSH_INLINE_BATCH_OVERHEAD_MS,
+        redOnTimeout: true,
+        argv: ['node', '--test', '--test-force-exit', `--test-timeout=${PREPUSH_AUTO_TEST_MAX_SECONDS * 1000}`, ...batch],
+      });
+    }
+  }
+  for (const { suite, reason, files } of [...noticeGroups.values()].sort((a, b) => a.suite.localeCompare(b.suite) || a.reason.localeCompare(b.reason))) {
+    const uniqueFiles = [...new Set(files)].sort();
+    notices.push(`prepush: 以下改动相关测试不在无依赖的 prepush 内联执行，按归属套件 ${suite}（原因：${reason}）确认：${uniqueFiles.join('、')}；点名复跑：node scripts/ci/ci-required-selection.mjs --run-files ${suite} ${uniqueFiles.join(' ')}`);
+  }
+
+  // Migrations: B8 old-name static guard, fleet release-list coverage test by name, base/main timestamp collisions, and
+  // an explicit notice naming the full-DB retention/security scan tests of production-schema.
+  const appDir = cloudAppDir(root);
+  const migrationDir = `${appDir}/supabase/migrations`;
+  const migrationRe = /^([0-9]{14})_([a-z0-9_]+)\.sql$/;
+  const newMigrations = changed.filter((entry) => entry.status.startsWith('A') && entry.file.startsWith(`${migrationDir}/`) &&
+    migrationRe.test(path.posix.basename(entry.file)));
+  const driftTestRel = cloudPathIn(root, 'apps/whimwren-cloud/tests/production-schema-drift.test.mjs');
+  if (newMigrations.length > 0 || changed.some((entry) => /release-migrations(?:-not-required)?\.json$/.test(entry.file))) {
+    if (existsSync(path.join(root, driftTestRel))) {
+      commands.push({ cwd: '.', argv: ['node', '--test', '--test-name-pattern=舰队发布清单覆盖', driftTestRel] });
+    } else if (newMigrations.length > 0) {
+      notices.push('prepush: 树里没有 production-schema-drift.test.mjs，舰队发布清单覆盖测试未内联执行');
+    }
+  }
+  if (newMigrations.length > 0) {
+    // Timestamps already on base (merge base and --base) and on origin/main when the ref exists.
+    const stampMap = new Map();
+    const addTree = (ref, label) => {
+      if (!ref) return;
+      const listing = gitRaw('ls-tree', '-r', '--name-only', '-z', ref, '--', migrationDir);
+      if (listing === null) return;
+      for (const pathName of listing.split('\0').filter(Boolean)) {
+        const name = path.posix.basename(pathName);
+        const match = migrationRe.exec(name);
+        if (!match) continue;
+        if (!stampMap.has(match[1])) stampMap.set(match[1], new Map());
+        stampMap.get(match[1]).set(pathName, label);
+      }
+    };
+    addTree(mergeBase, `合并基点 ${mergeBase.slice(0, 12)}`);
+    if (base !== mergeBase) addTree(base, `基准 ${base.slice(0, 12)}`);
+    const originMain = git('rev-parse', '--verify', 'refs/remotes/origin/main^{commit}');
+    if (originMain) addTree(originMain, 'origin/main');
+    const byNewStamp = new Map();
+    for (const entry of newMigrations) {
+      let sql = '';
+      try { sql = readFileSync(path.join(root, entry.file), 'utf8'); } catch { /* missing file */ }
+      for (const red of migrationB8OldNameReds(entry.file, sql)) pushRed(red);
+      const stamp = migrationRe.exec(path.posix.basename(entry.file))[1];
+      if (!byNewStamp.has(stamp)) byNewStamp.set(stamp, []);
+      byNewStamp.get(stamp).push(entry.file);
+    }
+    for (const [stamp, files] of [...byNewStamp.entries()].sort()) {
+      const existing = stampMap.get(stamp);
+      if (existing && existing.size > 0) {
+        const detail = [...existing.entries()].map(([file, label]) => `${file}（${label}）`).join('、');
+        for (const file of files) {
+          const others = [...existing.entries()].filter(([otherFile]) => otherFile !== file).map(([otherFile, label]) => `${otherFile}（${label}）`);
+          if (others.length > 0) pushRed(`迁移撞号：新增迁移 ${file} 的时间戳 ${stamp} 与基准已有迁移 ${others.join('、')} 撞号：换一个未占用的时间戳前缀再推`);
+        }
+      }
+      if (files.length > 1) pushRed(`迁移撞号：本次新增的 ${files.length} 个迁移共用时间戳 ${stamp}（${files.join('、')}）：改成互不相同的唯一时间戳再推`);
+    }
+    const retentionTest = cloudPathIn(root, 'apps/whimwren-cloud/tests/retention-classes-db.test.mjs');
+    const hygieneTest = cloudPathIn(root, 'apps/whimwren-cloud/tests/db-security-hygiene-db.test.mjs');
+    notices.push(`prepush: 本次有 ${newMigrations.length} 个新增迁移，必须在归属套件 production-schema 跑全库扫描测试（prepush 无数据库不内联跑，缺测试文件时也同样点名）：${retentionTest}、${hygieneTest}；点名复跑：node scripts/ci/ci-required-selection.mjs --run-files production-schema ${retentionTest} ${hygieneTest}`);
+  }
+
+  // ce0633ee: --audit-local runs the deterministic generators + unregistered-output + component checks in a throwaway
+  // worktree with NO npm install (skips only the fixed-path yaml reconcile builder when yaml is unavailable, ~2–8 s).
+  // Trigger is narrowed to generator scripts, declared generated/marker copies and the manifest — never scripts/ci/**.
+  const mechanicalPolicyPath = path.join(root, 'config/whimwren-mechanical-files.json');
+  const generatedPatterns = existsSync(mechanicalPolicyPath) ? generatedFilePatterns(mechanicalPolicyPath) : [];
+  const mechanicalInputs = ['config/whimwren-mechanical-files.json', 'scripts/ci/component-version-integration.py',
+    'scripts/build_claude_code_plugin.py', 'scripts/ci/whimwren-control-source-pins.mjs',
+    'scripts/ci/whimwren-merge-reconcile-source-build.mjs', `${appDir}/scripts/generate-agent-contract.mjs`, ...generatedPatterns];
+  if (changed.some((entry) => matchesAny(entry.file, mechanicalInputs) || (entry.oldFile && matchesAny(entry.oldFile, mechanicalInputs)))) {
+    if (existsSync(path.join(root, 'scripts/ci/component-version-integration.py'))) {
+      commands.push({ cwd: '.', quiet: true, needsBase: true,
+        argv: [SUITE_COMMANDS['mechanical-outputs'][0].argv[0], 'scripts/ci/component-version-integration.py', '--audit-local', '--base', mergeBase] });
+    } else {
+      notices.push('prepush: 命中机械生成文件改动但树里找不到 component-version-integration.py，未内联审计');
+    }
+  }
+
+  // 2e838684: eslint only the changed cloud files, reporting file:line. Uses local eslint or a temporary donor junction.
+  const cloudSources = changed.filter((entry) => entry.status !== 'D' &&
+    /^apps\/(?:whimwren-cloud|clued-cloud)\/.+\.(?:[cm]?[jt]sx?)$/.test(entry.file) && !entry.file.includes('/node_modules/') &&
+    existsSync(path.join(root, entry.file)));
+  if (cloudSources.length > 0) {
+    const lintModules = findLintModules(root, { env, eslintModulesDir });
+    if (lintModules) {
+      commands.push({ cwd: '.', argv: ['node', fileURLToPath(import.meta.url), '--prepush-lint', '--root', '.', '--lint-modules', lintModules, ...cloudSources.map((entry) => entry.file)] });
+    } else {
+      notices.push(`prepush: 改动了 ${cloudSources.length} 个 cloud 源文件，但本树与主检出均无可用 eslint，未跑 lint（请在有依赖的检出执行 npm run lint）：${cloudSources.map((entry) => entry.file).slice(0, 10).join('、')}`);
+    }
+  }
+
+  // No duplicate of a static command and no duplicate dynamic commands.
+  const staticKeys = new Set(PREPUSH_COMMANDS.map((command) => `${command.cwd}\0${command.argv.join('\0')}`));
+  const seenCommand = new Set();
+  const dedupedCommands = [];
+  for (const command of commands) {
+    const key = `${command.cwd}\0${command.argv.join('\0')}`;
+    if (staticKeys.has(key) || seenCommand.has(key)) continue;
+    seenCommand.add(key);
+    dedupedCommands.push(command);
+  }
+  return { commands: dedupedCommands, reds, notices };
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPORTER_PATH = path.join(HERE, 'ci-test-failures-reporter.mjs');
@@ -1801,8 +2444,9 @@ export async function resolveRunFiles(id, { root, files, env = process.env, shar
 // (expandArgv, testEnv, resolveCommand). Unlike --run it is not a suite run: it does not go through --run-files, does not
 // link or install an application's dependencies (linkSuiteDependencies) and does not wait for a machine-wide suite slot:
 // the commands take seconds together, and the slots keep heavy suites from crowding the node's production CI. Every
-// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed. base is what {base}
-// expands to: without it such a command cannot be expanded and does not run (never a red).
+// command runs, each with its own timeoutMs (PREPUSH_TIMEOUT_MS when it has none); a red one is named with the tests that failed. A command marked
+// redOnTimeout (the inline test batches) is red when it times out or is killed; any other timeout stays "did not run".
+// base is what {base} expands to: without it such a command cannot be expanded and does not run (never a red).
 export function runPrepush(root, { base, env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
   commands = PREPUSH_COMMANDS, timeoutMs = PREPUSH_TIMEOUT_MS, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '') } = {}) {
   // One verdict at the end: a red command is a clear red even when a later one timed out, did not start, could not be
@@ -1833,7 +2477,7 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
       let result;
       try {
         const run = resolveCommand(report ? withReporter(argv, report) : argv, { platform });
-        result = spawn(run[0], run.slice(1), { cwd, env: testEnv(command.needsBase ? { ...env, CI_BASE_SHA: base } : env), stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit', timeout: timeoutMs });
+        result = spawn(run[0], run.slice(1), { cwd, env: testEnv(command.needsBase ? { ...env, CI_BASE_SHA: base } : env), stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit', timeout: command.timeoutMs ?? timeoutMs });
         if (command.quiet && result.stdout) {
           const text = result.stdout.toString();
           log(result.status === 0 ? `${text.split('\n').slice(0, 4).join('\n')}\n...` : text);
@@ -1854,8 +2498,18 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
         } catch { /* a report directory left in the temp directory is litter, not a verdict */ }
       }
       if (result.error || result.signal || result.status === null) {
-        throw new Error(result.error?.code === 'ETIMEDOUT' ? `timed out after ${timeoutMs / 1000} s`
-          : result.error ? `did not start: ${result.error.message}` : `ended by ${result.signal}`);
+        const timedOut = result.error?.code === 'ETIMEDOUT';
+        const reason = timedOut ? `timed out after ${(command.timeoutMs ?? timeoutMs) / 1000} s`
+          : result.error ? `did not start: ${result.error.message}` : `ended by ${result.signal}`;
+        // A command marked redOnTimeout (prepushDynamic's inline test batches) that ran out of time or was killed is a
+        // red, never "did not run" (exit 3 lets a push through); a command that did not start stays not-run.
+        if (command.redOnTimeout && !(result.error && !timedOut)) {
+          // 124 for a timeout, 128 for a killed process: shown in the log only, nothing parses it.
+          log(`prepush: ${named} ${reason}; redOnTimeout，按红处理`);
+          red.push({ command, argv, status: timedOut ? PREPUSH_TIMEOUT_EXIT : 128, tests });
+          continue;
+        }
+        throw new Error(reason);
       }
       if (result.status !== 0) red.push({ command, argv, status: result.status, tests });
     } catch (error) {
@@ -3530,7 +4184,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|whimwren-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n> [--shard-plan <check>]] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|whimwren-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n> [--shard-plan <check>]] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --prepush-lint [--root <tree>] [--lint-modules <node_modules>] <file>... | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
 const LOCAL_INTERRUPTED_EXIT = 130;
 
@@ -3636,6 +4290,26 @@ async function main(argv, env = process.env) {
     }
     shardPlanCheck = value;
   }
+  if (argv.includes('--prepush-lint')) {
+    const lintStart = argv.indexOf('--prepush-lint');
+    const rootIndex = argv.indexOf('--root');
+    const modulesIndex = argv.indexOf('--lint-modules');
+    const lintRoot = path.resolve(rootIndex >= 0 && argv[rootIndex + 1] && !argv[rootIndex + 1].startsWith('--') ? argv[rootIndex + 1] : process.cwd());
+    const eslintModulesDir = modulesIndex >= 0 && argv[modulesIndex + 1] && !argv[modulesIndex + 1].startsWith('--') ? path.resolve(argv[modulesIndex + 1]) : undefined;
+    const files = [];
+    for (let index = lintStart + 1; index < argv.length; index += 1) {
+      const arg = argv[index];
+      if (arg === '--root' || arg === '--lint-modules') { index += 1; continue; }
+      if (arg.startsWith('--')) continue;
+      files.push(arg);
+    }
+    try {
+      return runPrepushLint(lintRoot, files, { eslintModulesDir });
+    } catch (error) {
+      console.error(`prepush-lint: did not run: ${error.message}`);
+      return PREPUSH_ERROR_EXIT;
+    }
+  }
   if (argv.includes('--run-prepush')) {
     const rootIndex = argv.indexOf('--root');
     const tree = rootIndex >= 0 ? argv[rootIndex + 1] : undefined;
@@ -3650,7 +4324,21 @@ async function main(argv, env = process.env) {
       return 2;
     }
     try {
-      return runPrepush(path.resolve(tree), { env, base });
+      // Task d8695114: dynamic checks run ON TOP OF the static list, never instead of it. Static commands and dynamic
+      // commands both run to completion (a dynamic red never skips a static guard); any red (static exit 1, dynamic exit 1
+      // or a dynamic red line) is exit 1 with "prepush 红：" lines, and only a pure did-not-run is PREPUSH_ERROR_EXIT (3).
+      const treeRoot = path.resolve(tree);
+      const dynamic = await prepushDynamic(treeRoot, { env, base });
+      for (const notice of dynamic.notices) console.log(notice);
+      const staticStatus = runPrepush(treeRoot, { env, base, commands: PREPUSH_COMMANDS });
+      const dynamicStatus = dynamic.commands.length > 0 ? runPrepush(treeRoot, { env, base, commands: dynamic.commands }) : 0;
+      for (const red of dynamic.reds) console.log(`prepush 红：${red}`);
+      if (dynamic.reds.length > 0) {
+        console.log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${treeRoot}${base ? ` --base ${base}` : ''}`);
+      }
+      if (staticStatus === 1 || dynamicStatus === 1 || dynamic.reds.length > 0) return 1;
+      if (staticStatus !== 0) return staticStatus;
+      return dynamicStatus;
     } catch (error) { // an exception is "did not run" (PREPUSH_ERROR_EXIT), never the red exit 1 the push entry refuses on
       console.error(`run-prepush: did not run: ${error.message}`);
       return PREPUSH_ERROR_EXIT;

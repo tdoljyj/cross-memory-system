@@ -201,7 +201,7 @@ export const workClaimTools = [
   {
     name: "whimwren_work_release",
     description:
-      "Release a claim you hold. completed or abandoned ends it; draining keeps it blocking conflicts while an already-dispatched, uncancellable action settles, and accepts no further renewal. When your Binding is not the holder, pass the claim's lease_key. Refused with work_claim_release_pr_open when there is an open pull request of the Task that this claim served (authorized with that pull request or admitted for it), unless another active claim of the Task is live or less than two hours remain before the hard deadline. Read open_prs for the list and served flags. Close a pull request if you are dropping it.",
+      "Release a claim you hold. completed or abandoned ends it; draining keeps it blocking conflicts while an already-dispatched, uncancellable action settles, and accepts no further renewal. When your Binding is not the holder, pass the claim's lease_key. Refused with work_claim_release_pr_open when there is an open pull request of the Task that this claim served (authorized with that pull request or admitted for it), unless another active claim of the Task is live or less than two hours remain before the hard deadline. Read open_prs for the list and served flags. Close a pull request if you are dropping it. Refused with work_claim_release_pr_unauthorized when completed cites a pull request as evidence but this claim never authorized a head: authorize_head with pr_number first, release after it merges.",
     inputSchema: {
       type: "object",
       required: ["claim_id", "fence", "outcome"],
@@ -383,6 +383,14 @@ export function workClaimRejectionGuidance(tool: string, args: unknown, answer: 
     : answer.status === "rejected" ? answer.error_code : null;
   if (typeof code !== "string" || answer.next_step !== undefined) return null;
   if (asRecord(answer.claim)?.copy_index != null) return null;
+  if (code === "work_claim_release_pr_unauthorized") {
+    const n = typeof answer.evidence_pr_number === "number" ? `PR #${answer.evidence_pr_number}` : "That pull request";
+    return {
+      next_step: `${n} is cited as evidence but this claim never authorized a head, so admission will reject it as unbound. Wanted: authorize_head on the current commit with pr_number, wait for admission to pass and the pull request to merge, then release. Already merged or closed: release citing the merge commit instead. Dropping it: close the pull request and release as abandoned.`,
+      next_step_detail: { code, who: "you", when: "now, before releasing",
+        alternative: "authorize_head with pr_number and release after merge, cite the merge commit, or close the pull request and release as abandoned" },
+    };
+  }
   if (code === "work_claim_release_pr_open") {
     const open = (Array.isArray(answer.open_prs) ? answer.open_prs : []).map(asRecord)
       .filter((pr) => pr?.served === true && typeof pr.pr_ref === "string")

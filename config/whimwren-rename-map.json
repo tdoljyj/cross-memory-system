@@ -209,13 +209,10 @@
     "scripts/runner/qualify-native-admission-retry-candidate.mjs",
     "scripts/runner/qualify-work-handover.mjs",
     "scripts/runner/standard-runner-actor181/**",
-    "scripts/runner/whimwren-runner-job-started.{native-admission-no-wait-v1,required-tests-late-admission-v1,work-handover-current-epoch-proxy-dispatch-v1,work-handover-native-admission-retry-v1,work-handover-native-admission-v1}.mjs",
-    "scripts/runner/whimwren-runner-hook-loader.1.0.0.mjs",
-    "scripts/runner/qualify-standard-runner-actor.mjs",
-    "scripts/runner/qualify-work-handover.test.mjs"
+    "scripts/runner/whimwren-runner-job-started.{native-admission-no-wait-v1,required-tests-late-admission-v1,work-handover-current-epoch-proxy-dispatch-v1,work-handover-native-admission-retry-v1,work-handover-native-admission-v1}.mjs"
    ],
-   "token": ".*",
-   "reason": "runner 钩子的版本化旧副本、旧加载器快照、退役的 standard-runner 维护原文（登记表按哈希钉住）和回放它们的资格脚本：现行机器装的是 whimwren-runner-job-started.mjs 和现行加载器（2026-12-28 两台机器核过），这些文件只作历史回放"
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "runner 钩子的版本化旧副本和资格候选脚本，仓库内判为历史；是否有机器仍装着未核实。现行钩子 whimwren-runner-job-started.mjs 不在此行"
   },
   {
    "id": "keep-b8-node-records",
@@ -223,40 +220,10 @@
    "batch": null,
    "files": [
     "work/independent-ci-resident-v1/test/fixtures/**",
-    "work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json",
-    "work/independent-ci-resident-v1/rollout/fleet/test/fixtures/fleet-node-*.acceptance.json"
+    "work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json"
    ],
-   "token": ".*",
-   "reason": "节点侧历史回执、验收记录夹具和“无需发布迁移”的历史登记：记的是当时的名字"
-  },
-  {
-   "id": "keep-b8-test-history-fixtures",
-   "action": "keep",
-   "batch": null,
-   "files": [
-    "tests/test_compute_panel.py",
-    "tests/test_p6_release.py",
-    "tests/test_naming_governance_post_migration.py",
-    "tests/mps03/test_pg_bridge_static.py",
-    "tests/test_model_program_m1_package.py",
-    "tests/test_reviewed_gitleaks_artifacts.py",
-    "tests/fixtures/compute-panel-*.json",
-    "tests/fixtures/model-stage-admission/**"
-   ],
-   "token": ".*",
-   "reason": "测试里回放的历史数据与历史路径：当时的工作流名和运行记录（test_compute_panel、test_p6_release 的 archive 路径）、更名治理清单里的旧文档名、mps03 的固定非生产项目 id，以及「打包里不许再出现旧名」「审查件里不许有旧夹具」这类反向断言；tests/fixtures 下的真实运行记录和按哈希冻结的旧提交文件"
-  },
-  {
-   "id": "keep-b8-resident-history-readers",
-   "action": "keep",
-   "batch": null,
-   "files": [
-    "work/independent-ci-resident-v1/qualification/scan-start-cutover-plan.test.mjs",
-    "work/independent-ci-resident-v1/rollout/fleet/test/entry-docs.test.mjs",
-    "work/independent-ci-resident-v1/test/fleet-resources.test.mjs"
-   ],
-   "token": "scripts/ci/clued-scan-start\\.mjs|/clued-cloud|kooyumi|kooyomi|beamingface/i",
-   "reason": "读历史提交里当时的文件名，以及“不许出现旧名”的反向断言"
+   "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "reason": "节点侧历史回执夹具和“无需发布迁移”的历史登记：记的是当时的名字"
   },
   {
    "id": "keep-b8-grant-door-shell",
@@ -538,7 +505,7 @@
    "id": "b7-runner-label-clued",
    "action": "rename",
    "batch": "B7",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     ".github/**",
     "scripts/ci/**",
@@ -841,7 +808,7 @@
    "id": "b3-claude-settings",
    "action": "rename",
    "batch": "B3",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     ".claude/settings.json",
     "tests/test_whimwren_work_claim_guard.py"
@@ -1053,6 +1020,16 @@
    "reason": "外部/历史身份本身：旧插件市场 ID（老用户卸载命令参数）、已退役 Skill 名、§8 移除的旧路径、现存 archive/clued-two-level-views 目录链接、Connect 前身名，以及 Codex 尚未换注册名前的 kooyumi 外部别名"
   },
   {
+   "id": "keep-b8-doc-superseded-release-door-test",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/owner-authorization/OwnerCredential.v0.1.md"
+   ],
+   "token": "scripts/ci/clued-release-door\\.test\\.mjs",
+   "reason": "OwnerCredential §历史第 4 步记录，正文已注明该令牌方案于 2026-11-19 退役取代；保留当时测试文件名记录"
+  },
+  {
    "id": "keep-b8-doc-retired-workflow-filenames",
    "action": "keep",
    "batch": null,
@@ -1071,10 +1048,20 @@
    "reason": "已退役工作流文件名：所指 .yml 在 .github/workflows 下新旧名（clued-*/whimwren-*）均不存在（dispatch/reverify/slot/merge-executor/connection/handover 等已下线流程），文档记的是历史配置或已停用流程，不能改指不存在的文件"
   },
   {
+   "id": "keep-b8-doc-historical-workflow-filenames",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/independent-ci-resident-v1/docs/adr/0018-bors-landing.md"
+   ],
+   "token": "(?:clued-required-tests-windows\\.yml|clued-required-tests\\.yml)",
+   "reason": "ADR/设计历史条文里的旧工作流文件名：b4-workflow-filenames cutover 明定历史条文里的旧文件名保留，且文件已改名，历史设计记录按当时写法保留"
+  },
+  {
    "id": "b4-doc-workflow-filenames-dual",
    "action": "rename",
    "batch": "B4",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     "scripts/runner/README.md"
    ],
@@ -1101,7 +1088,7 @@
    "id": "b4-doc-cache-env-fallbacks",
    "action": "rename",
    "batch": "B4",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     "scripts/ci/self-hosted/resource-maintenance/README.md"
    ],
@@ -1114,7 +1101,7 @@
    "id": "b7-doc-runner-hook-env-fallbacks",
    "action": "rename",
    "batch": "B7",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     "scripts/runner/README.md",
     "work/independent-ci-resident-v1/DESIGN.md"
@@ -1232,7 +1219,7 @@
    "id": "b7-doc-runner-and-node-identifiers",
    "action": "rename",
    "batch": "B7",
-   "status": "done",
+   "status": "pending",
    "files": [
     "docs/maintenance/runner-configuration-and-operations.md",
     "scripts/ci/retrigger-counter.md",
@@ -1256,7 +1243,7 @@
    "id": "b4-doc-merge-queue-identifiers",
    "action": "rename",
    "batch": "B4",
-   "status": "done",
+   "status": "pending",
    "files": [
     "CONTRIBUTING.md",
     "development/contracts/execution-admission/AgentContractMergeTrainDraft.v0.1.md",
@@ -1459,104 +1446,10 @@
    ]
   },
   {
-   "id": "b6-token-prefix-regexes",
-   "action": "rename",
-   "batch": "B6",
-   "status": "coexisting",
-   "files": [
-    "work/independent-ci-resident-v1/**",
-    "work/actions-hosted-migration/**"
-   ],
-   "token": ":clued(?:_bnd_)?",
-   "switch": "需单独发布",
-   "cutover": "随 b6-credential-prefixes：旧前缀令牌全部到期或换完后删正则里的旧分支",
-   "reason": "识别 clued_bnd_、clued_hbt_ 令牌的正则"
-  },
-  {
-   "id": "b5-drill-contracts",
-   "action": "rename",
-   "batch": "B5",
-   "status": "pending",
-   "files": [
-    "**"
-   ],
-   "token": "clued\\.production-applied\\.v1|clued\\.drill-test-sync\\.result/1",
-   "switch": "可改",
-   "cutover": "发布工作流、云端脚本和演练读方在同一个 PR 换",
-   "reason": "生产已应用清单和演练同步结果的合约名"
-  },
-  {
-   "id": "b8-release-record-readers",
-   "action": "rename",
-   "batch": "B8",
-   "status": "coexisting",
-   "files": [
-    "work/independent-ci-resident-v1/**"
-   ],
-   "token": "clued\\.independent-ci\\.fleet-node-(?:version-claim|acceptance-request)/1|cluedDecision",
-   "switch": "可改",
-   "cutover": "只读改名前发布的记录；下一次节点包发布后、上一版也是新名时删",
-   "reason": "改名前的节点包发布记录和验收字段"
-  },
-  {
-   "id": "b5-runner-hook-train-refs",
-   "action": "rename",
-   "batch": "B5",
-   "status": "coexisting",
-   "files": [
-    "scripts/runner/whimwren-runner-job-started.mjs",
-    "scripts/runner/whimwren-runner-job-started.test.mjs"
-   ],
-   "token": "(?:.*/)?(?:.*@refs/heads/)?clued-train(?:/.*)?",
-   "switch": "可改",
-   "cutover": "和 b4-train-branch 一起删旧前缀",
-   "reason": "runner 钩子认的列车旧分支"
-  },
-  {
-   "id": "b7-first-qualification-old-node",
-   "action": "rename",
-   "batch": "B7",
-   "status": "coexisting",
-   "files": [
-    "work/independent-ci-resident-v1/reinstall/**"
-   ],
-   "token": "/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node",
-   "switch": "需重装",
-   "cutover": "首装资格重新采样后换路径（任务 c89e2315）",
-   "reason": "首装资格样本里记的旧工具链路径"
-  },
-  {
-   "id": "b5-hash-domains-and-job-id-formulas",
-   "action": "rename",
-   "batch": "B5",
-   "files": [
-    "work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/ci-principal.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-workspaces.py",
-    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows/FormalPublicBoundaryV2.cs",
-    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows/PureTestsV2.cs",
-    "work/actions-hosted-migration/independent-ci-v1/test/ci-connection-upgrade.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/ci-connection.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/github-read-retry.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/job-v3.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/role-probe-watch.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/train-parallel-bisect.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/worker/formal-contract-placement-v2/container-entry.mjs",
-    "work/independent-ci-resident-v1/**"
-   ],
-   "token": "(?:clued\\.independent-ci\\.ci-binding-pin/1|clued\\.independent-ci\\.job/2|clued\\.independent-ci\\.job/3|clued\\.merge-train/2)",
-   "reason": "参与哈希的域名和作业号公式",
-   "status": "pending",
-   "switch": "需单独发布",
-   "cutover": "作业号、批次号和指纹把名字算进哈希，库函数与 .mjs、.py、C# 要同一次发布换；存量行按旧公式读，换完再删"
-  },
-  {
    "id": "b7-node-code",
    "action": "rename",
    "batch": "B7",
-   "status": "done",
+   "status": "pending",
    "files": [
     "work/independent-ci-resident-v1/**",
     "scripts/runner/**",
@@ -1689,6 +1582,21 @@
    ],
    "token": "clued-two-level-snapshots",
    "reason": "记忆发布的现行指针路径 artifacts/clued-two-level-snapshots/ 挪不动（见 keep-artifacts）：测试和读写脚本都得按这个真实路径读"
+  },
+  {
+   "id": "keep-b8-test-history-fixtures",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "tests/test_compute_panel.py",
+    "tests/test_p6_release.py",
+    "tests/test_naming_governance_post_migration.py",
+    "tests/mps03/test_pg_bridge_static.py",
+    "tests/test_model_program_m1_package.py",
+    "tests/test_reviewed_gitleaks_artifacts.py"
+   ],
+   "token": ".*",
+   "reason": "测试里回放的历史数据与历史路径：当时的工作流名和运行记录（test_compute_panel、test_p6_release 的 archive 路径）、更名治理清单里的旧文档名、mps03 的固定非生产项目 id，以及「打包里不许再出现旧名」「审查件里不许有旧夹具」这类反向断言"
   },
   {
    "id": "b4-hook-env-fallbacks",
@@ -1953,7 +1861,7 @@
    "id": "b8-legacy-skill-dir-name",
    "action": "rename",
    "batch": "B8",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     "scripts/hooks/whimwren_version_check.py"
    ],
@@ -2041,6 +1949,17 @@
    "reason": "钉哈希的旧版 .gitleaks.toml 重建测试：注释与常量说明磁盘文件已是新名版，测试把标题 OLD_TITLE（Clued Gitleaks configuration）与 OLD 标记前缀换回去重建旧字节，且必须哈希到旧钉值 OLD_NAME_SHA256（f8f822…）；标题或前缀改一个字哈希就对不上"
   },
   {
+   "id": "keep-b8-node-profile-negative-cases",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/test/fixtures/node-profile-cases.json",
+    "work/actions-hosted-migration/independent-ci-v1/test/resident-v2-node-profile.test.mjs"
+   ],
+   "token": "(?:Clued|CluedControlControllerMutationV1-CO-01-1015|CluedControlControllerMutationV1-FIXTURE-NODE-1015|KooyumiControlControllerMutationV1-FIXTURE-NODE-1015|actions\\.runner\\.tdoljyj-cross-memory-system\\.Clued-ci-fixture-win-02|actions\\.runner\\.tdoljyj-cross-memory-system\\.clued-ci-company-win-02|actions\\.runner\\.tdoljyj-cross-memory-system\\.clued-ci-fixture-win-02|actions\\.runner\\.tdoljyj-cross-memory-system\\.clued-ci-x|actions\\.runner\\.tdoljyj-cross-memory-system\\.kooyumi-ci-fixture-win-02|clued-control|clued\\.independent-ci\\.node-profile/1|clued\\.independent-ci\\.node-profile/2|cluedControlControllerMutationV1-FIXTURE-NODE-1015)",
+   "reason": "节点 profile 校验负例与改名前节点标识拒收测试（本行 files 内的 CLUED_PROFILE 局部常量已改名 LEGACY_NODE_PROFILE，剩余均为字符串靶子）：断言改名前 runner 服务名、大小写/换行变体、互斥体名、clued-control 旧账户名以及旧 /1 /2 profile contract 一律报 NODE_PROFILE_INVALID 或 EXISTING_PUBLIC_IDENTITY_REQUIRED；字面量即测试靶子，不能改"
+  },
+  {
    "id": "keep-b8-retired-container-label-test",
    "action": "keep",
    "batch": null,
@@ -2072,23 +1991,79 @@
    "reason": "读历史 git 提交里的旧路径 pathspec：形如 <历史commit>:scripts/ci/clued-gated-proof-profiles.json 或 git log/diff <base> <commit> -- scripts/ci/clued-gated-proof-profiles.json，历史提交中的文件路径不会变，改成新路径会找不到历史文件"
   },
   {
-   "id": "b8-provenance-builder-urn-dual",
-   "action": "rename",
-   "batch": "B8",
+   "id": "keep-b8-provenance-builder-urn-forever",
+   "action": "keep",
+   "batch": null,
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/src/provenance-v1/statement.mjs",
     "work/actions-hosted-migration/independent-ci-v1/test/provenance-v1.test.mjs"
    ],
    "token": "(?:clued|urn:clued)",
-   "reason": "改名前签发的构建证明里的 builder.id",
-   "status": "coexisting",
-   "switch": "可改",
-   "cutover": "写方已只写 urn:whimwren:；读方还认改名前签发的 urn:clued: 证明，改名前的发布不再需要核验后删旧分支"
+   "reason": "历史签名 SLSA provenance 声明的 builder.id URN 前缀：代码注释（B8-N）明写 reader 永久（forever）双认 urn:clued: 前缀，且只允许 whimwren/clued 两个命名空间；urn:clued 是测试构造 legacy statement 的输入，clued 来自正则交替项，永久保留以验历史 attestations"
   },
   {
-   "id": "b5-single-name-wire-contracts",
-   "action": "rename",
-   "batch": "B5",
+   "id": "keep-b8-read-no-retry-symbol-key",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/src/github.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/src/read-retry.mjs"
+   ],
+   "token": "clued-read-request-no-retry",
+   "reason": "跨文件共享的 Symbol.for 全局键：scripts/ci/whimwren-work-admission.mjs 第 4932/4979 行写入 init[Symbol.for(\"clued-read-request-no-retry\")]，src/github.mjs 与 read-retry.mjs 读取同一个键做 503 读重试抑制（whimwren-work-admission.test.mjs 专门测只问 3 次）；只改 Source v2 一侧会让重试抑制静默失效，须与准入脚本同窗口改"
+  },
+  {
+   "id": "keep-b8-clued-rpc-exported-symbol",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs"
+   ],
+   "token": "cluedRpc",
+   "reason": "从 scripts/ci/whimwren-work-admission.mjs 导入的导出函数名 cluedRpc（export async function cluedRpc）：同一导出还被 whimwren-merge-executor.mjs、whimwren-merge-slot-ci.mjs、whimwren-train-hosted.mjs、pr-repush-preflight.mjs 及云端测试按原名导入；改 import 别名不能消掉导出端字面量，改导出名须单独改准入脚本及其全部引用方，不在本片动准入脚本"
+  },
+  {
+   "id": "keep-b8-nonexistent-hooks-path-consistency",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/build-bundle.ps1",
+    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-workspaces.py",
+    "work/actions-hosted-migration/independent-ci-v1/worker/formal-contract-placement-v2/adapter.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/worker/formal-gitleaks-v4/required-history/prepare.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/worker/formal-gitleaks-v4/required-history/selftest-shim.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/worker/required-gitleaks/prepare.mjs"
+   ],
+   "token": "(?:/nonexistent-clued-hooks|C:/nonexistent-clued-hooks)",
+   "reason": "git -c core.hooksPath 禁钩子用的固定假路径：worker/容器 gitArguments 拼出的 argv 会与线上 SHA256 钉住工作流 shell 文本（whimwren-gated-proof-profiles.json、trusted-workflows.json 内同样写 /nonexistent-clued-hooks）按字节对齐核对；单边改假路径名会与钉住命令串不一致，假路径叫什么名字本身无功能影响"
+  },
+  {
+   "id": "keep-b8-hash-domain-and-job-id-formulas",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/ci-principal.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-workspaces.py",
+    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows/FormalPublicBoundaryV2.cs",
+    "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows/PureTestsV2.cs",
+    "work/actions-hosted-migration/independent-ci-v1/test/ci-connection-upgrade.test.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/test/ci-connection.test.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/test/github-read-retry.test.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/test/job-v3.test.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/test/role-probe-watch.test.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/test/train-parallel-bisect.test.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs",
+    "work/actions-hosted-migration/independent-ci-v1/worker/formal-contract-placement-v2/container-entry.mjs"
+   ],
+   "token": "(?:clued\\.independent-ci\\.ci-binding-pin/1|clued\\.independent-ci\\.job/2|clued\\.independent-ci\\.job/3|clued\\.merge-train/2)",
+   "reason": "参与哈希计算的域分隔符与 job ID 公式字面量：job id = sha256(JSON([clued.independent-ci.job/3, …])) 在 .mjs/.py/C# 四处独立实现，merge-train/2 与服务端 ci_train_batch_key_v2 批号公式对齐（测试注释明写用服务端公式对照），ci-binding-pin/1 用于已登记 tokenPinSha256 比对；clued.independent-ci.job/2 是拒收旧版 contract 的负例。改字会直接改变哈希值或让负例失效，须跨语言与数据库/节点协议版本同发，不能在本片单改"
+  },
+  {
+   "id": "keep-b8-single-name-wire-contracts",
+   "action": "keep",
+   "batch": null,
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/src/admission-facts-v2.mjs",
     "work/actions-hosted-migration/independent-ci-v1/src/batch-claim-v2.mjs",
@@ -2107,15 +2082,12 @@
     "work/actions-hosted-migration/independent-ci-v1/test/protected-job-bridge-v2.test.mjs"
    ],
    "token": "(?:clued\\.ci-node-command/1|clued\\.independent-ci\\.batch-claim/1|clued\\.independent-ci\\.entry-outcome/2|clued\\.independent-ci\\.fixed-formal-windows-entry/3|clued\\.independent-ci\\.full-admission/3|clued\\.independent-ci\\.green-ledger/1|clued\\.independent-ci\\.swap-broker-request/2|clued\\.independent-ci\\.swap-broker-response/2|clued\\.independent-ci\\.windows-formal-entry-receipt/2)",
-   "reason": "还只有旧名的跨组件消息合约",
-   "status": "pending",
-   "switch": "需单独发布",
-   "cutover": "云端与列车命令两头同一次发布换名，先让读方两名都认"
+   "reason": "单一在写值、无新名并行的跨组件/跨语言 wire 协议常量：同一 contract 字符串硬编码在 .mjs 写入端与 C#（FormalPublicBoundaryV2.cs / FormalSession0V2.cs）Exact 校验、.ps1 签名命令检查里（如 fixed-formal-windows-entry/3、ci-node-command/1），或写入 ledger/outcome/broker 消息；需新协议版本跨运行时同发并配合节点重装/单独发布，局部改字会直接拒收消息"
   },
   {
-   "id": "b5-scan-start-grant-contract",
-   "action": "rename",
-   "batch": "B5",
+   "id": "keep-b8-scan-start-grant-contract-values",
+   "action": "keep",
+   "batch": null,
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/src/scan-start-v1/grant.mjs",
     "work/actions-hosted-migration/independent-ci-v1/src/scan-start-v1/subject.mjs",
@@ -2126,15 +2098,12 @@
     "work/actions-hosted-migration/independent-ci-v1/test/scan-start-native-port.test.mjs"
    ],
    "token": "(?:clued-scan-start-subject/1|clued\\.ci-scan-start-grant/1|clued\\.ci-scan-start-grant/2)",
-   "reason": "云端签发的 scan-start 授权合约名",
-   "status": "pending",
-   "switch": "需单独发布",
-   "cutover": "云端签发方和 scan-start 校验方同一次发布换名，先让读方两名都认"
+   "reason": "云端 RPC 签发的 scan-start grant 合同名与 subject 标记：grant.mjs 精确比对服务端返回的 g.contract === clued.ci-scan-start-grant/2（/1 为拒收旧版负例），subject.mjs 标记参与 scan-start 主体编码；服务端签发值与客户端校验值须同一云端发布窗口切换，客户端不能先改"
   },
   {
-   "id": "b5-train-external-id",
-   "action": "rename",
-   "batch": "B5",
+   "id": "keep-b8-train-external-id-format",
+   "action": "keep",
+   "batch": null,
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/src/github.mjs",
     "work/actions-hosted-migration/independent-ci-v1/test/github.test.mjs",
@@ -2142,24 +2111,38 @@
     "work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs"
    ],
    "token": "(?:clued-train:v1:pr|clued-train:v1:pr:7:head)",
-   "reason": "列车状态检查的 external_id 前缀",
-   "status": "pending",
-   "switch": "可改",
-   "cutover": "列车空窗时换写方；读方两名都认到旧状态检查都收尾"
+   "reason": "列车状态 check-run 的 external_id 格式（trainStatusExternalId 生成 clued-train:v1:pr:<pr>:head:<sha>）：写入与状态对账读取按同一格式关联在途/历史 run，改格式会让改名前后批次的 external_id 对账失配；需列车空窗口统一处理，不在本片单改字符串"
   },
   {
-   "id": "b5-train-negative-refs",
-   "action": "rename",
-   "batch": "B5",
+   "id": "keep-b8-train-negative-ref-literals",
+   "action": "keep",
+   "batch": null,
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/test/github.test.mjs",
     "work/actions-hosted-migration/independent-ci-v1/test/train-landing.test.mjs"
    ],
    "token": "(?:clued-train/other|heads/clued-train/x)",
-   "reason": "列车分支白名单的反例",
-   "status": "pending",
-   "switch": "可改",
-   "cutover": "和 b4-train-branch 一起换"
+   "reason": "分支白名单负例字面量：github.test.mjs 验证 readTrainRun 接受 staging-hosted 但拒绝非暂存分支 clued-train/other；train-landing.test.mjs 验证 pointRef 对 heads/clued-train/x 等非允许 ref 抛 LANDING_REF_REFUSED；字面量是拒绝路径测试输入，刻意带旧前缀覆盖旧形非法分支"
+  },
+  {
+   "id": "keep-b8-flaky-artifact-name-fixture",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs"
+   ],
+   "token": "clued-flaky-record-ci-suites-1",
+   "reason": "flaky 记录工件名夹具：scripts/ci/ci-required-selection.mjs 的 FLAKY_RECORD_DIR 常量本身仍是 clued-flaky-record（该常量在 scripts/ci 不在本片范围），train-world.mjs 的 mock 工件列表沿用对应名；要改须连同 scripts/ci 常量、工作流上传名与查找侧同窗口改，不单改测试桩"
+  },
+  {
+   "id": "keep-b8-legacy-bot-actor-login-test",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/test/github.test.mjs"
+   ],
+   "token": "kooyumi-admission",
+   "reason": "历史 GitHub 机器人 actor 登录名兼容断言：github.test.mjs 在 [whimwren-admissions[bot], kooyumi-admission[bot], …NODE_TRAIN_ACTOR_LOGINS] 列表里验证旧 App bot 登录名仍被识别；kooyumi-admission 是历史 GitHub App 的线上登录名 slug，在 App 旧身份彻底退役前保留"
   },
   {
    "id": "keep-b8-train-log-tag-match",
@@ -2172,10 +2155,20 @@
    "reason": "断言被测脚本 scripts/ci/whimwren-train-hosted.mjs 的 console.log 源码文本：该脚本第 1293 行当前实际输出标签仍是旧名 clued-train-hosted:（属 scripts/ci 改名范围），测试正则用 (?:whimwren|clued) 双兼容；需与该脚本第 1293 行标签同窗口改，本片不改该脚本"
   },
   {
+   "id": "keep-b8-train-comment-historical-clued",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/actions-hosted-migration/independent-ci-v1/test/train-hosted-entry.test.mjs"
+   ],
+   "token": "Clued",
+   "reason": "说明历史任务背景的行内注释：注释写「托管身份（任务 73ec65dd）：没有 Clued 令牌，只有 GitHub 给作业的身份变量」，记录改名前只有 Clued 令牌的历史设计前提；改历史描述反而失真（仅此 1 处）"
+  },
+  {
    "id": "b4-source-v2-clued-env-var-fallbacks",
    "action": "rename",
    "batch": "B4",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/src/full-admission-v2.mjs",
     "work/actions-hosted-migration/independent-ci-v1/src/github.mjs",
@@ -2267,7 +2260,7 @@
    "id": "b8-source-v2-old-script-path-fallback",
    "action": "rename",
    "batch": "B8",
-   "status": "done",
+   "status": "coexisting",
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/test/train-hosted-entry.test.mjs"
    ],

@@ -132,6 +132,7 @@ class PluginStopHookTest(unittest.TestCase):
         env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                "CLAUDE_PROJECT_DIR": str(project_dir)}
         env.pop("WHIMWREN_CAPTURE_GUARD", None)
+        env.pop("CLUED_CAPTURE_GUARD", None)
         return subprocess.run(["sh", "-c", stop_command()], input=json.dumps(payload), text=True,
                               capture_output=True, env=env, timeout=30)
 
