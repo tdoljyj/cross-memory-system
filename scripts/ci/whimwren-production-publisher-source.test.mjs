@@ -128,7 +128,7 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
 
 test('publisher compiler: a synthetic qualification source cannot acquire an environment or Secrets',()=>{
   // Synthetic code-only fixture: no canary or production runner is registered.
-  const qualifyFile='.github/workflows/whimwren-production-publisher-qualification.yml';
+  const qualifyFile='.github/workflows/clued-production-publisher-qualification.yml';
   const gate=workflowJobs(source().source_yaml).find(j=>j.name==='admission-gate').lines.join('\n');
   const text=`name: Qualification fixture\non:\n  workflow_dispatch:\n    inputs:\n      admission_run_id:\n        required: true\n        type: string\n      mode:\n        required: true\n        type: choice\n        options: [host-principal-probe, success, failure, cancel]\npermissions:\n  contents: read\njobs:\n${gate}\n  host-principal-probe:\n    needs: admission-gate\n    if: >-\n      ${PUBLISHER_PROBE_CONDITION}\n    runs-on: ${JSON.stringify(PUBLISHER_PROBE_LABELS)}\n    timeout-minutes: 5\n    steps:\n      - name: Synthetic Host probe\n        run: 'true'\n  qualify:\n    needs: admission-gate\n    if: >-\n      ${PUBLISHER_QUALIFY_CONDITION}\n    runs-on: ${JSON.stringify(PUBLISHER_LABELS)}\n    timeout-minutes: 12\n    steps:\n      - name: Synthetic canary\n        run: 'true'\n`;
   const qualificationRoles=roles;

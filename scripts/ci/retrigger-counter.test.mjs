@@ -9,12 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { collect, ghReader, main } from './retrigger-counter.mjs';
 import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
-// Recorded before the Whimwren rename (B7): replayed under the new check names, the only ones the counter accepts since step 3.
-// Whimwren 改名 B4（PR-2）：计数器只读私钥环境 whimwren-admission；录制（2026-12-10）里的部署记录在旧环境名下，回放时
-// 只把环境名换成新名（登录名 whimwren-admission[bot] 不动），录制文件本身不改。
+// Recorded before the Whimwren rename (2026-12-10): replayed under today's names, the only ones the counter reads.
+// Whimwren 改名 B4：录制里的检查名、环境名、登录名和工作流名都还是旧名，回放时统一换成现名；录制文件本身不改。
 const seed = JSON.parse(String(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)))
-  .replace(/whimwren-(work-admission|admission-verified|merge-slot|train-landed|train-status)/g, 'whimwren-$1')
-  .replace(/("\/environments\/|environment=|"environment":\s*"|"name":\s*")whimwren-admission(?=["&\/])/g, '$1whimwren-admission'));
+  .replace(/\b(?:kooyumi|clued)-(?!train(?:%2F|\/))/g, 'whimwren-'));
 const repo = 'tdoljyj/cross-memory-system';
 const at = (h, m = 0) => '2026-11-16T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':00Z';
 const options = { repo, since: at(0), until: at(8), retryDelayMs: 0 };
@@ -900,7 +898,7 @@ test('E1 #1620 原样：落地与暂存推送都在自动发起的持有身份�
   assert.ok(report.executor_runs.some(r => r.run === landingRun && r.job === landingJob && r.manual === false && r.event === 'workflow_run'));
 });
 
-test('B4 PR-2 只查私钥环境 whimwren-admission（分支策略与部署持有时间段），旧环境 whimwren-admission 一次都不读', async () => {
+test('B4 PR-2 只查私钥环境 whimwren-admission（分支策略与部署持有时间段），别的环境一次都不读', async () => {
   const f = fixture();
   const asked = [], graphql = f.api.graphql;
   f.api.graphql = async (query, variables) => { asked.push(variables.env); return graphql(query, variables); };
@@ -912,7 +910,6 @@ test('B4 PR-2 只查私钥环境 whimwren-admission（分支策略与部署持�
   assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+$/.test(route)), ['/environments/whimwren-admission'], '只核新环境的元数据');
   assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+\/deployment-branch-policies\?/.test(route)),
     [page('/environments/whimwren-admission/deployment-branch-policies')], '只核新环境的部署分支策略');
-  assert.ok(!f.calls.some(route => route.includes('whimwren-admission')), '旧环境不读');
   assert.deepEqual(result.unverified, []);
   assert.equal(result.prs[0].proven, true);
   assert.equal(result.current_streak, 1);
@@ -1507,14 +1504,14 @@ test('6f90b7e2-T4 整轮报错也输出 coverage：请求数与按段计数', as
   assert.equal(out.coverage?.stages?.rules, 4);
 });
 
-test('whimwren B7-3: 规则集把列车钉在新名 whimwren-train-landed 上时认出列车 App；钉在旧名 whimwren-train-landed 上不认', async () => {
+test('whimwren B7-3: 规则集把列车钉在新名 whimwren-train-landed 上时认出列车 App；钉在别的名字上不认', async () => {
   const f = fixture();
   f.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
   const result = await collectWith(f);
   assert.equal(result.train_landing, 'enabled');
   assert.equal(result.prs[0].proven, true);
   const old = fixture();
-  old.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
+  old.mainRule.parameters.required_status_checks[0].context = 'other-train-landed';
   assert.notEqual((await collectWith(old)).train_landing, 'enabled', '旧名封条不算列车落地');
 });
 

@@ -429,7 +429,7 @@ export async function boundWorkflowCatalog({read,repository,tip,head,defaultWork
     if(typeof read!=='function' || !REPO.test(repository??'') || !SHA.test(tip??'') || !SHA.test(head??'') ||
       !(defaultWorkflows instanceof Map) || !defaultWorkflows.size || diff?.passed!==true || diff.diffComplete!==true ||
       diff.descriptor?.repository!==repository || diff.descriptor.head!==head ||
-      registry?.schema!=='whimwren.gated-proof-profiles/2' || !registry.workflows ||
+      registry?.schema!=='clued.gated-proof-profiles/2' || !registry.workflows ||
       defaultWorkflows.size!==Object.keys(registry.workflows).length)return unknown('workflow catalogue descriptor missing');
     const atDefault=workflowDirectory(await read(`/repos/${repository}/contents/.github/workflows?ref=${tip}`));
     const atHead=workflowDirectory(await read(`/repos/${repository}/contents/.github/workflows?ref=${head}`));

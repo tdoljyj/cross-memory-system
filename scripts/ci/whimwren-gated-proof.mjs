@@ -2,7 +2,7 @@
 // and source qualification. No slot/executor imports and no mutation here.
 import {validDocumentationSkippedRoute,isExactAllRequiredPrimariesProfile,REQUIRED_TESTS_SOURCE} from './whimwren-workflow-profile.mjs';
 import {inspectRequiredApplicability} from './whimwren-required-applicability.mjs';
-export const QUALITY = '.github/workflows/whimwren-cloud-quality-gate.yml';
+export const QUALITY = '.github/workflows/clued-cloud-quality-gate.yml';
 export const DOCUMENTATION_STEPS = Object.freeze(['Install from lockfile', 'Run npm run lint',
   'Run npm run ledger:verify', 'Run npm run typecheck', 'Run npm run build', 'Run npm run test:unit']);
 const FAILED = new Set(['failure','timed_out','action_required','startup_failure']);
