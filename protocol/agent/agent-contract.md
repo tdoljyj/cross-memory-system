@@ -1,6 +1,6 @@
 # Whimwren Agent Contract
 
-Contract version: 82
+Contract version: 83
 
 This file is the single normative source for how any Agent, on any Host, uses Whimwren. The Whimwren service serves it at `/whimwren-agent.md`; the `whimwren` Skill, repository `AGENTS.md` files and the MCP server instructions point here instead of restating it. Host- or repository-specific procedures may add steps; they never relax this contract. A working Binding or scope is required for every protected call but is never, by itself, a reason to read or write.
 
@@ -27,6 +27,7 @@ This file is the single normative source for how any Agent, on any Host, uses Wh
    Release when work ends: completed with evidence, abandoned when unfinished, or draining for an uncancellable dispatched action. Take over only an expired claim whose holder is gone. Do not use Owner Pin to register work. Rates, continuation and races: A.8. Without work-claim tools, say so in the PR and continue. All applicable Appendix A requirements remain normative.
 
 8. Resume lists unabsorbed work-log events newest first (`event_order: "newest"`, the default); to read older ones, resume again with `event_cursor` set to the returned `next_cursor`. `event_order: "oldest"` pages from the oldest instead. `pending_event_count` counts every unabsorbed event; `checkpoint_recommended` and `pending_event_count_recent` count only those of the last 24 hours.
+9. Every Agent the Owner talks to directly is a lead: no appointment, seat, group or single head lead exists. A lead owns what the Owner gave it from registration to closeout. Roles of leads and members: Appendix A.1.
 
 ## 2. Read
 
@@ -202,6 +203,12 @@ This appendix is normative. The core in §1.7 creates no exemption from these pr
 Read this section before starting claimed work, declaring or widening resources, or making storage writes covered by a claim.
 
 Claim work before you spend on it. When the service offers `whimwren_work_claim`, any work that will change repository files, run an install, build or test, start CI, open a pull request or dispatch a subtask first claims its active Task. The work needs an active Task: when none exists, create it under §3 or ask the Owner.
+
+- Roles. The Owner decides direction, trade-offs and Owner-only authorizations. A lead is any Agent in direct conversation with the Owner; it registers, claims, delegates, pushes, merges, closes and reports its work. A member is a subagent a lead started; it does the assigned part and returns the result to that lead. A member does not claim, renew, release or take over work, push, change Task status or ask the Owner.
+
+- Leads are equals. (1) The first valid claim holds the Task. (2) A Task the Owner names a lead for goes to that lead; when another lead holds it, use a handover, never seize it. (3) An unclaimed Task goes to whichever lead is free, in the order the service gives. (4) Shared work has no dedicated role: any free lead takes it as an ordinary Task.
+
+- Being a lead grants no permission, scope or production authority.
 
 - Read `active_work_claims` in the resume. If a live claim names the same Task, overlaps the paths you will change, or shares what set the work off, do not start: write to its holder and tell the Owner, as for a `work_claim_conflict` in [Appendix A.3](#appendix-a3), or, when that claim shows `confirmed: false`, only try again after its `confirm_by`. A merge slot ref is the one exception: it never conflicts ([Appendix A.6](#appendix-a6)).
 

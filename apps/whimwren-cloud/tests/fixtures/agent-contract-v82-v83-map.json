@@ -1,0 +1,24 @@
+{
+ "schema": "whimwren.agent-contract-lead-roles-successor/1",
+ "source_version": 82,
+ "target_version": 83,
+ "source_document_normalized_sha256": "f2d0a19949db4cf50b2323382ea815fdb386ee614c4a81d8c43a8c7e836583d8",
+ "target_document_normalized_sha256": "b5d728aeecc5ff7164beb2da5d8fe89850cb31f507efc81afc2d553b02518ea7",
+ "edits": [
+  {
+   "id": "version",
+   "before": "Contract version: 82",
+   "after": "Contract version: 83"
+  },
+  {
+   "id": "section-1-rule-9",
+   "before": "`checkpoint_recommended` and `pending_event_count_recent` count only those of the last 24 hours.",
+   "after": "`checkpoint_recommended` and `pending_event_count_recent` count only those of the last 24 hours.\n9. Every Agent the Owner talks to directly is a lead: no appointment, seat, group or single head lead exists. A lead owns what the Owner gave it from registration to closeout. Roles of leads and members: Appendix A.1."
+  },
+  {
+   "id": "appendix-a1-roles",
+   "before": "The work needs an active Task: when none exists, create it under §3 or ask the Owner.",
+   "after": "The work needs an active Task: when none exists, create it under §3 or ask the Owner.\n\n- Roles. The Owner decides direction, trade-offs and Owner-only authorizations. A lead is any Agent in direct conversation with the Owner; it registers, claims, delegates, pushes, merges, closes and reports its work. A member is a subagent a lead started; it does the assigned part and returns the result to that lead. A member does not claim, renew, release or take over work, push, change Task status or ask the Owner.\n\n- Leads are equals. (1) The first valid claim holds the Task. (2) A Task the Owner names a lead for goes to that lead; when another lead holds it, use a handover, never seize it. (3) An unclaimed Task goes to whichever lead is free, in the order the service gives. (4) Shared work has no dedicated role: any free lead takes it as an ordinary Task.\n\n- Being a lead grants no permission, scope or production authority."
+  }
+ ]
+}
