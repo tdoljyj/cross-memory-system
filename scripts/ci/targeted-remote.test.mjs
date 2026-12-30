@@ -22,9 +22,9 @@ const remote = () => import('./targeted-remote.mjs');
 const preflightModule = () => import('./push-preflight.mjs');
 
 // 规则集里出现过的必需 context（main write policy、hosted scaffold、staging）：新工作流的作业名一个都不能重名。
-const REQUIRED_CONTEXTS = ['gitleaks', 'trivy', 'kooyumi-work-admission', 'kooyumi-admission-verified', 'kooyumi-merge-slot',
-  'contract-placement', 'ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows', 'hosted-ci-suites',
-  'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks', 'hosted-trivy',
+const REQUIRED_CONTEXTS = ['gitleaks', 'trivy', 'whimwren-work-admission', 'whimwren-admission-verified', 'whimwren-merge-slot',
+  'contract-placement', 'ci-suites', 'whimwren-cloud-tests', 'migration-verify', 'ci-suites-windows', 'hosted-ci-suites',
+  'hosted-ci-suites-windows', 'hosted-whimwren-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks', 'hosted-trivy',
   'hosted-contract-placement'];
 
 function topBlock(text, key) {
@@ -140,42 +140,39 @@ test('用例 3：push 触发都有分支过滤且不匹配 whimwren-test/**；wo
   }
 });
 
-test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 WHIMWREN_CI_TARGETED_REMOTE（过渡期旧名 CLUED_ 并存），值是 hosted；whimwren-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
+test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 WHIMWREN_CI_TARGETED_REMOTE，值是 hosted；whimwren-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
   const root = path.join(ROOT, '.github');
   const setters = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
-    .filter((file) => /(?:WHIMWREN|CLUED)_CI_TARGETED_REMOTE/.test(readFileSync(file, 'utf8')))
+    .filter((file) => /WHIMWREN_CI_TARGETED_REMOTE/.test(readFileSync(file, 'utf8')))
     .map((file) => path.relative(root, file).replaceAll('\\', '/')).sort();
   assert.deepEqual(setters, ['workflows/whimwren-boarding.yml', 'workflows/' + WORKFLOW]);
-  // Whimwren 改名 B4：新名先设，旧名留给改名前的可信基线入口；两个名字各设一处。
-  const NAMES = ['WHIMWREN_CI_TARGETED_REMOTE', 'CLUED_CI_TARGETED_REMOTE'];
+  const name = 'WHIMWREN_CI_TARGETED_REMOTE';
   const text = readWorkflow(WORKFLOW);
   const step = stepBlock(jobs(text).get('hosted'), 'Run the named files');
   assert.ok(step, '有运行步骤');
-  for (const name of NAMES) {
-    assert.ok(step.includes(`\n          ${name}: hosted\n`), `${name} 设在运行步骤的 env 里，值 hosted`);
-    assert.equal(text.split(name).length, 2, `whimwren-targeted-tests.yml 整份只设一处 ${name}`);
-  }
+  assert.ok(step.includes(`\n          ${name}: hosted\n`), `${name} 设在运行步骤的 env 里，值 hosted`);
+  assert.equal(text.split(name).length, 2, `whimwren-targeted-tests.yml 整份只设一处 ${name}`);
   assert.doesNotMatch(text, /github\.token|GH_TOKEN/, '托管作业不拿令牌');
   // K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）：whimwren-boarding.yml 的 affected-part 与 affected-part-windows
   // 两个运行步骤各设一处，值都是 hosted；设置方就这两个文件。
   const boarding = readWorkflow('whimwren-boarding.yml');
-  for (const name of NAMES) assert.equal(boarding.split(name).length, 3, `whimwren-boarding.yml 整份只设两处 ${name}`);
+  assert.equal(boarding.split(name).length, 3, `whimwren-boarding.yml 整份只设两处 ${name}`);
   for (const id of ['affected-part', 'affected-part-windows']) {
     const run = stepBlock(jobs(boarding).get(id), 'Run the affected files');
     assert.ok(run, `${id} 有运行步骤`);
-    for (const name of NAMES) assert.ok(run.includes(`\n          ${name}: hosted\n`), `${id} ${name} 设在运行步骤的 env 里，值 hosted`);
+    assert.ok(run.includes(`\n          ${name}: hosted\n`), `${id} ${name} 设在运行步骤的 env 里，值 hosted`);
   }
-  // 任务 cebb0699：令牌只防跑候选代码的作业拿到。设 CLUED_CI_TARGETED_REMOTE 的作业整块不见令牌；全文件引用令牌的
+  // 任务 cebb0699：令牌只防跑候选代码的作业拿到。设 WHIMWREN_CI_TARGETED_REMOTE 的作业整块不见令牌；全文件引用令牌的
   // 只许 affected-plan 的两步实测秒数（只跑 trusted/ 下的脚本、令牌只在步骤 env、作业令牌只读），别处出现即红。
   const TOKEN = /github\.token|GH_TOKEN|GITHUB_TOKEN|secrets\./;
   const boardingJobs = jobs(boarding);
-  const runners = [...boardingJobs].filter(([, block]) => /(?:WHIMWREN|CLUED)_CI_TARGETED_REMOTE/.test(block)).map(([id]) => id);
+  const runners = [...boardingJobs].filter(([, block]) => /WHIMWREN_CI_TARGETED_REMOTE/.test(block)).map(([id]) => id);
   assert.deepEqual(runners, ['affected-part', 'affected-part-windows'], '跑候选代码的作业就这两个');
   for (const id of runners) assert.doesNotMatch(boardingJobs.get(id), TOKEN, `${id}：跑候选代码的作业不拿令牌`);
   const plan = boardingJobs.get('affected-plan');
   assert.ok(plan, '有 affected-plan 作业');
-  assert.doesNotMatch(plan, /(?:WHIMWREN|CLUED)_CI_TARGETED_REMOTE/, 'affected-plan 不跑候选代码');
+  assert.doesNotMatch(plan, /WHIMWREN_CI_TARGETED_REMOTE/, 'affected-plan 不跑候选代码');
   assert.deepEqual(childKeys(subBlock(plan, 'permissions') ?? '', 6), ['actions', 'contents'], 'affected-plan 令牌只有两项权限');
   assert.match(plan, /^ {6}actions: read$/m, 'actions 只读');
   assert.match(plan, /^ {6}contents: read$/m, 'contents 只读');
@@ -196,23 +193,19 @@ test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boardi
   assert.doesNotMatch(rest, TOKEN, 'whimwren-boarding.yml 别处不引用令牌');
 });
 
-test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 WHIMWREN_CI_TARGETED_REMOTE（旧名 CLUED_ 兜底）是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
+test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 WHIMWREN_CI_TARGETED_REMOTE是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'targeted-actions-'));
   t.after(() => removeTestDirectory(temp));
   const env = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_TEMP: temp };
-  for (const name of ['NODE_TEST_CONTEXT', 'WHIMWREN_CI_TARGETED_REMOTE', 'CLUED_CI_TARGETED_REMOTE', 'WHIMWREN_CI_HOST_LACKS',
-    'CLUED_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
+  for (const name of ['NODE_TEST_CONTEXT', 'WHIMWREN_CI_TARGETED_REMOTE', 'WHIMWREN_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
   const run = (args, extra = {}) => spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--run-files', 'powershell-count',
     'scripts/ci/check-powershell-count.test.mjs', ...args], { cwd: ROOT, encoding: 'utf8', env: { ...env, ...extra } });
   const refused = run(['--only-named']);
   assert.equal(refused.status, 2);
   assert.match(refused.stdout + refused.stderr, /GITHUB_ACTIONS/);
   assert.equal(run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'anywhere' }).status, 2, '不认识的去向不放行');
-  assert.equal(run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'anywhere', CLUED_CI_TARGETED_REMOTE: 'hosted' }).status, 2, '新名非空就用新名');
   const widened = run([], { WHIMWREN_CI_TARGETED_REMOTE: 'hosted' });
   assert.equal(widened.status, 2, '托管作业只跑点名文件，不扩展影响范围');
-  const legacy = run(['--only-named'], { CLUED_CI_TARGETED_REMOTE: 'hosted' });
-  assert.equal(legacy.status, 0, `旧名兜底照样放行\n${legacy.stdout}${legacy.stderr}`);
   const named = run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'hosted' });
   const output = named.stdout + named.stderr;
   assert.equal(named.status, 0, output);
@@ -318,7 +311,7 @@ function putFile(dir, name, text) {
 // 钉死发行包的替身：按当前平台作键（Linux 上的 CI 也能跑），zip 里放 exe 和一份说明，pin 记下包和 exe 的摘要。
 const PLATFORM = `${process.platform}-${process.arch}`;
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const cachedExe = (home) => path.join(home, '.cache', 'clued-tools', 'gitleaks-test', 'gitleaks.exe');
+const cachedExe = (home) => path.join(home, '.cache', 'whimwren-tools', 'gitleaks-test', 'gitleaks.exe');
 const noNetwork = async () => { throw new Error('测试里不该访问网络'); };
 function tempDir(t, prefix) {
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -433,12 +426,12 @@ function gitleaksStub(exe) {
   return { spawn, calls };
 }
 
-test('用例 5：gitleaks 只有一个来源——钉死表推出的缓存路径，不认 CLUED_GITLEAKS、PATH，不写死某台机器上的路径；取不到 → 记“核不了”（入口打“未溢出”），不抛', async (t) => {
+test('用例 5：gitleaks 只有一个来源——钉死表推出的缓存路径，不认 WHIMWREN_GITLEAKS、PATH，不写死某台机器上的路径；取不到 → 记“核不了”（入口打“未溢出”），不抛', async (t) => {
   const { gitleaksCachePath, preflight, resolveGitleaks, GITLEAKS } = await preflightModule();
   for (const file of ['scripts/ci/push-preflight.mjs', 'scripts/ci/targeted-remote.mjs', 'scripts/ci/gitleaks-range.test.mjs']) {
     const source = readFileSync(path.join(ROOT, file), 'utf8');
     assert.ok(!/[A-Za-z]:[\\/]w[\\/]tools/.test(source), `${file}：不写死某台机器上的路径`);
-    assert.ok(!/CLUED_GITLEAKS/.test(source), `${file}：不认 CLUED_GITLEAKS`);
+    assert.ok(!/WHIMWREN_GITLEAKS/.test(source), `${file}：不认 WHIMWREN_GITLEAKS`);
     assert.ok(!/process\.env\.GITLEAKS/.test(source), `${file}：不认 GITLEAKS 环境变量`);
   }
   // 推送钩子把这一个文件单独取出来跑：它只能引 node: 内置模块。
@@ -454,7 +447,7 @@ test('用例 5：gitleaks 只有一个来源——钉死表推出的缓存路径
   assert.equal(GITLEAKS.assets['win32-x64'].exeSha256, '17157e2ee8b76fc8b1d8bee607a250e34b8a8023c8bc81822d4b5ee4d78fcb7c', '钉死的 exe 摘要不变');
   const home = tempDir(t, 'targeted-gitleaks-home-');
   const { pin } = fakeRelease();
-  assert.equal(gitleaksCachePath({ home, pin }), path.join(home, '.cache', 'clued-tools', 'gitleaks-test', 'gitleaks.exe'));
+  assert.equal(gitleaksCachePath({ home, pin }), path.join(home, '.cache', 'whimwren-tools', 'gitleaks-test', 'gitleaks.exe'));
   assert.equal(cachedExe(home), gitleaksCachePath({ home, pin }));
   const other = await resolveGitleaks({ home, pin, fetch: noNetwork, platform: 'aix', arch: 'ppc64' });
   assert.match(other.error, /本平台（aix-ppc64）没有钉死的 gitleaks 发行包/);
@@ -610,7 +603,7 @@ function fakeGitHub({ visibility = 'public', workflow = { status: 0, stdout: 'ac
     if (verb === 'api' && target.includes(`workflows/${WORKFLOW}/runs?event=workflow_dispatch`)) {
       if (!runAppears(calls)) return ok(JSON.stringify({ workflow_runs: [] }));
       return ok(JSON.stringify({ workflow_runs: [{ id: 76 + state.dispatched, html_url: `https://github.test/runs/${76 + state.dispatched}`,
-        display_title: `clued-targeted-tests s ${SNAP} NONCE` }] }));
+        display_title: `whimwren-targeted-tests s ${SNAP} NONCE` }] }));
     }
     if (verb === 'api' && target.includes(`workflows/${WORKFLOW}/runs`)) return ok(JSON.stringify({ workflow_runs: [] }));
     const own = /\/runs\/(\d+)\/jobs\?per_page=100$/.exec(target);
@@ -831,7 +824,7 @@ test('用例 6：点名文件含 [needs: 不溢出；托管有作业排队不派
 test('用例 6：远端是 Windows 且不装应用依赖：套件的平台不含 win32、或要应用依赖 → 不溢出、不调 gh，只等发起节点', async (t) => {
   const { SUITE_PLATFORMS } = await import('./ci-required-selection.mjs');
   const linuxOnly = Object.keys(SUITE_PLATFORMS).filter((id) => !SUITE_PLATFORMS[id].platforms.includes('win32'));
-  for (const suite of ['clued-cloud', 'production-schema', 'mechanical-outputs']) assert.ok(linuxOnly.includes(suite), suite);
+  for (const suite of ['whimwren-cloud', 'production-schema', 'mechanical-outputs']) assert.ok(linuxOnly.includes(suite), suite);
   for (const suite of linuxOnly) {
     const github = fakeGitHub();
     const { handle, lines, seen } = await start(t, github, { suite });
@@ -846,11 +839,11 @@ test('用例 6：远端是 Windows 且不装应用依赖：套件的平台不含
 const HOSTED_JOB = { id: 5, name: 'hosted-targeted-tests', status: 'in_progress', runner_name: 'GitHub Actions 3',
   started_at: '2026-11-30T01:00:00Z', labels: ['windows-2025'], html_url: 'https://github.test/job/5' };
 const REMOTE_LOG = ['2026-11-30T01:00:01.0000000Z ##[group]Run $ErrorActionPreference = \'Stop\'',
-  '2026-11-30T01:00:01.1000000Z   Write-Output \'clued-targeted-begin\'',
-  '2026-11-30T01:00:02.0000000Z clued-targeted-begin',
+  '2026-11-30T01:00:01.1000000Z   Write-Output \'whimwren-targeted-begin\'',
+  '2026-11-30T01:00:02.0000000Z whimwren-targeted-begin',
   '2026-11-30T01:00:03.0000000Z not ok 1 - fails on purpose',
   '2026-11-30T01:00:03.5000000Z   失败的测试：fails on purpose',
-  '2026-11-30T01:00:04.0000000Z clued-targeted-exit 1', '2026-11-30T01:00:05.0000000Z Cleaning up orphan processes'].join('\n');
+  '2026-11-30T01:00:04.0000000Z whimwren-targeted-exit 1', '2026-11-30T01:00:05.0000000Z Cleaning up orphan processes'].join('\n');
 
 test('③公开且托管无排队：派一个托管作业；它没被接走就结束（额度用尽）→ 只等发起节点、退出码取发起节点结果、ref 已删', async (t) => {
   const refusedJob = { ...QUEUED_HOSTED, status: 'completed', conclusion: 'failure', runner_name: null, steps: [] };
@@ -992,7 +985,7 @@ test('⑥节点作业先跑完：按发起节点的格式打印它的失败列�
 
 // 节点作业里的入口批不下（⑦）或自停（⑧）都以票据的中断码 130 退出：那是让出，不是结果。
 const YIELDED_LOG = REMOTE_LOG.replace('not ok 1 - fails on purpose', 'run-files 目标节点没余量（queue position 1）')
-  .replace('  失败的测试：fails on purpose', '').replace('clued-targeted-exit 1', 'clued-targeted-exit 130');
+  .replace('  失败的测试：fails on purpose', '').replace('whimwren-targeted-exit 1', 'whimwren-targeted-exit 130');
 
 test('⑥发起端还在、节点作业以 130 退出（批不下或自停）→ 按让出处理：撤掉、至多改派一次，不撤发起节点的票据，退出码取发起节点', async () => {
   const done = (id) => ({ ...NODE_JOB, id, status: 'completed', conclusion: 'failure' });
@@ -1072,7 +1065,7 @@ test('用例 7：清旧引用：运行都结束的删；没有运行、推上来
   const sha = (c) => c.repeat(40);
   const now = Date.parse('2026-11-30T12:00:00Z');
   const ago = (ms) => new Date(now - ms).toISOString();
-  const title = (each) => `clued-targeted-tests selection ${each} nonce-${each.slice(0, 4)}`;
+  const title = (each) => `whimwren-targeted-tests selection ${each} nonce-${each.slice(0, 4)}`;
   const refs = [sha('a'), sha('b'), sha('c'), sha('1'), sha('2')];
   const runs = [{ id: 1, status: 'completed', display_title: title(sha('a')) }, { id: 2, status: 'in_progress', display_title: title(sha('1')) },
     { id: 3, status: 'queued', display_title: title(sha('3')) }, { id: 4, status: 'completed', display_title: title(sha('4')) }];
@@ -1083,10 +1076,10 @@ test('用例 7：清旧引用：运行都结束的删；没有运行、推上来
   const run = async (command, args) => {
     calls.push([command, ...args]);
     // 改名前推的快照（sha('a')）在旧前缀下，清旧时一并扫到。
-    if (command === 'git' && args[0] === 'ls-remote') return ok(refs.map((each) => `${each}\trefs/heads/${each === sha('a') ? 'clued' : 'whimwren'}-test/${each}\n`).join(''));
+    if (command === 'git' && args[0] === 'ls-remote') return ok(refs.map((each) => `${each}\trefs/heads/${each === sha('a') ? 'whimwren' : 'whimwren'}-test/${each}\n`).join(''));
     if (command === 'git') return ok('');
     if (args[0] === 'api' && args[1].includes(`actions/workflows/${WORKFLOW}/runs`)) return ok(JSON.stringify({ workflow_runs: runs }));
-    const activity = /^repos\/[^/]+\/[^/]+\/activity\?ref=refs\/heads\/(?:whimwren|clued)-test\/([0-9a-f]{40})&activity_type=branch_creation/.exec(args[1] ?? '');
+    const activity = /^repos\/[^/]+\/[^/]+\/activity\?ref=refs\/heads\/(?:whimwren|whimwren)-test\/([0-9a-f]{40})&activity_type=branch_creation/.exec(args[1] ?? '');
     if (args[0] === 'api' && activity) {
       const at = created[activity[1]];
       return at ? ok(JSON.stringify([{ ref: `refs/heads/whimwren-test/${activity[1]}`, timestamp: at, activity_type: 'branch_creation' }])) : { status: 1, stdout: '', stderr: 'HTTP 502' };
@@ -1096,7 +1089,7 @@ test('用例 7：清旧引用：运行都结束的删；没有运行、推上来
   };
   await cleanupStale({ gh: (args) => run('gh', args), git: (args) => run('git', args), now: () => now });
   const deleted = calls.filter(([command, verb, , flag]) => command === 'git' && verb === 'push' && flag === '--delete').flatMap((call) => call.slice(4));
-  assert.deepEqual(deleted.sort(), [`refs/heads/clued-test/${sha('a')}`, `refs/heads/whimwren-test/${sha('b')}`]);
+  assert.deepEqual(deleted.sort(), [`refs/heads/whimwren-test/${sha('a')}`, `refs/heads/whimwren-test/${sha('b')}`]);
   const cancelledRuns = calls.filter(([command, verb, sub]) => command === 'gh' && verb === 'run' && sub === 'cancel').map((call) => call[3]);
   assert.deepEqual(cancelledRuns, ['3'], '只撤引用已没了、还没结束的那次');
 });
@@ -1154,10 +1147,10 @@ test('用例 7：谁先开跑的判法与读不到退出码', async () => {
 
 test('缺陷 1：托管机作业 conclusion 为 success 但日志里没有退出码 → 报成功，不报退出 2', async (t) => {
   const { RemoteRun } = await remote();
-  // 模拟托管机上作业成功但日志里读不到退出码的情形：没有 clued-targeted-exit 行。
+  // 模拟托管机上作业成功但日志里读不到退出码的情形：没有 whimwren-targeted-exit 行。
   const successJob = { id: 5, status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 3',
     html_url: 'https://github.test/job/5', labels: ['windows-2025'] };
-  const gh = async () => ({ status: 0, stdout: REMOTE_LOG.replace('clued-targeted-exit 1', ''), stderr: '' });
+  const gh = async () => ({ status: 0, stdout: REMOTE_LOG.replace('whimwren-targeted-exit 1', ''), stderr: '' });
   const lines = [];
   const run = new RemoteRun({ id: 77, url: 'https://github.test/runs/77', sha: SNAP, base: BASE, target: 'hosted',
     gh: (args) => gh(args), git: async () => ({ status: 0, stdout: '', stderr: '' }), log: (line) => lines.push(line),

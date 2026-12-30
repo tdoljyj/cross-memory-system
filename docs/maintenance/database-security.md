@@ -194,7 +194,7 @@ read a row could call as that Binding. The columns now hold a verifier,
 - A function that passes a stored credential to a function expecting a proof
   passes `whimwren_private.credential_internal_proof_v1(stored)` instead. That is a
   random proof which maps back to the verifier only until the transaction ends
-  (setting `clued.credential_internal_v1`). This covers `whimwren_oauth_call`, the
+  (setting `whimwren.credential_internal_v1`). This covers `whimwren_oauth_call`, the
   storage cloud workers and the Resource Center write journal.
 - The migration ends with a guard: no function compares one of these columns
   with a raw parameter. `apps/whimwren-cloud/tests/credential-verifier-db.test.mjs`
@@ -221,7 +221,7 @@ stored `token_hash` as `p_token_hash` must be refused.
 The old values are kept in `whimwren_private.credential_proof_backup_v1`, and the
 rewritten function definitions in `whimwren_private.credential_function_backup_v1`.
 Both are kept until `delete_after` (seven days); the `pg_cron` job
-`whimwren-credential-backup-purge` (`clued-credential-backup-purge` before 20261224238000) then deletes them. Rollback works only while the
+`whimwren-credential-backup-purge` (`whimwren-credential-backup-purge` before 20261224238000) then deletes them. Rollback works only while the
 backup exists. Credentials issued after the migration were stored as verifiers
 only, so rollback leaves them unusable; reissue them.
 

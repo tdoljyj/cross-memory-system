@@ -14,7 +14,7 @@
 
 整条删掉，两侧一起：
 
-- 服务端：每个包装恢复成原函数（authorize_head、密钥签发改名回原位；verify 只保留持有者编辑核对 `verify_edit`；adopt/return 回到包装前的函数体）；删除全部 `work_claim_terminal_*`、`work_claim_pr_terminal_apply_v1`、`*_before_terminal` 和索引 `clued_audit_receipts_work_claim_terminal_idx`。迁移末尾检查没有任何函数体还引用它们。
+- 服务端：每个包装恢复成原函数（authorize_head、密钥签发改名回原位；verify 只保留持有者编辑核对 `verify_edit`；adopt/return 回到包装前的函数体）；删除全部 `work_claim_terminal_*`、`work_claim_pr_terminal_apply_v1`、`*_before_terminal` 和索引 `whimwren_audit_receipts_work_claim_terminal_idx`。迁移末尾检查没有任何函数体还引用它们。
 - 客户端：准入事实、批次认领记录、车头与落地记录回到固定字段；常驻第 10 段落地收尾回到“只在 push 模式、按最近 20 个落地批次 adopt”；adopt/return 只发固定字段，不再解析 `auto_release`；Worker 与 Agent 合同不再有 `terminal_release_ready`。
 
 取而代之的是一条极简规则，写在 adopt（合入）和 merge_slot_return（关闭）里：PR→Task 绑定结束后（`work_claim_pr_finish_v1` 这次确实改了状态），对服务过这个 PR 的认领（对该 PR 有过头授权或 CI 准入、仍 ACTIVE）判断，同时满足就释放为 `completed`：

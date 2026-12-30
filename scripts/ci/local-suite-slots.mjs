@@ -19,7 +19,7 @@ const POLL_MS = 1_000;
 const PROBE_MS = 5_000;
 const PROBE_TIMEOUT_MS = 5_000;
 const WINDOWS_GUARD_TIMEOUT_MS = 30_000; // Windows service startup default.
-const REQUEST = /^(?:clued|whimwren)-local-suite-v1-(\d+)-([a-f\d]+)-[a-f\d-]{36}$/;
+const REQUEST = /^(?:whimwren|whimwren)-local-suite-v1-(\d+)-([a-f\d]+)-[a-f\d-]{36}$/;
 // A targeted run's ticket name ends in -targeted (no suite id does: local-suite-slots.test.mjs); an older ticket has no suffix and is a whole-suite one.
 const TICKET = /^ticket-(\d+)-([a-z][a-z\d-]*?)(-targeted)?$/;
 const NEED = /^need-(\d+)$/;
@@ -38,21 +38,19 @@ const PREEMPTED = Symbol('preempted');
 // use: RUNNER_TEMP, else the temp directory). The terminal gets only the failing lines and the file's path: the summary is the
 // display for a human at a local terminal. A CI job (GITHUB_ACTIONS) pipes the output through as it was before — the job's log
 // IS the output — and so does any programmatic caller that explicitly asks for the whole output
-// (WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1, old name CLUED_LOCAL_SUITE_FULL_OUTPUT as fallback; e.g. the fleet's nested replay,
+// (WHIMWREN_LOCAL_SUITE_FULL_OUTPUT=1; e.g. the fleet's nested replay,
 // which reads the ℹ summaries and the failing block).
 const FAILURE_LINE = /^\s*(?:not ok\b|✖|LOCAL_SUITE_|local suite guard:)/;
 // A line starting with `::` is an Actions annotation (the entry prints ::error/::notice/::group with it): even on the local
 // path, where only the failing lines are shown, it is passed through.
 const ACTION_LINE = /^\s*::/;
-// Whimwren 改名 B4: the guard's context under both names; local-suite-slot-guard.mjs and local-suite-slot-job.ps1 read
-// WHIMWREN_LOCAL_SUITE_GUARD first and the old CLUED_LOCAL_SUITE_GUARD as fallback.
+// The guard's context, read by local-suite-slot-guard.mjs and local-suite-slot-job.ps1.
 export const guardEnv = (context) => {
-  const value = JSON.stringify(context);
-  return { WHIMWREN_LOCAL_SUITE_GUARD: value, CLUED_LOCAL_SUITE_GUARD: value };
+  return { WHIMWREN_LOCAL_SUITE_GUARD: JSON.stringify(context) };
 };
 function teeSuiteOutput(child, suite, requestPath, env) {
   if (process.env.GITHUB_ACTIONS === 'true'
-    || (process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT || process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT) === '1') {
+    || process.env.WHIMWREN_LOCAL_SUITE_FULL_OUTPUT === '1') {
     child.stdout.pipe(process.stdout, { end: false });
     child.stderr.pipe(process.stderr, { end: false });
     return () => {};
@@ -188,7 +186,7 @@ function probeWindowsJobs(requests, deadline) {
   // the job script reads the new one first.
   const probe = JSON.stringify(requests);
   const output = execFileSync('powershell.exe', [...JOB_ARGS, '-Probe'], {
-    env: { ...process.env, WHIMWREN_LOCAL_SUITE_JOB_PROBE: probe, CLUED_LOCAL_SUITE_JOB_PROBE: probe },
+    env: { ...process.env, WHIMWREN_LOCAL_SUITE_JOB_PROBE: probe },
     encoding: 'utf8', timeout: probeBudget(deadline), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   return new Map(output.trim().split(/\r?\n/).filter(Boolean).map((line) => line.split(' ')));

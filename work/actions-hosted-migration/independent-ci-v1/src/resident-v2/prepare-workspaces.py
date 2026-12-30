@@ -55,7 +55,7 @@ TRUSTED = '/opt/whimwren-independent-ci/source-v2'
 NODE = f'{STATE}/toolchain-build-legacy-v1/node'
 GIT = '/usr/bin/git'
 REPO = 'tdoljyj/cross-memory-system'
-JOB_CONTRACT = 'clued.independent-ci.job/3'
+JOB_CONTRACT = 'whimwren.independent-ci.job/3'
 DESCRIPTOR_CONTRACT = 'whimwren.independent-ci.resident-batch-descriptor/3'
 # Resident ADR 0019: the cumulative merge of 2..4 PRs (the resident engine-windows.mjs#batchChainSupported looks for this line).
 DESCRIPTOR_CHAIN_CONTRACT = 'whimwren.independent-ci.resident-batch-descriptor/4'
@@ -70,7 +70,7 @@ BUNDLE_MAX_AGE_S = 7200
 CLOCK_SKEW_S = 300
 GIT_ENV = {'PATH': '/usr/bin:/bin', 'HOME': '/nonexistent', 'LANG': 'C', 'LC_ALL': 'C', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
            'GIT_CONFIG_SYSTEM': '/dev/null', 'GIT_TERMINAL_PROMPT': '0', 'GIT_ALLOW_PROTOCOL': 'file', 'GIT_NO_REPLACE_OBJECTS': '1'}
-GIT_PREFIX = ['-c', 'protocol.allow=never', '-c', 'protocol.file.allow=always', '-c', 'core.hooksPath=/nonexistent-clued-hooks', '-c', 'init.templateDir=',
+GIT_PREFIX = ['-c', 'protocol.allow=never', '-c', 'protocol.file.allow=always', '-c', 'core.hooksPath=/nonexistent-whimwren-hooks', '-c', 'init.templateDir=',
               '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'core.fsmonitor=false', '-c', 'advice.detachedHead=false',
               # Review MINOR-7: a checkout never materialises a symlink, and NTFS/HFS-special names are refused.
               '-c', 'core.symlinks=false', '-c', 'core.protectNTFS=true', '-c', 'core.protectHFS=true']

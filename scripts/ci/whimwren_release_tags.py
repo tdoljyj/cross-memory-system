@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RELEASE_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml"
 DEPLOY_STEP = "Deploy Whimwren production Worker"
 # A run from before the rename names that step "Deploy Whimwren production Worker"; both count as the deploy.
-DEPLOY_STEPS = (DEPLOY_STEP, "Deploy Clued production Worker")
+DEPLOY_STEPS = (DEPLOY_STEP, "Deploy Whimwren production Worker")
 TAG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 TAGGER = ("whimwren-release-tags", "whimwren-release-tags@users.noreply.github.com")

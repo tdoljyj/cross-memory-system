@@ -9,12 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { collect, ghReader, main } from './retrigger-counter.mjs';
 import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
-// Recorded before the Whimwren rename (B7): replayed under the new check names, the only ones the counter accepts since step 3.
-// Whimwren 改名 B4（PR-2）：计数器只读私钥环境 whimwren-admission；录制（2026-12-10）里的部署记录在旧环境名下，回放时
-// 只把环境名换成新名（登录名 clued-admission[bot] 不动），录制文件本身不改。
+// Recorded before the Whimwren rename (2026-12-10): replayed under today's names, the only ones the counter reads.
+// Whimwren 改名 B4：录制里的检查名、环境名、登录名和工作流名都还是旧名，回放时统一换成现名；录制文件本身不改。
 const seed = JSON.parse(String(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)))
-  .replace(/kooyumi-(work-admission|admission-verified|merge-slot|train-landed|train-status)/g, 'whimwren-$1')
-  .replace(/("\/environments\/|environment=|"environment":\s*"|"name":\s*")clued-admission(?=["&\/])/g, '$1whimwren-admission'));
+  .replace(/\b(?:kooyumi|clued)-(?!train(?:%2F|\/))/g, 'whimwren-'));
 const repo = 'tdoljyj/cross-memory-system';
 const at = (h, m = 0) => '2026-11-16T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':00Z';
 const options = { repo, since: at(0), until: at(8), retryDelayMs: 0 };
@@ -41,7 +39,7 @@ const stagingRulesOf = branch => '/rules/branches/' + encodeURIComponent(branch)
 const stagingRefsOf = branch => '/git/matching-refs/heads/' + branch;
 const classicProtection = '/branches/main/protection';
 const workflowBot = { login: 'github-actions[bot]', type: 'Bot' };
-const admissionBot = { login: 'clued-admission[bot]', type: 'Bot' };
+const admissionBot = { login: 'whimwren-admission[bot]', type: 'Bot' };
 // Whimwren 改名 B4（PR-2）：列车 App 私钥所在环境只读新名。
 const environment = 'whimwren-admission';
 const environments = ['whimwren-admission'];
@@ -647,7 +645,7 @@ test('S 沿第一父找到所有样本成员，即使顶部成员未落地；Use
 
 test('后一次 Bot 重跑保留 User 初次 dispatch；必需工作流的 push 重跑也读取，可选工作流的 Bot 发起放行', async () => {
   const f = fixture();
-  const dispatch = run(60, H, { event: 'workflow_dispatch', path: '.github/workflows/clued-required-tests.yml@refs/heads/feature-7',
+  const dispatch = run(60, H, { event: 'workflow_dispatch', path: '.github/workflows/whimwren-required-tests.yml@refs/heads/feature-7',
     actor: owner, triggering_actor: bot, run_attempt: 2 });
   const push = run(61, H, { event: 'push', run_attempt: 2 });
   const optional = run(62, H, { workflow_id: 998, event: 'workflow_dispatch', run_attempt: 4 });
@@ -900,7 +898,7 @@ test('E1 #1620 原样：落地与暂存推送都在自动发起的持有身份�
   assert.ok(report.executor_runs.some(r => r.run === landingRun && r.job === landingJob && r.manual === false && r.event === 'workflow_run'));
 });
 
-test('B4 PR-2 只查私钥环境 whimwren-admission（分支策略与部署持有时间段），旧环境 clued-admission 一次都不读', async () => {
+test('B4 PR-2 只查私钥环境 whimwren-admission（分支策略与部署持有时间段），别的环境一次都不读', async () => {
   const f = fixture();
   const asked = [], graphql = f.api.graphql;
   f.api.graphql = async (query, variables) => { asked.push(variables.env); return graphql(query, variables); };
@@ -912,7 +910,6 @@ test('B4 PR-2 只查私钥环境 whimwren-admission（分支策略与部署持�
   assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+$/.test(route)), ['/environments/whimwren-admission'], '只核新环境的元数据');
   assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+\/deployment-branch-policies\?/.test(route)),
     [page('/environments/whimwren-admission/deployment-branch-policies')], '只核新环境的部署分支策略');
-  assert.ok(!f.calls.some(route => route.includes('clued-admission')), '旧环境不读');
   assert.deepEqual(result.unverified, []);
   assert.equal(result.prs[0].proven, true);
   assert.equal(result.current_streak, 1);
@@ -945,7 +942,7 @@ test('E2b 持有身份作业认不出发起方式（log_url 只到运行层、�
   for (const [label, log_url, actor, run, job] of [
     ['log_url 认不出作业', 'https://github.com/' + repo + '/actions/runs/' + runId, userOwner, null, null],
     ['发起者为 Organization', 'https://github.com/' + repo + '/actions/runs/' + runId + '/job/9000000003',
-      { login: 'kooyumi-org', type: 'Organization' }, runId, 9000000003],
+      { login: 'whimwren-org', type: 'Organization' }, runId, 9000000003],
   ]) {
     const l = live();
     const id = 9000000001;
@@ -975,10 +972,10 @@ test('E3 落地运行第 2 次尝试由 User 发起时记 user-action，落地�
   assert.ok(report.executor_runs.some(r => r.run === landingRun && r.attempt === 2 && r.manual === true));
 });
 
-test('E4 H 上 clued-boarding 第 2 次尝试由 User 发起且早于落地时记 user-action；落地后的不计', async () => {
+test('E4 H 上 whimwren-boarding 第 2 次尝试由 User 发起且早于落地时记 user-action；落地后的不计', async () => {
   for (const [started, expected] of [['2026-12-10T17:00:00Z', [['user-action', 2]]], ['2026-12-10T17:35:00Z', []]]) {
     const l = live();
-    const boarding = livePage(l, actions(H1620)).workflow_runs.find(r => r.name === 'clued-boarding');
+    const boarding = livePage(l, actions(H1620)).workflow_runs.find(r => r.name === 'whimwren-boarding');
     boarding.run_attempt = 2;
     l.rec.get['/actions/runs/' + boarding.id + '/attempts/2'] = { ...boarding, triggering_actor: userOwner, run_started_at: started };
     const report = await l.collect();
@@ -1460,7 +1457,7 @@ test('6f90b7e2-T3 进程中断后用同一缓存目录续跑：已落盘的提�
     l.rec.get[route].run_attempt = 2;
     l.rec.get['/actions/jobs/' + landingJob] = { id: landingJob, run_id: landingRun, run_attempt: 2, status: 'completed' };
     l.rec.get[route + '/attempts/2'] = { ...l.rec.get[route], run_attempt: 2, triggering_actor: userOwner, status: 'completed' };
-    const boarding = livePage(l, actions(H1620)).workflow_runs.find(r => r.name === 'clued-boarding');
+    const boarding = livePage(l, actions(H1620)).workflow_runs.find(r => r.name === 'whimwren-boarding');
     boarding.run_attempt = 2;
     l.rec.get['/actions/runs/' + boarding.id + '/attempts/2'] = { ...boarding, triggering_actor: userOwner,
       run_started_at: '2026-12-10T17:35:00Z', status: 'completed' };
@@ -1507,14 +1504,14 @@ test('6f90b7e2-T4 整轮报错也输出 coverage：请求数与按段计数', as
   assert.equal(out.coverage?.stages?.rules, 4);
 });
 
-test('whimwren B7-3: 规则集把列车钉在新名 whimwren-train-landed 上时认出列车 App；钉在旧名 kooyumi-train-landed 上不认', async () => {
+test('whimwren B7-3: 规则集把列车钉在新名 whimwren-train-landed 上时认出列车 App；钉在别的名字上不认', async () => {
   const f = fixture();
   f.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
   const result = await collectWith(f);
   assert.equal(result.train_landing, 'enabled');
   assert.equal(result.prs[0].proven, true);
   const old = fixture();
-  old.mainRule.parameters.required_status_checks[0].context = 'kooyumi-train-landed';
+  old.mainRule.parameters.required_status_checks[0].context = 'other-train-landed';
   assert.notEqual((await collectWith(old)).train_landing, 'enabled', '旧名封条不算列车落地');
 });
 

@@ -254,19 +254,15 @@ test('U3 只改入口导入的守卫，候选再跑同一套', (t) => {
 test('U4 候选入口收到递归标记，两遍结束', (t) => {
   const trusted = copyEntry(t);
   const candidate = copyEntry(t, `${SOURCE}
-if (process.argv.includes('--run')) console.log('U4 marker ' + process.env.CLUED_CI_CANDIDATE_PASS + ' ' + process.env.WHIMWREN_CI_CANDIDATE_PASS);
+if (process.argv.includes('--run')) console.log('U4 marker ' + process.env.WHIMWREN_CI_CANDIDATE_PASS + ' ' + process.env.WHIMWREN_CI_CANDIDATE_PASS);
 `, { [COUNTER_TEST]: passing('U4 fixture') });
   const run = cli(trusted.selector, RUN_COUNTER(candidate.root));
   assert.equal(run.status, 0, outputOf(run));
-  // Whimwren 改名 B4: the candidate pass is marked under both names.
   assert.match(run.stdout, /^U4 marker 1 1$/m);
   assert.equal(groupLines(run.stdout).length, 2, outputOf(run));
-  // Either name alone marks a candidate pass (the old one from a trusted entry that predates the rename).
-  for (const name of ['CLUED_CI_CANDIDATE_PASS', 'WHIMWREN_CI_CANDIDATE_PASS']) {
-    const marked = cli(trusted.selector, RUN_COUNTER(candidate.root), { [name]: '1' });
-    assert.equal(marked.status, 0, outputOf(marked));
-    assert.equal(groupLines(marked.stdout).length, 1, `${name}: ${outputOf(marked)}`);
-  }
+  const marked = cli(trusted.selector, RUN_COUNTER(candidate.root), { WHIMWREN_CI_CANDIDATE_PASS: '1' });
+  assert.equal(marked.status, 0, outputOf(marked));
+  assert.equal(groupLines(marked.stdout).length, 1, outputOf(marked));
 });
 
 test('U5 可信入口失败时不启动候选入口', (t) => {
@@ -399,7 +395,7 @@ expandArgv = (argv, options) => ownExpand(argv, options).flatMap((arg) => (arg =
 
 // Sharding of a candidate pass (plan §6, items 1–3, 5–7). Fixture: two suites of ci-suites, alpha and beta, whose files weigh
 // very differently (the table comes in WHIMWREN_SHARD_SECONDS_JSON). Each file prints which pass ran it, so the two passes of a
-// shard are told apart: the trusted one, or the candidate's (CLUED_CI_CANDIDATE_PASS is set for the candidate's children).
+// shard are told apart: the trusted one, or the candidate's (WHIMWREN_CI_CANDIDATE_PASS is set for the candidate's children).
 const WEIGHTS = { 'scripts/ci/shardfx/a-heavy.test.mjs': 300, 'scripts/ci/shardfx/a-mid.test.mjs': 120, 'scripts/ci/shardfx/a-light.test.mjs': 20,
   'scripts/ci/shardfx/b-heavy.test.mjs': 280, 'scripts/ci/shardfx/b-mid.test.mjs': 150, 'scripts/ci/shardfx/b-light.test.mjs': 15 };
 const WEIGHT_FILES = Object.keys(WEIGHTS);
@@ -410,7 +406,7 @@ SUITE_COMMANDS.alpha = ${JSON.stringify([weightedCommand('a')])};
 SUITE_COMMANDS.beta = ${JSON.stringify([weightedCommand('b')])};`;
 const tagged = (file) => {
   const name = path.posix.basename(file);
-  return `import test from 'node:test';\ntest('${name}', () => { console.log('${name} executed ' + (process.env.CLUED_CI_CANDIDATE_PASS === '1' ? 'candidate' : 'trusted')); });\n`;
+  return `import test from 'node:test';\ntest('${name}', () => { console.log('${name} executed ' + (process.env.WHIMWREN_CI_CANDIDATE_PASS === '1' ? 'candidate' : 'trusted')); });\n`;
 };
 const SWAP_4 = { 1: 3, 2: 4, 3: 1, 4: 2 }; // candidateShard for n = 4 (plan §1): shard i's candidate pass runs shard SWAP_4[i]
 
@@ -424,7 +420,7 @@ function weightedPair(t, { trustedTail = '', candidateTail = '' } = {}) {
 // One run of `--run-selected ci-suites --root candidate --shard <part>` through the trusted entry: what each pass ran.
 // Which pass ran each file, read from the trusted process's output in order: the line that starts a candidate pass comes
 // before the candidate's own output, and the next suite summary line ("<suite>: shard i/n: ...") ends it. A child does not see
-// CLUED_CI_CANDIDATE_PASS (testEnv keeps it out), so the env cannot tell the passes apart.
+// WHIMWREN_CI_CANDIDATE_PASS (testEnv keeps it out), so the env cannot tell the passes apart.
 function passesOf(text) {
   const passes = { trusted: [], candidate: [] };
   let pass = 'trusted';

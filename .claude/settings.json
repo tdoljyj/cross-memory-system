@@ -65,7 +65,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__.*__(clued|whimwren)_work_(claim|renew|takeover|release)",
+        "matcher": "mcp__.*__whimwren_work_(claim|renew|takeover|release)",
         "hooks": [
           {
             "type": "command",
@@ -75,7 +75,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*__(clued|whimwren)_session_resume",
+        "matcher": "mcp__.*__whimwren_session_resume",
         "hooks": [
           {
             "type": "command",

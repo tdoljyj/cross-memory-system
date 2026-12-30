@@ -49,7 +49,7 @@ function world(options = {}) {
     if (u === `${CF}/accounts/${ACCOUNT}/workers/subdomain`) return json(200, { success: true, result: { subdomain: SUBDOMAIN } });
     if (method === 'PUT' && u.startsWith(`${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`)) {
       const body = JSON.parse(init.body);
-      if (body.name === 'CLUED_CI_JIT_PROBE') {
+      if (body.name === 'WHIMWREN_CI_JIT_PROBE') {
         w.probes += 1;
         return w.probeStatus === 200 ? json(200, { success: true }) : json(w.probeStatus, { success: false, errors: [{ code: 9109, message: 'no write access' }] });
       }
@@ -62,7 +62,7 @@ function world(options = {}) {
       w.conversions += 1;
       if (w.conversionThrows > 0) { w.conversionThrows -= 1; throw new Error('socket hang up'); }
       if (w.conversions <= w.conversionFailures) return json(502, { message: 'slow down' });
-      return json(201, { id: 777, slug: 'clued-ci-runner-jit-app', pem: PEM, client_secret: 'x', webhook_secret: null });
+      return json(201, { id: 777, slug: 'whimwren-ci-runner-jit-app', pem: PEM, client_secret: 'x', webhook_secret: null });
     }
     if (method === 'POST' && u === `${ISSUER}/v1/runner/jit`) { w.smoke += 1; return json(w.smokeStatus, { codes: [w.smokeStatus === 400 ? 'INPUT_INVALID' : 'NOT_CONFIGURED'] }); }
     return json(404, { message: `unexpected ${method} ${u}` });
@@ -206,7 +206,7 @@ test('令牌只用于写环境 secret/var 与写 Worker secret、读账户与子
   try {
     await run(w.deps());
     const allowed = [`${CF}/accounts`, `${CF}/accounts/${ACCOUNT}/workers/subdomain`,
-      `${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`, `${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets/CLUED_CI_JIT_PROBE`];
+      `${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`, `${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets/WHIMWREN_CI_JIT_PROBE`];
     const withToken = w.fetches.filter((f) => JSON.stringify(f).includes(TOKEN));
     assert.ok(withToken.length >= 4);
     for (const f of withToken) {
@@ -217,11 +217,11 @@ test('令牌只用于写环境 secret/var 与写 Worker secret、读账户与子
     assert.ok(w.fetches.filter((f) => f.url.includes('github.com') || f.url.includes('workers.dev')).every((f) => !f.headers.authorization));
     const execsWithToken = w.execs.filter((e) => e.input?.includes(TOKEN) || JSON.stringify(e.args).includes(TOKEN));
     assert.equal(execsWithToken.length, 1);
-    assert.deepEqual(execsWithToken[0].args.slice(0, 3), ['secret', 'set', 'CLUED_CI_JIT_CLOUDFLARE_TOKEN']);
+    assert.deepEqual(execsWithToken[0].args.slice(0, 3), ['secret', 'set', 'WHIMWREN_CI_JIT_CLOUDFLARE_TOKEN']);
     assert.equal(execsWithToken[0].input, TOKEN, 'the token goes in on stdin, never in argv');
-    assert.ok(execsWithToken[0].args.includes('clued-ci-jit'));
+    assert.ok(execsWithToken[0].args.includes('whimwren-ci-jit'));
     const varSet = w.execs.find((e) => e.args.join(' ').startsWith('variable set'));
-    assert.deepEqual(varSet.args.slice(0, 3), ['variable', 'set', 'CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID']);
+    assert.deepEqual(varSet.args.slice(0, 3), ['variable', 'set', 'WHIMWREN_CI_JIT_CLOUDFLARE_ACCOUNT_ID']);
     assert.ok(varSet.args.includes(ACCOUNT));
     const dispatch = w.execs.find((e) => e.args.join(' ').startsWith('workflow run'));
     assert.ok(dispatch.args.includes('whimwren-ci-runner-jit-deploy.yml') && dispatch.args.includes('first_deploy=true'));
@@ -347,10 +347,10 @@ test('返修 2：App 名带随机后缀并记进状态；状态里已有 appId/s
   const { run, buildManifest } = await boot();
   const w = world();
   try {
-    assert.match(buildManifest(45678, `https://github.com/${REPO}`).name, /^clued-ci-runner-jit-[0-9a-f]{6,}$/);
+    assert.match(buildManifest(45678, `https://github.com/${REPO}`).name, /^whimwren-ci-runner-jit-[0-9a-f]{6,}$/);
     await run(w.deps());
     const name = w.manifests[0].manifest.name;
-    assert.match(name, /^clued-ci-runner-jit-[0-9a-f]{6,}$/, 'the App name is not the fixed one');
+    assert.match(name, /^whimwren-ci-runner-jit-[0-9a-f]{6,}$/, 'the App name is not the fixed one');
     const state = JSON.parse(readFileSync(w.statePath, 'utf8'));
     assert.equal(state.appName, name, 'the suffix is recorded in the state');
     assert.ok(state.appId && state.appSlug);
@@ -364,14 +364,14 @@ test('返修 2：状态里已记下 appId 与 slug，续跑就复用那个 App�
     // app 步没打完成标记，但 appId 与 slug 已经在状态里：续跑只能复用，绝不能再建一个（会撞名、留孤儿）。
     writeFileSync(w.statePath, JSON.stringify({
       version: 1, steps: { token: true, deploy: true, install: true }, accountId: ACCOUNT,
-      appId: 777, appSlug: 'clued-ci-runner-jit-app', appName: 'clued-ci-runner-jit-deadbeef',
+      appId: 777, appSlug: 'whimwren-ci-runner-jit-app', appName: 'whimwren-ci-runner-jit-deadbeef',
     }, null, 2));
     const result = await run(w.deps());
     assert.equal(result.issuer, ISSUER);
     assert.equal(w.manifests.length, 0, 'no second GitHub App');
     assert.equal(w.conversions, 0);
     assert.equal(w.secretPuts.length, 0, 'the recorded App is reused as it is');
-    assert.ok(w.logs.some((l) => l.includes('clued-ci-runner-jit-app')), 'says which App it reuses');
+    assert.ok(w.logs.some((l) => l.includes('whimwren-ci-runner-jit-app')), 'says which App it reuses');
     assert.ok(!w.opened.some((u) => /^https:\/\/github\.com\/(settings\/apps|apps)/.test(u)), 'no App or install page is opened');
   } finally { w.cleanup(); }
 });

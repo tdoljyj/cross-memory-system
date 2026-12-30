@@ -138,7 +138,7 @@ test('publisher compiler: a synthetic qualification source cannot acquire an env
   assert.equal(registeredPublisherTransition(r,qualifyFile,text,null).passed,true);
   assert.deepEqual(gateFindings(text,null),[]);
   for(const edit of [v=>v.replace('    timeout-minutes: 12\n    steps:', '    timeout-minutes: 12\n    environment: clued-release\n    steps:'),
-    v=>v.replace("run: 'true'",'run: echo ${{ secrets.CLUED_RELEASE_TOKEN }}')]) {
+    v=>v.replace("run: 'true'",'run: echo ${{ secrets.WHIMWREN_RELEASE_TOKEN }}')]) {
     const altered=edit(text);assert.throws(()=>compilePublisherSource(qualifyFile,altered,{parseYaml,accepted_roles:qualificationRoles(altered)}));
   }
 });
@@ -184,8 +184,8 @@ test('publisher compiler: the fleet replay job cannot gain credentials, another 
   for (const [name,mutate,reason] of [
     ['replay job with an environment',v=>v.jobs[REPLAY_JOB].environment='clued-release',replayJob],
     ['replay job with an unrelated environment',v=>v.jobs[REPLAY_JOB].environment='other',replayJob],
-    ['replay step reads a Secret',v=>replayStep(v).env.LEAK='${{ secrets.CLUED_MIGRATION_DATABASE_URL }}',replayJob],
-    ['replay step reads a Secret by index',v=>replayStep(v).env.LEAK="${{ secrets['CLUED_MIGRATION_DATABASE_URL'] }}",replayJob],
+    ['replay step reads a Secret',v=>replayStep(v).env.LEAK='${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}',replayJob],
+    ['replay step reads a Secret by index',v=>replayStep(v).env.LEAK="${{ secrets['WHIMWREN_MIGRATION_DATABASE_URL'] }}",replayJob],
     ['replay step reads the job token',v=>replayStep(v).env.GH_TOKEN='${{ github.token }}',replayJob],
     ['replay step reads the whole github context',v=>replayStep(v).env.CTX='${{ toJSON(github) }}',replayJob],
     ['replay step reads every github field',v=>replayStep(v).env.CTX='${{ toJSON(github.*) }}',replayJob],
@@ -194,7 +194,7 @@ test('publisher compiler: the fleet replay job cannot gain credentials, another 
     ['replay step runs any expression',v=>replayStep(v).run+="\necho ${{ github.repository }}",replayJob],
     ['replay step condition is an expression',v=>replayStep(v).if='${{ toJSON(github.*) }}',replayJob],
     ['replay job asks for an id-token',v=>v.jobs[REPLAY_JOB].permissions['id-token']='write',replayJob],
-    ['runs-on a self-hosted node',v=>v.jobs[REPLAY_JOB]['runs-on']=['self-hosted','Windows','X64','clued','pool-general','trust-internal'],replayJob],
+    ['runs-on a self-hosted node',v=>v.jobs[REPLAY_JOB]['runs-on']=['self-hosted','Windows','X64','whimwren','pool-general','trust-internal'],replayJob],
     ['runs-on ubuntu',v=>v.jobs[REPLAY_JOB]['runs-on']='ubuntu-24.04',replayJob],
     ['runs-on another Windows image',v=>v.jobs[REPLAY_JOB]['runs-on']='windows-latest',replayJob],
     ['runs-on an expression',v=>v.jobs[REPLAY_JOB]['runs-on']="${{ inputs.runner }}",replayJob],
@@ -294,10 +294,10 @@ test('publisher compiler: the rollback job runs only on the hand-over and holds 
     ['job-level env',v=>rb(v).env={X:'1'}],
     ['a strategy',v=>rb(v).strategy={matrix:{a:[1,2]}}],
     ['calls a workflow',v=>rb(v).uses='./.github/workflows/other.yml'],
-    ['a second step with the token',v=>rb(v).steps.splice(tokenAt(v),0,{name:'leak',run:'true',env:{T:'${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}'}})],
-    ['the token step reads another Secret',v=>rb(v).steps[tokenAt(v)].env.DB='${{ secrets.CLUED_MIGRATION_DATABASE_URL }}'],
-    ['another Secret instead of the token',v=>rb(v).steps[tokenAt(v)].env.CLOUDFLARE_API_TOKEN='${{ secrets.CLUED_MIGRATION_DATABASE_URL }}'],
-    ['a Secret by index',v=>rb(v).steps[tokenAt(v)].env.CLOUDFLARE_API_TOKEN="${{ secrets['CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2'] }}"],
+    ['a second step with the token',v=>rb(v).steps.splice(tokenAt(v),0,{name:'leak',run:'true',env:{T:'${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}'}})],
+    ['the token step reads another Secret',v=>rb(v).steps[tokenAt(v)].env.DB='${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}'],
+    ['another Secret instead of the token',v=>rb(v).steps[tokenAt(v)].env.CLOUDFLARE_API_TOKEN='${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}'],
+    ['a Secret by index',v=>rb(v).steps[tokenAt(v)].env.CLOUDFLARE_API_TOKEN="${{ secrets['WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2'] }}"],
     ['the job token',v=>rb(v).steps[0].env={GH_TOKEN:'${{ github.token }}'}],
     ['checkout keeps its credentials',v=>checkout(v).with['persist-credentials']=true],
     ['action on a moving tag',v=>checkout(v).uses='actions/checkout@v4'],

@@ -14,8 +14,8 @@ const TREE = 'a'.repeat(40);
 const OTHER_TREE = 'b'.repeat(40);
 const SHA_NEW = '2'.repeat(40);
 const SHA_OLD = '1'.repeat(40);
-const BOT = { login: 'clued-admission[bot]', type: 'Bot' };
-const WF = 'clued-required-tests.yml';
+const BOT = { login: 'whimwren-admission[bot]', type: 'Bot' };
+const WF = 'whimwren-required-tests.yml';
 // 与源码同一份清单，改名过渡期含新名，B4-2 删旧名时自动跟着变。这里派生而非写死：源码第 46 行 TARGETS 已加新名
 // 'whimwren-cloud-tests'，写死旧三名会让夹具造出的护栏运行缺新名作业，复用判不成立（K9 三条断言随之红）。
 const REQUIRED = [...TARGETS['whimwren-required-tests.yml'].jobs];
@@ -158,7 +158,7 @@ test('B7-1a 双认：App id 为主键——login 不在名单里但 id 是 33700
 
 test('B7-1a 双认：TRAIN_LOGINS 同时列旧 login 与新 login（旧名留到 B8）', async () => {
   const { TRAIN_LOGINS } = await import('./whimwren-tree-reuse.mjs');
-  for (const login of ['clued-ci-checks-turing-20261018[bot]', NEW_CI_BOT, 'clued-admission[bot]', NEW_BOT])
+  for (const login of ['whimwren-ci-checks-turing-20261018[bot]', NEW_CI_BOT, 'whimwren-admission[bot]', NEW_BOT])
     assert.ok(TRAIN_LOGINS.includes(login), login);
 });
 
@@ -167,7 +167,7 @@ test('B7-1a dual name: evaluatePush admits a main push by the new executor login
   const { evaluatePush } = await import('./whimwren-tree-reuse.mjs');
   const calls = [];
   const down = async (url) => { calls.push(url); return reply(404, {}); };
-  for (const login of ['clued-admission[bot]', NEW_BOT]) {
+  for (const login of ['whimwren-admission[bot]', NEW_BOT]) {
     calls.length = 0;
     const got = await evaluatePush(env({ GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: login }), down);
     assert.notEqual(got.reason, 'push_context_not_eligible', `${login}: ${JSON.stringify(got)}`);

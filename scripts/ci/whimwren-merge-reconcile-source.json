@@ -1,5 +1,5 @@
 {
-  "schema": "clued.merge-reconcile-source/1",
+  "schema": "whimwren.merge-reconcile-source/1",
   "repository": "tdoljyj/cross-memory-system",
   "defaultBranch": "main",
   "baseCommit": "75ed720d45fa84ed3455246b9d082ec99c146d60",
@@ -10,7 +10,7 @@
   "hostQualification": "separate_required",
   "workflow": {
     "path": ".github/workflows/whimwren-merge-reconcile.yml",
-    "sha256": "63fab9cae6d748e62fa3a648de8e51a5fc7d19d3de3e640998829f85e1aaeab8"
+    "sha256": "147c7c77288c3dd5dff66e71c94690067dc4628d1ee3c4c6e8e1c2fab0285eee"
   },
   "role": {
     "id": "reconcile",
@@ -27,7 +27,7 @@
       "timeout-minutes": 10,
       "environment": "whimwren-admission",
       "concurrency": {
-        "group": "clued-merge-executor",
+        "group": "whimwren-merge-executor",
         "cancel-in-progress": false
       },
       "steps": [
@@ -56,19 +56,15 @@
           "name": "Re-observe the queue and use the original guarded operations",
           "env": {
             "WHIMWREN_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN }}",
-            "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN }}",
             "WHIMWREN_ADMISSION_APP_ID": "${{ secrets.WHIMWREN_ADMISSION_APP_ID }}",
-            "CLUED_ADMISSION_APP_ID": "${{ secrets.WHIMWREN_ADMISSION_APP_ID }}",
             "WHIMWREN_ADMISSION_APP_PRIVATE_KEY": "${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}",
-            "CLUED_ADMISSION_APP_PRIVATE_KEY": "${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}",
             "WHIMWREN_MERGE_ADMISSION_STATE": "${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}",
-            "CLUED_MERGE_ADMISSION_STATE": "${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}",
             "GITHUB_TOKEN": "${{ github.token }}"
           },
           "run": "node scripts/ci/whimwren-merge-reconcile.mjs"
         }
       ]
     },
-    "sha256": "165a419c20ce08b2903dd3a81b57a0b3b4bfdb0a07dd1262695eb5e1ec70dc3d"
+    "sha256": "672e5dfdd66f3fd3b67c7a8933ac8e601a5018a0a098c30004c0771be09ea997"
   }
 }
