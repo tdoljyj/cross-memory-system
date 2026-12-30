@@ -1992,53 +1992,19 @@ test("targeted admission: off main, re-run, or another workflow's dispatch on ma
   const other = await run({ ...targetedEnv, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/check.yml@refs/heads/main" }, {});
   assert.deepEqual([other.result.allow, other.result.reason, other.calls.length], [true, "workflow_dispatch on main", 0]);
 });
-// ---- Whimwren 改名 B7-1a：列车暂存引用、bot login、准入检查名读侧新旧都认（expand）。旧名照旧放行，新名同样认，
-// 写法以映射表 config/whimwren-rename-map.json 的 b4-train-branch / b4-check-names / b7-github-apps 行为准。----
+// ---- 列车暂存引用、bot login、准入检查名的认法 ----
 const NEW_STAGING = 'whimwren-train/staging';
 const NEW_STAGING_HOSTED = 'whimwren-train/staging-hosted';
 const NEW_STAGING_REF = `refs/heads/${NEW_STAGING}`;
-const NEW_GENERATION_REF = `${API}/git/ref/heads/whimwren-train/generation`;
 const NEW_APP5368905_BOT = 'whimwren-ci-checks-turing-20261018[bot]';
 const NEW_EXECUTOR_BOT = 'whimwren-admission[bot]';
 const NEW_NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-work-admission`;
 const NEW_HOSTED = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified`;
 const NEW_TARGETED = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-targeted-admission`;
 
-test('B7-1a 暂存引用双认：新分支名 whimwren-train/staging 的 S、新 login 推的、generation 只给新名 → 放行', async () => {
-  const script = stagingScript();
-  script[GENERATION_REF] = { status: 404, body: { message: 'Not Found' } };
-  delete script[API + '/git/ref/heads/whimwren-train/staging'];
-  script[RUN].body.head_branch = NEW_STAGING;
-  script[RUN].body.actor = { login: NEW_APP5368905_BOT, id: 337003645, type: 'Bot' };
-  script[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };
-  script[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
-  const { result, calls } = await stagingRun(script, { GITHUB_REF: NEW_STAGING_REF, GITHUB_ACTOR: NEW_APP5368905_BOT,
-    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${NEW_STAGING_REF}` });
-  assert.equal(result.allow, true, result.reason);
-  assert.ok(calls.some(call => call.url === NEW_GENERATION_REF), 'v2 按新名读 generation 引用');
-  assert.ok(calls.some(call => call.url === `${API}/git/ref/heads/${NEW_STAGING}`), '按运行所在的暂存分支读引用');
-});
-
-// B7-2：代次引用先新后旧（与落地端口一致）。两条都在时只读新名；新名不在才读旧名。
-test('B7-2 generation 引用先新后旧：新旧都在只读新名，新名不在才读旧名', async () => {
-  const { TRAIN_GENERATION_REFS } = await import('./whimwren-runner-job-started.mjs');
-  assert.deepEqual([...TRAIN_GENERATION_REFS], ['refs/heads/whimwren-train/generation', 'refs/heads/whimwren-train/generation']);
-  const both = stagingScript();
-  both[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };
-  const first = await stagingRun(both, {});
-  assert.equal(first.result.allow, true, first.result.reason);
-  assert.ok(first.calls.some(call => call.url === NEW_GENERATION_REF), '先读新名');
-  assert.ok(!first.calls.some(call => call.url === GENERATION_REF), '新名在就不读旧名');
-  const oldOnly = stagingScript();
-  oldOnly[NEW_GENERATION_REF] = { status: 404, body: { message: 'Not Found' } };
-  const second = await stagingRun(oldOnly, {});
-  assert.equal(second.result.allow, true, second.result.reason);
-  assert.ok(second.calls.some(call => call.url === GENERATION_REF), '新名不在时读旧名');
-});
-
-test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp 与 whimwren-train/staging-other 拒，旧前缀的相似引用也拒', async () => {
+test('暂存引用不放到相似引用：staging.tmp、staging-other、staging-hosted.tmp 与旧前缀的分支都拒', async () => {
   for (const ref of [`refs/heads/${NEW_STAGING}.tmp`, 'refs/heads/whimwren-train/staging-other',
-    'refs/heads/whimwren-train/staging.tmp', 'refs/heads/whimwren-train/staging-other', `refs/heads/${NEW_STAGING_HOSTED}.tmp`]) {
+    'refs/heads/clued-train/staging', `refs/heads/${NEW_STAGING_HOSTED}.tmp`]) {
     const got = await decide({ env: env({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: ref, GITHUB_ACTOR: NEW_APP5368905_BOT,
       GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${ref}` }),
       fetchImpl: async () => { throw Error('staging admission must not need a credential or network read'); },

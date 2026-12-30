@@ -314,8 +314,7 @@ export const TRAIN_STAGING_WORKFLOWS = Object.freeze({
   linux: '.github/workflows/whimwren-required-tests.yml',
   windows: '.github/workflows/whimwren-required-tests-windows.yml',
 });
-// Whimwren 改名 B4 批三 PR-β（改名已落地）：规范路径翻到新名；登记的 run.workflow 在允许集合内就用观测到的那个，
-// 否则回落到规范路径。允许集合的唯一出处在 github.mjs（TRAIN_STAGING_WORKFLOW_ALIASES），这里转出给下游（flaky、status、maintenance）。
+// 登记的 run.workflow 在允许集合内就用观测到的那个，否则回落到规范路径。允许集合的唯一出处在 github.mjs（TRAIN_STAGING_WORKFLOW_ALIASES），这里转出给下游（flaky、status、maintenance）。
 export { TRAIN_STAGING_WORKFLOW_ALIASES };
 const workflowForRun = (platform, observed) => typeof observed === 'string' && TRAIN_STAGING_WORKFLOW_ALIASES[platform]?.includes(observed)
   ? observed : TRAIN_STAGING_WORKFLOWS[platform];
@@ -361,7 +360,7 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
   if (batch?.requiredRunRecovery?.length) return pendingWith({ inFlight });
 
   const registered = new Map();
-  // 登记的 run.workflow（新旧文件名）另放一张表：不进 registered（runs 摘要的字段形状不变）。
+  // 登记的 run.workflow另放一张表：不进 registered（runs 摘要的字段形状不变）。
   const registeredWorkflows = new Map();
   let missing = false;
   if (required.some(c => c.pin === ACTIONS_APP_ID)) {

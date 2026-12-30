@@ -535,7 +535,7 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 
 test('癸′ 轻三项只在别的工作流里以 hosted- 名绿过：不算数，三项一次列全，不进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
-  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: '.github/workflows/clued-required-tests.yml', event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') },
+  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: '.github/workflows/whimwren-required-tests.yml', event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') },
     { path: BOARDING_WF, event: 'pull_request', runNumber: 4, jobs: [{ name: 'affected-tests', status: 'completed', conclusion: 'success' }] }];
   await hostedTick(w, [], { status: w.statusPort });
   assert.deepEqual(w.effects.batches, []);
@@ -774,14 +774,14 @@ test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：被拒的一拍末尾也报一次 beat_report（本世界的服务端答 500，只记日志）。
   // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行。
-  assert.deepEqual(w.order, [...Array(4).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
 test('托管身份 一拍入口：没有 WHIMWREN_CONTEXT_READ_TOKEN、有 GitHub 身份变量时照样走完一拍，全程不走令牌路', async t => {
   const logs = logLines(t), w = tickWorld({ hosted: true });
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
-  assert.deepEqual(w.order, [...Array(4).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 

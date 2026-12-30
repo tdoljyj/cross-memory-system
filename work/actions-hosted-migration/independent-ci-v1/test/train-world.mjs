@@ -124,8 +124,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   rerunLag = false,
   // runsNeverCreated（块 B′，PLAN-train-f-leftovers-20261203 B）：推了暂存而 GitHub 始终没有为 S 建出必需运行（S 上没有任何检查）。
   runsNeverCreated = false,
-  // shardsOnly（块 B′ 返修 R1，生产形状）：四个必需名都是汇总作业，needs 分片，分片跑完才建检查（clued-required-tests.yml、
-  // clued-required-tests-windows.yml）。分片阶段 S 上只有 Actions App 的 *-shard-1 在跑，还没有任何必需名的检查。
+  // shardsOnly（块 B′ 返修 R1，生产形状）：四个必需名都是汇总作业，needs 分片，分片跑完才建检查（whimwren-required-tests.yml、
+  // whimwren-required-tests-windows.yml）。分片阶段 S 上只有 Actions App 的 *-shard-1 在跑，还没有任何必需名的检查。
   shardsOnly = false,
   // attempt2ReadFails（返修 R3）：读第 2 次（及以后）尝试一律抛读错误（github_http_502，网络等），不是“对不上”。
   attempt2ReadFails = false,

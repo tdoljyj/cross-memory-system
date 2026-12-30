@@ -672,7 +672,7 @@ const firstVariable = (variables, names) => names.map(name => variables.get(name
 // 暂存分支显式枚举：whimwren-train/staging.tmp、whimwren-train/staging-other 一概不认。
 export const TRAIN_STAGING_BRANCHES = Object.freeze(['whimwren-train/staging']);
 export const TRAIN_STAGING_REFS = Object.freeze(TRAIN_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
-export const TRAIN_GENERATION_REFS = Object.freeze(['refs/heads/whimwren-train/generation']);
+export const TRAIN_GENERATION_REF = 'refs/heads/whimwren-train/generation';
 
 // Use the same environment-over-repository precedence as Native admission.
 // Only complete inventories establish the default normal mode. A missing
@@ -770,20 +770,12 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const sha = env.GITHUB_SHA ?? '', runId = env.GITHUB_RUN_ID ?? '';
   if (!/^[a-f0-9]{40}$/.test(sha) || !/^[0-9]{1,20}$/.test(runId)) return refuse('invalid S or run id');
   const token = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
-  // generation 引用新旧名各一条路径：逐条读，取第一条存在的（两条都在时先新后旧，与落地端口一致）。
-  const generationPathOf = ref => '/repos/' + repository + '/git/ref/heads/' + ref.slice('refs/heads/'.length);
-  const readGeneration = async () => {
-    for (const ref of TRAIN_GENERATION_REFS) {
-      const body = await github(fetchImpl, token, generationPathOf(ref), { allowMissing: true });
-      if (body !== null && body !== undefined) return body;
-    }
-    return null;
-  };
+  const generationPath = '/repos/' + repository + '/git/ref/heads/' + TRAIN_GENERATION_REF.slice('refs/heads/'.length);
   // Only the installed hook config selects protocol 2. A leftover ref cannot
   // change the protocol of an installation running the compatibility route.
   const v2 = hookSetting(env, 'WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION') === '2';
-  const generation = v2 ? await readGeneration() : null;
-  if (v2 && (!TRAIN_GENERATION_REFS.includes(generation?.ref) || generation?.object?.type !== 'commit'
+  const generation = v2 ? await github(fetchImpl, token, generationPath, { allowMissing: true }) : null;
+  if (v2 && (generation?.ref !== TRAIN_GENERATION_REF || generation?.object?.type !== 'commit'
     || !/^[a-f0-9]{40}$/.test(generation?.object?.sha ?? ''))) return refuse('train generation is unreadable');
   const run = await github(fetchImpl, token, `/repos/${repository}/actions/runs/${runId}`);
   const attempt = attemptNumber(env.GITHUB_RUN_ATTEMPT ?? '1');
@@ -866,10 +858,10 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const currentMain = await github(fetchImpl, token, mainPath);
   if (currentMain?.object?.type !== 'commit' || currentMain.object.sha !== base) return refuse('main moved');
   if (v2) {
-    const currentGeneration = await readGeneration();
+    const currentGeneration = await github(fetchImpl, token, generationPath, { allowMissing: true });
     if (currentGeneration?.ref !== generation.ref || currentGeneration?.object?.sha !== generation.object.sha)
       return refuse('train generation changed during admission');
-    // 读运行所在暂存分支自己的引用：（名字已由 TRAIN_STAGING_BRANCHES 收口）。
+    // 读运行所在暂存分支自己的引用（名字已由 TRAIN_STAGING_BRANCHES 收口）。
     const stagingRef = await github(fetchImpl, token, '/repos/' + repository + '/git/ref/heads/' + run.head_branch);
     if (stagingRef?.object?.type !== 'commit' || stagingRef.object.sha !== sha) return refuse('staging ref moved');
     const currentConfig = await readConfig();

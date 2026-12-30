@@ -498,11 +498,10 @@ test('a 5xx to a POST that is a read (the installation-token mint) is sent again
 
 // PR-B (PLAN-ji2-gaps-20261201 §1): the train reads S runs as the executor App the caller passed, supports retried attempts
 // and returns the run's status/attempt/triggering actor for the recovery row. Before the fix these are train_run_unconfirmed.
-const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
-const NEW_TRAIN_WORKFLOW = '.github/workflows/whimwren-required-tests.yml';
-const WINDOWS_TRAIN_WORKFLOW = '.github/workflows/clued-required-tests-windows.yml';
+const TRAIN_WORKFLOW = '.github/workflows/whimwren-required-tests.yml';
+const WINDOWS_TRAIN_WORKFLOW = '.github/workflows/whimwren-required-tests-windows.yml';
 function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'whimwren-train/staging',
-  runPath = TRAIN_WORKFLOW, stagingCounts = { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 0 }, missing = [] } = {}) {
+  runPath = TRAIN_WORKFLOW, stagingCounts = { [TRAIN_WORKFLOW]: 1 }, missing = [] } = {}) {
   const calls = [];
   const actionsRequest = async (route) => {
     calls.push(route);
@@ -613,49 +612,27 @@ test('readTrainStagingRun reads the branch it is given, only the two train branc
   assert.equal(new URL(staging.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'whimwren-train/staging');
 });
 
-// Whimwren 改名 B4 批三 PR-α（双认）：新旧两条暂存工作流都认，查运行两个文件都查、合计恰一条；同一批运行只落在一个文件名下。
-// 修前红：readTrainRun/readTrainStagingRun 只认旧路径，新路径报 invalid_train_run / total_count=0 → train_run_unconfirmed，歧义也查不出来。
-test('双认：readTrainRun 接受 whimwren-required-tests.yml 下的运行，并返回观测到的 path', async () => {
-  const { port } = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW });
-  const run = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW });
+test('readTrainRun 返回观测到的 path，只认这个平台登记的工作流文件', async () => {
+  const { port } = actionsTrainPort();
+  const run = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW });
   assert.equal(run.runAttempt, 2);
-  assert.equal(run.path, NEW_TRAIN_WORKFLOW);
-  // 按旧名调用、运行已在新名下：同一平台的允许集合内，照样认，返回的还是观测到的路径。
-  const fallback = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW });
-  assert.equal(fallback.path, NEW_TRAIN_WORKFLOW);
-  // 不是这两个平台的路径仍是 invalid_train_run；别的平台的允许集合里没有它，仍是 train_run_unconfirmed。
+  assert.equal(run.path, TRAIN_WORKFLOW);
+  // 不是这两个平台的路径是 invalid_train_run；运行在别的平台的文件上是 train_run_unconfirmed。
   await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: '.github/workflows/other.yml' }),
     { code: 'invalid_train_run' });
   await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: WINDOWS_TRAIN_WORKFLOW }),
     { code: 'train_run_unconfirmed' });
 });
 
-test('双认：readTrainStagingRun 在新文件名下恰有 1 条运行时返回它（旧文件 0 条）', async () => {
-  const { port, calls } = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW, stagingCounts: { [TRAIN_WORKFLOW]: 0, [NEW_TRAIN_WORKFLOW]: 1 } });
-  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW }), 11);
-  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
-  assert.ok(calls.some(route => route.includes('/actions/workflows/whimwren-required-tests.yml/runs')));
-  assert.ok(calls.some(route => route.includes('/actions/workflows/clued-required-tests.yml/runs')));
-});
-
-// 审查 M1：托管端口对不存在的新文件抛 actions_github_404（只带 status）。修前红：只认 code github_http_404，
-// 这个错误逃出去，托管列车登记不上必需运行。非 404 的错误照抛。
-test('双认：托管端口形状的 404（新文件不存在）按没有运行跳过，旧文件的运行照常返回；500 照抛', async () => {
-  const { port } = actionsTrainPort({ missing: [NEW_TRAIN_WORKFLOW] });
-  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
-  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW }), 11);
-  const after = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW, stagingCounts: { [NEW_TRAIN_WORKFLOW]: 1 }, missing: [TRAIN_WORKFLOW] });
-  assert.equal(await after.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11, 'PR-β 后旧文件 404 同样跳过');
+// 托管端口对不存在的文件抛 actions_github_404（只带 status）：按没有运行算，未确认；非 404 的错误照抛；多于一条是歧义。
+test('readTrainStagingRun：文件不存在或没有运行是未确认，多于一条是歧义，500 照抛', async () => {
+  for (const options of [{ missing: [TRAIN_WORKFLOW] }, { stagingCounts: { [TRAIN_WORKFLOW]: 0 } }, { stagingCounts: { [TRAIN_WORKFLOW]: 2 } }])
+    await assert.rejects(actionsTrainPort(options).port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }),
+      { code: 'train_run_unconfirmed' }, JSON.stringify(options));
   const broken = createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
     privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no App request expected'),
     actionsRequest: async () => { throw Object.assign(new Error('actions_github_500'), { status: 500 }); } });
   await assert.rejects(broken.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), /actions_github_500/);
-});
-
-test('双认：新旧文件各 1 条运行时判歧义（train_run_unconfirmed）', async () => {
-  const { port } = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW, stagingCounts: { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 1 } });
-  await assert.rejects(port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' });
-  await assert.rejects(port.readTrainStagingRun({ testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' });
 });
 
 // 辛③ 名单隐藏那一支（readRuleBypass）：GitHub 只给能编辑规则集的调用者看 bypass 名单，隐藏时 current_user_can_bypass
@@ -737,7 +714,7 @@ test('H-a 带条件列表空转滞后时，从该 head 的检查运行找到运�
 test('H-b 两路都有时取 run_number 大的；别的工作流的运行不收', async () => {
   const { port } = headJobsPort({
     listRuns: [runRow(5, 2)],
-    runs: { 9: runRow(9, 5), 11: runRow(11, 9, { path: '.github/workflows/clued-required-tests.yml' }) },
+    runs: { 9: runRow(9, 5), 11: runRow(11, 9, { path: '.github/workflows/whimwren-required-tests.yml' }) },
     jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'failure')] },
       9: { total_count: 1, jobs: [jobRow(9, 'gitleaks', 'success')] } },
   });

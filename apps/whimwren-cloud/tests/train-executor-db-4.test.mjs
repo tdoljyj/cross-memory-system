@@ -290,7 +290,7 @@ async function stageRouted(d, hx, item, { stagingRef = null, refusedRef = null }
   const acquired = await d.command(hx, 'batch_acquire', { batchId: batch.batchId });
   const run = ref => ({ testSha, platform: 'linux', policyVersion: batch.policyVersion, runId: 8000 + item.pr, checkName: 'fixture-linux',
     checkRunId: 18000 + item.pr, appId: 15368, actorId: 501, attempt: 1, event: 'push', ref,
-    workflow: '.github/workflows/clued-required-tests.yml' });
+    workflow: '.github/workflows/whimwren-required-tests.yml' });
   return { batchId: batch.batchId, baseSha, testSha, handle: batchOf(acquired), prepared, refused, run };
 }
 

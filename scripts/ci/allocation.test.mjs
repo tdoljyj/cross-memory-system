@@ -103,23 +103,20 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
   const { workflowJobs, workflowTriggers } = await import('./whimwren-work-admission.mjs');
   const { REQUIRED_RUNS_ON } = await allocation();
   // Whimwren 改名 B7-1c-a：暂存分支读侧新旧都认（旧 whimwren-train/* 与新 whimwren-train/* 都触发、都落托管），写侧不动。
-  const placeRoute = "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/whimwren-train/staging-hosted'"
-    + " || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
+  const placeRoute = "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
     + ` && 'ubuntu-slim' || fromJSON('${JSON.stringify(REQUIRED_RUNS_ON.linux.node)}') }}`;
-  assert.equal(placeRoute, "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/whimwren-train/staging-hosted'"
-    + " || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
+  assert.equal(placeRoute, "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
     + " && 'ubuntu-slim' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}");
   for (const file of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
     const triggers = workflowTriggers(text);
     assert.doesNotMatch(triggers, /pull_request|workflow_dispatch|schedule|workflow_run/, `${file}：开一个 PR，它的 head 上不跑重套件`);
     assert.equal(triggers, 'on:\n  push:\n    branches: [main, whimwren-train/staging, whimwren-train/staging-hosted]', file);
-    // 并发组：旧前缀照旧 startsWith，新前缀显式枚举两个值——不写 startsWith(refs/heads/whimwren-train/)，否则
+    // 并发组：显式枚举两个值——不写 startsWith(refs/heads/whimwren-train/)，否则
     // whimwren-train/staging.tmp 也进并发组，与 ci-required-selection.test.mjs 的口径冲突。
-    assert.ok(text.includes("  group: ${{ github.workflow }}-${{ ((startsWith(github.ref, 'refs/heads/whimwren-train/')"
-      + " || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
-      + " && github.sha) || github.ref }}\n"), `${file}：四个暂存引用都按 S 提交分并发组（新前缀显式枚举两个值）`);
-    assert.doesNotMatch(text, /startsWith\(github\.ref, 'refs\/heads\/whimwren-train\/'\)/, `${file}：新前缀不写前缀匹配`);
+    assert.ok(text.includes("  group: ${{ github.workflow }}-${{ ((github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
+      + " && github.sha) || github.ref }}\n"), `${file}：两个暂存引用都按 S 提交分并发组（显式枚举）`);
+    assert.doesNotMatch(text, /startsWith\(github\.ref, 'refs\/heads\/whimwren-train\/'\)/, `${file}：不写前缀匹配`);
     assert.doesNotMatch(text, /CI_HEALTH_GITHUB_TOKEN|WHIMWREN_RUNNERS_READ_TOKEN/, `${file}：place 不再读 runner，不带这个 secret`);
     const jobs = workflowJobs(text);
     assert.ok(!jobs.some((job) => job.name === 'admission-gate'), `${file}：不再有等节点准入的门作业`);
@@ -190,27 +187,21 @@ test('缺陷 216 暂存上每个必需名只由 whimwren-required-tests* 的汇�
 // 红并派发一拍列车；main 推送不 fail-fast（保留完整报告）。派发权限只给汇总作业：它不检出、不跑候选代码；分片作业跑候选代码，没有
 // actions 权限。修前红：四个矩阵都写死 fail-fast: false，汇总作业 permissions: {}、没有派发步骤。
 // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：两份重套件工作流里凡是认暂存引用的条件，都是同一个两引用表达式。
-// Whimwren 改名 B7-1c-a：认暂存引用的条件从两引用（whimwren-train/*）扩成四引用（加 whimwren-train/staging 与 staging-hosted）。
-const STAGING_REFS = "(github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted'"
-  + " || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted')";
-const STAGING_REFS_SHELL = '{ [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]'
-  + ' || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }';
+const STAGING_REFS = "(github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted')";
+const STAGING_REFS_SHELL = '{ [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }';
 
-test('托管兜底⑥工作流：两份重套件工作流里没有只认 whimwren-train/staging 一个引用的条件，fail-fast、确认终结红、叫醒一拍、终结红标注全是四引用表达式', () => {
+test('托管兜底⑥工作流：两份重套件工作流里没有只认 whimwren-train/staging 一个引用的条件，fail-fast、确认终结红、叫醒一拍、终结红标注全是两引用表达式', () => {
   for (const file of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
     const single = text.split("github.ref == 'refs/heads/whimwren-train/staging'").length - 1;
     const both = text.split(STAGING_REFS).length - 1;
-    assert.ok(both > 0, `${file}：有四引用表达式`);
-    assert.equal(single, both, `${file}：每处认 staging 的表达式条件都同时认 staging-hosted 与两个新名`);
+    assert.ok(both > 0, `${file}：有两引用表达式`);
+    assert.equal(single, both, `${file}：每处认 staging 的表达式条件都同时认 staging-hosted`);
     const shellSingle = text.split('[ "$GITHUB_REF" = refs/heads/whimwren-train/staging ]').length - 1;
     const shellBoth = text.split(STAGING_REFS_SHELL).length - 1;
-    assert.ok(shellBoth > 0, `${file}：终结红标注认四个暂存引用`);
-    assert.equal(shellSingle, shellBoth, `${file}：每处认 staging 的 shell 条件都同时认 staging-hosted 与两个新名`);
+    assert.ok(shellBoth > 0, `${file}：终结红标注认两个暂存引用`);
+    assert.equal(shellSingle, shellBoth, `${file}：每处认 staging 的 shell 条件都同时认 staging-hosted`);
     assert.doesNotMatch(text, /staging-hosted 不 fail-fast/, `${file}：注释不再说 staging-hosted 不 fail-fast`);
-    // 旧的两引用表达式（以旧 staging-hosted 引用收尾）一处都不许留：否则有一处条件只认旧名。
-    assert.ok(!text.includes("refs/heads/whimwren-train/staging-hosted')"), `${file}：没有只认旧两个引用的两引用表达式`);
-    assert.ok(!text.includes('[ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }'), `${file}：没有只认旧两个引用的 shell 两引用表达式`);
   }
 });
 
@@ -263,9 +254,10 @@ test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍�
 
 // C2（任务 a4980576，PLAN-s6v3-ding-followup-20261130 第 3 节）：main 推送时 place 按同一提交在暂存引用上的运行判 run。
 // 夹具是丁′ 形状的作业表（place 加各必需名字），GitHub 回复由下面的假 fetch 按 URL 给出，分支过滤照 GitHub 的语义执行。
-// 夹具是改名前录下的运行记录，读进来时换成现在的工作流文件名和登录名；分支名仍是当时的。
+// 夹具是改名前录下的运行记录，读进来时换成现在的工作流文件名、登录名和分支名。
 const STAGING_FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/fixtures/place-staging-run-ding.json'), 'utf8')
-  .replaceAll('clued-required-tests', 'whimwren-required-tests').replaceAll('clued-admission', 'whimwren-admission'));
+  .replaceAll('clued-required-tests', 'whimwren-required-tests').replaceAll('clued-admission', 'whimwren-admission')
+  .replaceAll('clued-train/', 'whimwren-train/'));
 const TRAIN_BOT = { login: 'whimwren-ci-checks-turing-20261018[bot]', type: 'Bot' };
 const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
 // stagingRun 改暂存那次运行（返回 null 即它不存在），jobs 改它的作业表；routes 可按读哪一步换回复。

@@ -270,7 +270,7 @@ async function stageLinuxOnly(d, hx, items, { baseSha = d.sha('base') } = {}) {
   assert.equal((await d.command(hx, 'staging_send', handle)).stagingState, 'sent');
   const run = { testSha, platform: 'linux', policyVersion: batch.policyVersion, runId: 7000 + items[0].pr, checkName: 'fixture-linux',
     checkRunId: 17000 + items[0].pr, appId: 15368, actorId: 501, attempt: 1, event: 'push', ref: 'refs/heads/whimwren-train/staging',
-    workflow: '.github/workflows/clued-required-tests.yml' };
+    workflow: '.github/workflows/whimwren-required-tests.yml' };
   const published = await d.command(hx, 'staging_publish', { ...handle,
     observation: { testSha, generationRefOid, evidence_digest: d.digest(JSON.stringify([run])) } });
   assert.equal(published.state, 'waiting_checks', JSON.stringify(published));
