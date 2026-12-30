@@ -326,7 +326,7 @@ begin
     run_platform:=run->>'platform'; run_workflow:=run->>'workflow';
     if run->>'testSha' is distinct from batch.test_sha or run->>'policyVersion' is distinct from batch.policy_version
       or run->'attempt' is distinct from '1'::jsonb or run->'appId' is distinct from '15368'::jsonb
-      or run->>'event' is distinct from 'push' or run->>'ref' is distinct from 'refs/heads/clued-train/staging'
+      or run->>'event' is distinct from 'push' or run->>'ref' is distinct from 'refs/heads/whimwren-train/staging'
       or run->>'actorId' is distinct from cfg->>'staging_actor_id'
       or run_workflow is distinct from (case run_platform when 'linux' then '.github/workflows/clued-required-tests.yml'
         when 'windows' then '.github/workflows/clued-required-tests-windows.yml' end)

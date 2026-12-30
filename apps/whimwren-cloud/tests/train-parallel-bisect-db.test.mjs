@@ -339,7 +339,7 @@ async function stageChild(d, hx, child, label, runBase) {
   assert.equal((await d.command(hx, 'staging_send', handle)).stagingState, 'sent');
   const runs = ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: runBase + i,
     checkName: `fixture-${platform}`, checkRunId: runBase + 500 + i, appId: 15368, actorId: 501, attempt: 1,
-    event: 'push', ref: 'refs/heads/clued-train/staging', workflow: TRAIN_STAGING_WORKFLOWS[platform] }));
+    event: 'push', ref: 'refs/heads/whimwren-train/staging', workflow: TRAIN_STAGING_WORKFLOWS[platform] }));
   const observation = { testSha, generationRefOid, evidence_digest: d.digest(JSON.stringify(runs)) };
   assert.equal((await d.command(hx, 'staging_publish', { ...handle, observation })).state, 'waiting_checks');
   const again = await d.command(hx, 'batch_acquire', { batchId: child.batchId });

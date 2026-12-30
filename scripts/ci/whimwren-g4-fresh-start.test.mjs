@@ -44,11 +44,11 @@ test('freshness requires an empty container and volume inventory, including unla
 
 test('verify and cleanup reject a changed checkout, incomplete prepare or unrelated tracked edit', () => {
   const marker = { prepared: true, checkout_sha: env.GITHUB_SHA };
-  const state = { head: env.GITHUB_SHA, dirty: ' M apps/clued-cloud/supabase/config.toml\n' };
+  const state = { head: env.GITHUB_SHA, dirty: ' M apps/whimwren-cloud/supabase/config.toml\n' };
   assert.doesNotThrow(() => verifySourceState(marker, state));
   assert.throws(() => verifySourceState(marker, { ...state, head: 'b'.repeat(40) }));
   assert.throws(() => verifySourceState({ ...marker, prepared: false }, state));
-  assert.throws(() => verifySourceState(marker, { ...state, dirty: state.dirty + ' M apps/clued-cloud/worker/index.ts' }));
+  assert.throws(() => verifySourceState(marker, { ...state, dirty: state.dirty + ' M apps/whimwren-cloud/worker/index.ts' }));
 });
 
 test('the database must be the exact labelled project container and its own named volume', () => {
@@ -72,8 +72,7 @@ test('unknown identity, project template, port set or enabled seed never qualifi
 });
 
 test('the real committed configuration retains its commented seed section and all unrelated settings', () => {
-  // Whimwren 改名 B5-T1 过渡：已提交的配置在检出里实际的应用目录下（apps/whimwren-cloud 在则用它）。
-  const source = fs.readFileSync(fixtureFile(cloudPathIn(testRepoRoot() || fileURLToPath(new URL('../../', import.meta.url)), 'apps/clued-cloud/supabase/config.toml')), 'utf8');
+  const source = fs.readFileSync(fixtureFile(cloudPathIn(testRepoRoot() || fileURLToPath(new URL('../../', import.meta.url)), 'apps/whimwren-cloud/supabase/config.toml')), 'utf8');
   const actual = freshConfig(source, env);
   assert.match(actual, /project_id = "whimwren-g4-100-1"/);
   assert.match(actual, /major_version = 17/);
@@ -107,7 +106,7 @@ test('migration source digest detects changed bytes, rejects invalid and duplica
 
 function workflowFixture(run, attempt = 1) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-g4-flow-test-'));
-  const app = path.join(root, 'apps/clued-cloud/supabase');
+  const app = path.join(root, 'apps/whimwren-cloud/supabase');
   fs.mkdirSync(path.join(app, 'migrations'), { recursive: true });
   fs.writeFileSync(path.join(app, 'config.toml'), config);
   fs.writeFileSync(path.join(app, 'migrations/202608230001_first.sql'), 'select 1;\n');
@@ -118,7 +117,7 @@ function workflowFixture(run, attempt = 1) {
     applyMigrations: (checkout) => { calls.push(['apply-migrations', checkout]); },
     portPolicy: () => ({ ephemeral: [32768, 60999], reserved: [] }), git: (verb, ref) => {
     if (verb === 'show') return config;
-    if (verb === 'status') return fs.readFileSync(path.join(app, 'config.toml'), 'utf8') === config ? '' : ' M apps/clued-cloud/supabase/config.toml';
+    if (verb === 'status') return fs.readFileSync(path.join(app, 'config.toml'), 'utf8') === config ? '' : ' M apps/whimwren-cloud/supabase/config.toml';
     return ref === 'HEAD' ? e.GITHUB_SHA : root;
   }, docker: (...args) => {
     calls.push(args);

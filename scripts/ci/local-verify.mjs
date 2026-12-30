@@ -104,7 +104,7 @@ import { cacheRoot as depsLibrary, install as installDeps, npmCommand, runNpm } 
 import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RUN_NEEDS, YIELD_TIMEOUT_MS,
   cpuTimeDeltas } from './local-suite-capacity.mjs';
 import { localVerifyEnv, TEST_ENV_VERSION, testEnv } from './test-env.mjs';
-import { CLOUD_APP_DIRS, cloudAppPath, cloudPathIn } from './cloud-app.mjs';
+import { CLOUD_APP, cloudAppPath, cloudPathIn } from './cloud-app.mjs';
 
 export { HOST_KEEPS, RUN_NEEDS };
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
@@ -119,8 +119,6 @@ const CLOCK_FILES = ['scripts/ci/test-clock-scan.mjs', 'scripts/ci/test-clock-gu
 // cloud-app.mjs：B5-T1 起选择器导入它（应用目录新旧都认）；之前的 main 没有。
 const OPTIONAL_SELECTOR_FILES = new Set(['scripts/ci/test-env.mjs', ...CLOCK_FILES, 'scripts/ci/ci-shard-seconds.json', 'scripts/ci/cloud-app.mjs']);
 const SELECTOR_FILES = [SELECTOR, ...OPTIONAL_SELECTOR_FILES, 'scripts/ci/ci-test-failures-reporter.mjs'];
-// B5-T1 过渡：应用目录按检出里实际的位置（cloud-app.mjs，先 apps/whimwren-cloud 后 apps/clued-cloud）；APP 只用在说明文字里。
-const APP = 'apps/clued-cloud';
 // mechanical-outputs links the store into its throwaway worktree (component-version-integration.py): it never installs here.
 export const NEEDS_APP_DEPENDENCIES = new Set(['whimwren-cloud', 'production-schema', 'mechanical-outputs', 'fleet-contract']);
 // GitHub's branches and tags, fetched under these prefixes (the repository's
@@ -1046,7 +1044,7 @@ export function linkDependencies(link, target, platform = process.platform) {
 // A worktree of commit with nothing but its files (and the dependency link):
 // reused for the same commit, made again when it is broken.
 function cleanWorktree(dir) {
-  git(['clean', '-ffdqx', ...CLOUD_APP_DIRS.flatMap((app) => ['-e', `/${app}/node_modules`])], { cwd: dir });
+  git(['clean', '-ffdqx', '-e', `/${CLOUD_APP}/node_modules`], { cwd: dir });
 }
 const commonDir = (dir) => {
   const found = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dir, allowFail: true });
@@ -1073,11 +1071,9 @@ export function worktree(root, commit, home, { owner = null } = {}) {
   if (valid) {
     git(['checkout', '--quiet', '--detach', '--force', commit], { cwd: dir });
   } else {
-    for (const app of CLOUD_APP_DIRS) {
-      try {
-        removeLink(path.join(dir, app, 'node_modules'));
-      } catch { /* none */ }
-    }
+    try {
+      removeLink(path.join(dir, CLOUD_APP, 'node_modules'));
+    } catch { /* none */ }
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     // --force also takes over this path when git still lists it but it is gone;
@@ -1092,11 +1088,9 @@ export function worktree(root, commit, home, { owner = null } = {}) {
 
 // A run's own worktree is removed when the run is done.
 export function dropWorktree(root, dir, home) {
-  for (const app of CLOUD_APP_DIRS) {
-    try {
-      removeLink(path.join(dir, app, 'node_modules'));
-    } catch { /* none */ }
-  }
+  try {
+    removeLink(path.join(dir, CLOUD_APP, 'node_modules'));
+  } catch { /* none */ }
   withLock(home, `git-${repositoryKey(root)}`, () => git(['worktree', 'remove', '--force', dir], { cwd: root, allowFail: true }),
     { what: 'the repository (removing a worktree)' });
   fs.rmSync(dir, { recursive: true, force: true });
@@ -1202,7 +1196,7 @@ function dependencyLibrary(env, home) {
 export function ensureAppDependencies(dir, home, { rebuild, log = console.log, run = null, npm = runNpm, env = process.env }) {
   const app = cloudAppPath(dir);
   const read = (file) => (fs.existsSync(path.join(app, file)) ? fs.readFileSync(path.join(app, file)) : null);
-  if (!read('package.json') || !read('package-lock.json')) throw new Error(`${APP} has no package.json or package-lock.json`);
+  if (!read('package.json') || !read('package-lock.json')) throw new Error(`${CLOUD_APP} has no package.json or package-lock.json`);
   const key = dependencyKey({ lock: read('package-lock.json'), packageJson: read('package.json'), npmrc: read('.npmrc') ?? '' });
   const store = path.join(home, 'node_modules');
   const ready = path.join(store, key);
@@ -1216,7 +1210,7 @@ export function ensureAppDependencies(dir, home, { rebuild, log = console.log, r
     const lacking = fs.existsSync(path.join(ready, 'complete')) ? missingDependencies(ready) : [];
     if (lacking.length) {
       // marked complete but not: set aside like a pruned store, then installed again
-      log(`local-verify: the ${APP} dependency store ${key} is marked complete but lacks ${lacking.join(', ')}; installing it again`);
+      log(`local-verify: the ${CLOUD_APP} dependency store ${key} is marked complete but lacks ${lacking.join(', ')}; installing it again`);
       renameRetrying(ready, `${ready}.deleting`);
       fs.rmSync(`${ready}.deleting`, { recursive: true, force: true });
     }
@@ -1227,7 +1221,7 @@ export function ensureAppDependencies(dir, home, { rebuild, log = console.log, r
       }
       try {
         // as CI does (ci-deps.mjs): offline from the npm cache, which is prepared (the only networked step) when it lacks a package
-        log(`local-verify: installing ${APP} dependencies (${key})`);
+        log(`local-verify: installing ${CLOUD_APP} dependencies (${key})`);
         installDeps(temporary, { cache: dependencyLibrary(env, home), run: npm, log });
         // the embedded PostgreSQL package is rebuilt before the store is complete: once complete it is only read
         // (a rebuild in place would replace binaries that another run's tests are running)
@@ -1236,7 +1230,7 @@ export function ensureAppDependencies(dir, home, { rebuild, log = console.log, r
           fs.writeFileSync(path.join(temporary, 'rebuilt'), '');
         }
         const absent = missingDependencies(temporary);
-        if (absent.length) throw new Error(`installing ${APP} dependencies (${key}) left out ${absent.join(', ')}: cannot verify`);
+        if (absent.length) throw new Error(`installing ${CLOUD_APP} dependencies (${key}) left out ${absent.join(', ')}: cannot verify`);
         fs.writeFileSync(path.join(temporary, 'complete'), '');
         renameRetrying(temporary, ready);
       } finally {
@@ -1250,7 +1244,7 @@ export function ensureAppDependencies(dir, home, { rebuild, log = console.log, r
     }
     fs.utimesSync(ready, new Date(), new Date());
     if (run && !run.run.deps.includes(key)) run.update({ deps: [...run.run.deps, key] });
-  }, { what: `the ${APP} dependencies ${key} being installed`, log });
+  }, { what: `the ${CLOUD_APP} dependencies ${key} being installed`, log });
   pruneDependencyStores(home, { keep: key });
   linkDependencies(path.join(app, 'node_modules'), path.join(ready, 'node_modules'));
   return key;
@@ -1297,13 +1291,9 @@ export function pruneDependencyStores(home, { keep = null, alive = processAlive,
 
 // The dependency key of the application at a commit, read without a worktree.
 function dependencyKeyAt(root, commit) {
-  // B5-T1 过渡：那个提交里的应用在新位置或旧位置（先新后旧）。
   const show = (file) => {
-    for (const app of CLOUD_APP_DIRS) {
-      const result = spawnSync('git', ['show', `${commit}:${app}/${file}`], { cwd: root, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-      if (result.status === 0) return result.stdout;
-    }
-    return null;
+    const result = spawnSync('git', ['show', `${commit}:${CLOUD_APP}/${file}`], { cwd: root, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+    return result.status === 0 ? result.stdout : null;
   };
   const packageJson = show('package.json');
   const lock = show('package-lock.json');

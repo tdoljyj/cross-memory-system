@@ -119,7 +119,7 @@ test('a newly applied migration may have a generated production version only whe
   state.migrationSources = { ...state.migrationSources,
     '20260925120000_followup.sql': 'select 1;' };
   state.changedPaths = [{ status: 'A', path:
-    'apps/clued-cloud/supabase/migrations/20260925120000_followup.sql' }];
+    'apps/whimwren-cloud/supabase/migrations/20260925120000_followup.sql' }];
   state.history.push({ version: '20260923060000', name: 'followup',
     statements: ['select 1;\r\n'] });
   assert.deepEqual(verifyReleaseState(state), []);
@@ -131,7 +131,7 @@ test('migration history may omit exactly one terminal LF recorded by the migrati
   state.migrationSources = { ...state.migrationSources,
     '20260925120000_followup.sql': 'select 1;\n' };
   state.changedPaths = [{ status: 'A', path:
-    'apps/clued-cloud/supabase/migrations/20260925120000_followup.sql' }];
+    'apps/whimwren-cloud/supabase/migrations/20260925120000_followup.sql' }];
   state.history.push({ version: '20260923060000', name: 'followup',
     statements: ['select 1;'] });
   assert.deepEqual(verifyReleaseState(state), []);
@@ -159,41 +159,19 @@ test('frontier 定义检查放行 whimwren_private 与旧名 clued_private 两�
 test('release refuses changed historical migrations and the old frontier selector', () => {
   const state = healthy();
   state.changedPaths = [{ status: 'M', path:
-    'apps/clued-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql' }];
+    'apps/whimwren-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql' }];
   state.frontierDefinition = 'select old_unique_now_task()';
   assert.deepEqual(verifyReleaseState(state), [
-    'historical_migration_changed:apps/clued-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql',
+    'historical_migration_changed:apps/whimwren-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql',
     'frontier_uses_old_selector',
   ]);
-});
-
-// Whimwren 改名 B5-M：迁移目录从 apps/clued-cloud 原样挪到 apps/whimwren-cloud。基线在挪动之前时，同名 R100 挪动
-// 不算改了历史迁移；新位置上的修改、挪动时顺带改了内容、新位置上的新迁移各按原规则判。
-test('B5-M：迁移目录原样挪到新位置不算改动历史迁移，新位置上的改动照旧判', () => {
-  const old = 'apps/clued-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql';
-  const moved = 'apps/whimwren-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql';
-  const state = healthy();
-  state.changedPaths = [{ status: 'R100', from: old, path: moved }];
-  assert.deepEqual(verifyReleaseState(state), []);
-  for (const changed of [{ status: 'R097', from: old, path: moved }, { status: 'M', path: moved },
-    { status: 'R100', from: old, path: 'apps/whimwren-cloud/supabase/migrations/20260924110001_renamed.sql' }]) {
-    const refused = healthy();
-    refused.changedPaths = [changed];
-    assert.deepEqual(verifyReleaseState(refused), [`historical_migration_changed:${changed.path}`], JSON.stringify(changed));
-  }
-  const added = healthy();
-  added.migrationFiles = [...added.migrationFiles, '20260925120000_followup.sql'];
-  added.migrationSources = { ...added.migrationSources, '20260925120000_followup.sql': 'select 1;' };
-  added.changedPaths = [{ status: 'A', path: 'apps/whimwren-cloud/supabase/migrations/20260925120000_followup.sql' }];
-  added.history.push({ version: '20260923060000', name: 'followup', statements: ['select 1;'] });
-  assert.deepEqual(verifyReleaseState(added), []);
 });
 
 test('release CLI checks projection state before and after deployment', async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'release-gate-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const root = path.join(temp, 'repo');
-  const app = path.join(root, 'apps/clued-cloud');
+  const app = path.join(root, 'apps/whimwren-cloud');
   const scripts = path.join(app, 'scripts');
   const migrations = path.join(app, 'supabase/migrations');
   const ledger = path.join(app, 'supabase/ledger');
@@ -3501,14 +3479,14 @@ test('pre-deploy 的脏树判定把全部未跟踪路径带进错误信息', asy
   git('init', '-b', 'main');
   await writeFile(path.join(temp, 'tracked.txt'), 'x\n');
   // 应用目录里已跟踪的文件：git 才不会把整个未跟踪目录折叠成 apps/，路径才和生产上一样完整。
-  await mkdir(path.join(temp, 'apps/clued-cloud'), { recursive: true });
-  await writeFile(path.join(temp, 'apps/clued-cloud/tracked.mjs'), 'x\n');
-  git('add', 'tracked.txt', 'apps/clued-cloud/tracked.mjs');
+  await mkdir(path.join(temp, 'apps/whimwren-cloud'), { recursive: true });
+  await writeFile(path.join(temp, 'apps/whimwren-cloud/tracked.mjs'), 'x\n');
+  git('add', 'tracked.txt', 'apps/whimwren-cloud/tracked.mjs');
   git('commit', '-qm', 'fixture');
   assert.equal(requireCleanWorktree(temp), null, '干净检出放行');
   // 一个未跟踪目录（生产上撞到的构建缓存）和一个未跟踪文件：两条都要列，一条都不截断。
-  await mkdir(path.join(temp, 'apps/clued-cloud/.vinext/cache'), { recursive: true });
-  await writeFile(path.join(temp, 'apps/clued-cloud/.vinext/cache/probe'), 'cache\n');
+  await mkdir(path.join(temp, 'apps/whimwren-cloud/.vinext/cache'), { recursive: true });
+  await writeFile(path.join(temp, 'apps/whimwren-cloud/.vinext/cache/probe'), 'cache\n');
   await writeFile(path.join(temp, 'stray.txt'), 'x\n');
   let failure = null;
   try {
@@ -3518,7 +3496,7 @@ test('pre-deploy 的脏树判定把全部未跟踪路径带进错误信息', asy
   }
   assert.ok(failure, '脏树要报错');
   assert.match(failure.message, /^source_worktree_dirty: /);
-  for (const name of ['apps/clued-cloud/.vinext/', 'stray.txt']) {
+  for (const name of ['apps/whimwren-cloud/.vinext/', 'stray.txt']) {
     assert.ok(failure.message.includes(name), `${name} 未出现在 ${failure.message}`);
   }
 });
@@ -3536,9 +3514,9 @@ test('应用 .gitignore 忽略 vinext 构建缓存', () => {
 // 目标在生产上就落空了。判定改成“单行即放行”，抽成导出函数，这条用例走在 main() 用的同一个函数上。
 test('门的 reason 生成原样放行带路径的单行消息，只把多行消息降级', async () => {
   const { failureReason } = await import('../scripts/production-release-gate.mjs');
-  const dirty = 'source_worktree_dirty: apps/clued-cloud/.vinext/, stray.txt';
+  const dirty = 'source_worktree_dirty: apps/whimwren-cloud/.vinext/, stray.txt';
   assert.equal(failureReason(new Error(dirty)), dirty, '单行消息要原样放行，不被降级');
-  const quoted = 'source_worktree_dirty: apps/clued-cloud/.vinext/, "有 空格 的 目录/x.txt"';
+  const quoted = 'source_worktree_dirty: apps/whimwren-cloud/.vinext/, "有 空格 的 目录/x.txt"';
   assert.equal(failureReason(new Error(quoted)), quoted, '引号与空格同样原样放行');
   assert.equal(failureReason(new Error('找不到路径\n第二行')), 'production_release_blocked:unexpected_error',
     '多行消息仍降级成一行');

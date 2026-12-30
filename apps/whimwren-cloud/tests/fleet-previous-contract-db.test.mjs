@@ -11,22 +11,6 @@ import { fileURLToPath } from 'node:url';
 import * as previousCheck from '../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 import { removeTestDirectory } from './cluster-cleanup.mjs';
 
-const { migrationTreeDigest, previousContractCheck } = previousCheck;
-const CONTRACT_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
-const root = fileURLToPath(new URL('../../../', import.meta.url));
-const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
-const head = () => git(['rev-parse', '--verify', 'HEAD^{commit}']);
-// The replay reports the contract file where the sealed tag's tree has it: a tag sealed before the
-// B5 move (apps/clued-cloud to apps/whimwren-cloud) still names the old directory.
-function contractFileAt(commit) {
-  for (const file of [CONTRACT_FILE, CONTRACT_FILE.replace(/^apps\/whimwren-cloud\//, 'apps/clued-cloud/')]) {
-    try {
-      git(['cat-file', '-e', `${commit}:${file}`], { stdio: ['ignore', 'pipe', 'ignore'] });
-      return file;
-    } catch { /* not at this path in that commit */ }
-  }
-  throw new Error(`no fleet-node-contract-db.test.mjs at ${commit}`);
-}
 function latestSealed() {
   const tag = git(['describe', '--tags', '--abbrev=0', '--match', 'fleet-node-g*', '--match', 'fleet-node-v*', 'HEAD']);
   return { tag, commit: git(['rev-parse', '--verify', `${tag}^{commit}`]) };
@@ -55,21 +39,20 @@ test('the latest sealed generation\'s node contract replays against this tree, z
   const previous = latestSealed();
   const result = await previousContractCheck({ root, commit, previous: { commit: previous.commit } });
   assert.deepEqual(result, { status: 'PASS', commit, previousCommit: previous.commit, migrationsSha256: migrationTreeDigest(commit, root),
-    files: [contractFileAt(previous.commit)] }, previous.tag);
+    files: [CONTRACT_FILE] }, previous.tag);
 });
 
 // Task 2027641b: the candidate's fixture imported a helper new in scripts/ci, and the replay tree did not have it (ERR_MODULE_NOT_FOUND).
 test('a repository file the fixture needs and the previous commit lacks goes into the replay; one it has stays the previous one', async () => {
-  const appDir = previousCheck.appDirAt(head(), root);
-  const fixtureFile = `${appDir}/tests/fleet-node-contract-fixture.mjs`;
+  const fixtureFile = 'apps/whimwren-cloud/tests/fleet-node-contract-fixture.mjs';
   const fixture = git(['show', `${head()}:${fixtureFile}`]);
   const candidate = await commitWriting(head(), {
     [fixtureFile]: `import '../../../scripts/ci/replay-new-helper.mjs';\nimport '../../../scripts/ci/test-clock-guard.mjs';\n${fixture}\n`,
     'scripts/ci/replay-new-helper.mjs': "import './replay-new-inner.mjs';\nimport './test-clock-guard.mjs';\n",
     'scripts/ci/replay-new-inner.mjs': 'export {};\n',
   });
-  const { files } = await previousCheck.contractFixtureClosure(candidate, appDir, { commit: head(), appDir }, { cwd: root, maxBuffer: 1 << 26 });
-  assert.deepEqual(files.filter(file => !file.startsWith(`${appDir}/tests/`)),
+  const { files } = await previousCheck.contractFixtureClosure(candidate, { commit: head() }, { cwd: root, maxBuffer: 1 << 26 });
+  assert.deepEqual(files.filter(file => !file.startsWith('apps/whimwren-cloud/tests/')),
     ['scripts/ci/replay-new-helper.mjs', 'scripts/ci/replay-new-inner.mjs']);
 });
 

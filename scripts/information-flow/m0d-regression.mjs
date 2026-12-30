@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const cloudRoot = path.join(repoRoot, 'apps/clued-cloud');
+const cloudRoot = path.join(repoRoot, 'apps/whimwren-cloud');
 const { values: args } = parseArgs({ options: {
   out: { type: 'string' }, 'pg-user': { type: 'string' }, 'supabase-bin': { type: 'string' },
   'mcp-url': { type: 'string' }, 'e2e-evidence': { type: 'string' }, only: { type: 'string' },

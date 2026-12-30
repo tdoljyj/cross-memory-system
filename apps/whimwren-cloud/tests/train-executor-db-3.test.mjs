@@ -126,7 +126,7 @@ async function productionStage(p, item, { policyVersion = 'merge-train-v2/1' } =
   return { call, batchId: batch.batchId, testSha, policyVersion, generationRefOid, handle, acquired,
     runs: ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: 910 + i,
       checkName: `fixture-${platform}`, checkRunId: 1910 + i, appId: 15368, actorId: 337003645, attempt: 1, event: 'push',
-      ref: 'refs/heads/clued-train/staging',
+      ref: 'refs/heads/whimwren-train/staging',
       workflow: platform === 'linux' ? '.github/workflows/clued-required-tests.yml' : '.github/workflows/clued-required-tests-windows.yml' })) };
 }
 

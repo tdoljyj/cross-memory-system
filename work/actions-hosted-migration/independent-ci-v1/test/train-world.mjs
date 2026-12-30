@@ -154,11 +154,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const drafts = new Set(), comments = new Map(), threads = new Map(), queued = [...members];
   // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
   // Whimwren 改名 B7-1e：staging / stagingHosted 是列车这一版写的两条暂存引用（新名 whimwren-train/staging(-hosted)）；
-  // stagingLegacy / stagingHostedLegacy 是旧名 clued-train/staging(-hosted)，起点都不存在（改名前开的批才在上面）。
-  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID, stagingLegacy: ABSENT_OID,
-    stagingHostedLegacy: ABSENT_OID }
-    : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID, stagingLegacy: ABSENT_OID,
-      stagingHostedLegacy: ABSENT_OID };
+  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID }
+    : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head, salt = '') => {
     const s = sha('merge ' + base + ' ' + head + salt);
@@ -181,14 +178,13 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const recordedFlaky = new Set();
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
-  // 托管兜底：每个 S 推在哪条列车分支上（Actions 运行的 head_branch），缺省 clued-train/staging。
+  // 托管兜底：每个 S 推在哪条列车分支上（Actions 运行的 head_branch），缺省 whimwren-train/staging。
   const branchOf = new Map();
-  // Whimwren 改名 B7-1d：新旧两套暂存引用各记各的引用值；推送按角色记（节点那条进 effects.staging，托管那条进 hostedPushes），
+  // 两条暂存引用各记各的引用值；推送按角色记（节点那条进 effects.staging，托管那条进 hostedPushes），
   // stagingPushes 按完整引用名单记。
-  const STAGING_KEYS = { 'refs/heads/whimwren-train/staging': 'staging', 'refs/heads/whimwren-train/staging-hosted': 'stagingHosted',
-    'refs/heads/clued-train/staging': 'stagingLegacy', 'refs/heads/clued-train/staging-hosted': 'stagingHostedLegacy' };
+  const STAGING_KEYS = { 'refs/heads/whimwren-train/staging': 'staging', 'refs/heads/whimwren-train/staging-hosted': 'stagingHosted' };
   const BRANCH_OF_KEY = Object.fromEntries(Object.entries(STAGING_KEYS).map(([ref, key]) => [key, ref.slice('refs/heads/'.length)]));
-  const HOSTED_KEYS = new Set(['stagingHosted', 'stagingHostedLegacy']);
+  const HOSTED_KEYS = new Set(['stagingHosted']);
   const stagingPushes = [];
   const pushStaging = (key, testSha) => {
     refs[key] = testSha;
@@ -200,7 +196,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   let flakyReady = false;
   let lagging = false;
 
-  // GitHub Actions starts the required runs on clued-train/staging: the four project checks start in progress, one Actions run per
+  // GitHub Actions starts the required runs on whimwren-train/staging: the four project checks start in progress, one Actions run per
   // platform. Nothing of the seal's App is on S (nobody ever publishes the seal).
   function startRuns(testSha) {
     if (runsNeverCreated) { checks.set(testSha, []); return {}; }
@@ -269,9 +265,9 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       if (memberHead) return { sha: s, tree: sha('tree ' + s), parents: [], message: headMessages[memberHead.pr] };
       const c = commits.get(s); if (!c) throw Object.assign(new Error('404'), { code: 'github_http_404' }); return structuredClone(c); },
     readChecks: async s => ({ complete: true, checks: structuredClone([...checks.get(s) ?? [], ...boarding.get(s)?.checks ?? [], ...attested.get(s) ?? []]).map(({ platform, ...c }) => c) }),
-    // 同真实端口：按分支查（缺省 clued-train/staging），S 不在这条分支上就查不到（train_run_unconfirmed）。
-    async readTrainStagingRun({ testSha, workflow, branch = 'clued-train/staging' }) {
-      if ((branchOf.get(testSha) ?? 'clued-train/staging') !== branch)
+    // 同真实端口：按分支查（缺省 whimwren-train/staging），S 不在这条分支上就查不到（train_run_unconfirmed）。
+    async readTrainStagingRun({ testSha, workflow, branch = 'whimwren-train/staging' }) {
+      if ((branchOf.get(testSha) ?? 'whimwren-train/staging') !== branch)
         throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' });
       const platform = Object.keys(TRAIN_STAGING_WORKFLOWS).find(p => TRAIN_STAGING_WORKFLOWS[p] === workflow);
       return runOf.get(checks.get(testSha).find(c => c.platform === platform).id);
@@ -308,8 +304,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     },
   };
   const landing = {
-    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.stagingLegacy, generationRefOid: refs.generation, stagingHostedSha: refs.stagingHostedLegacy,
-      stagingShas: Object.fromEntries(Object.entries(STAGING_KEYS).map(([ref, key]) => [ref, refs[key]])) }),
+    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.staging, generationRefOid: refs.generation, stagingHostedSha: refs.stagingHosted }),
     async createGenerationMarker({ parentOid, treeOid, effectId, transition }) {
       const s = sha(`marker ${++markers} ${effectId} ${transition}`);
       commits.set(s, { sha: s, tree: treeOid, parents: [parentOid] });
@@ -322,7 +317,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       return { status: 201, sha: s };
     },
     async stageIntent(intent) {
-      const key = STAGING_KEYS[intent.stagingRef ?? 'refs/heads/clued-train/staging'];
+      const key = STAGING_KEYS[intent.stagingRef ?? 'refs/heads/whimwren-train/staging'];
       assert.ok(key, intent.stagingRef);
       assert.deepEqual([refs.main, refs[key], refs.generation], [intent.baseSha, intent.stagingBeforeOid, intent.generationRefOid]);
       refs.generation = intent.stagedRefOid;
@@ -354,12 +349,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
       main: { target: { oid: refs.main } },
       generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
-      // B7-2：旧名代次引用在这个假仓库里从不存在。
-      generationLegacy: null,
-      staging: refs.stagingLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingLegacy } },
-      stagingHosted: refs.stagingHostedLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingHostedLegacy } },
-      stagingWhimwren: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
-      stagingHostedWhimwren: refs.stagingHosted === ABSENT_OID ? null : { target: { oid: refs.stagingHosted } } } } });
+      staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
+      stagingHosted: refs.stagingHosted === ABSENT_OID ? null : { target: { oid: refs.stagingHosted } } } } });
     if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
@@ -530,8 +521,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         return viewOf(b);
       case 'required_run_register':
         assert.ok(sameBatch(payload));
-        // 同服务端（托管兜底迁移）：登记的 ref 必须是这批记下的暂存引用，缺省 clued-train/staging。
-        if (payload.run?.ref !== (b.stagingIntent?.stagingRef ?? 'refs/heads/clued-train/staging'))
+        // 同服务端（托管兜底迁移）：登记的 ref 必须是这批记下的暂存引用，缺省 whimwren-train/staging。
+        if (payload.run?.ref !== (b.stagingIntent?.stagingRef ?? 'refs/heads/whimwren-train/staging'))
           return { status: 'rejected', error_code: 'CI_COMMAND_INVALID', reason: 'required_run_ref' };
         b.requiredRuns.push(payload.run);
         return { status: 'committed' };
@@ -664,7 +655,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   // PATCH 它，已完成或没有就 POST 新的一条。failWrites > 0：下一次写抛 github_http_500（每抛一次减一）。
   const statusChecks = new Map();
   let nextStatusId = 9000;
-  const statusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
+  const statusExternalId = (pr, headSha) => `whimwren-train:v1:pr:${pr}:head:${headSha}`;
   const statusPort = {
     failWrites: 0, writes: 0,
     async readTrainStatus({ pr, headSha }) {
@@ -707,7 +698,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       const digestOf = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
       if (/^\/actions\/workflows\/[^/]+\/runs\?/.test(route)) {
         const runs = /required-tests-windows/.test(route) ? [] : [{ id: runId, run_attempt: attempt, head_sha: refs.staging,
-          head_branch: 'clued-train/staging', event: 'push', status: 'completed', conclusion: success ? 'success' : 'failure',
+          head_branch: 'whimwren-train/staging', event: 'push', status: 'completed', conclusion: success ? 'success' : 'failure',
           path: TRAIN_STAGING_WORKFLOWS.linux }];
         return { total_count: runs.length, workflow_runs: runs };
       }

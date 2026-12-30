@@ -507,7 +507,7 @@ LOCAL_CALL_JOBS = {
 # Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 1.4, 2.2, 丁′): single-pool placement. The two required-test
 # workflows run on pushes to main and the train's staging refs only; their first job, place, answers, from
 # scripts/ci/allocation.mjs on main, where every other job runs: hosted for a public repository, the node runners for a
-# private one, hosted on clued-train/staging-hosted or whimwren-train/staging-hosted (the train beat's "no node runner
+# private one, hosted on whimwren-train/staging-hosted (the train beat's "no node runner
 # online" ref; Whimwren rename B7-1c-a reads both names, the write side still pushes the old one). place itself runs
 # on exactly SINGLE_POOL_PLACE_RUNS_ON (PLAN-s6v3-ding-followup-20261130 第 2 条): the hosted slim machine for a public
 # repository or that ref, the node Linux pool otherwise, so a private repository spends no hosted minute on it. The
@@ -524,7 +524,6 @@ SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
 SINGLE_POOL_VERDICT_CONDITION = "always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')"
 SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
 SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
-                             "'refs/heads/clued-train/staging-hosted' || github.ref == "
                              "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {

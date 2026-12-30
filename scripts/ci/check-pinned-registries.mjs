@@ -115,12 +115,9 @@ export const GENERATED = [
 // A missing dependency is a failure when the job provided the application dependencies (the selection's marker), and
 // otherwise not checked here, saying why (appDependencyGap; Whimwren Task 10399304).
 function checkGenerated(root, entry, env = process.env) {
-  // Whimwren 改名 B5-T1 过渡：生成器脚本、依赖文件和修复命令按本检出里实际存在的云端应用目录（apps/whimwren-cloud 或
-  // apps/clued-cloud）给出；GENERATED 仍按旧前缀写。
-  const inCheckout = (text) => text.split(' ').map((word) => cloudPathIn(root, word)).join(' ');
-  const g = { ...entry, cmd: entry.cmd.map((arg) => cloudPathIn(root, arg)), fix: inCheckout(entry.fix), registry: inCheckout(entry.registry) };
+  const g = entry;
   const gap = appDependencyGap(root, g.needs, env);
-  if (gap) return { id: g.id, status: gap.fail ? 'missing' : 'unchecked', reason: gap.fail ? gap.reason : `${gap.reason}; run npm ci in ${cloudPathIn(root, 'apps/whimwren-cloud')}`, fix: g.fix };
+  if (gap) return { id: g.id, status: gap.fail ? 'missing' : 'unchecked', reason: gap.fail ? gap.reason : `${gap.reason}; run npm ci in apps/whimwren-cloud`, fix: g.fix };
   const result = spawnSync(g.cmd[0], g.cmd.slice(1), { cwd: root, encoding: 'utf8' });
   if (result.error) return { id: g.id, status: 'unchecked', reason: `${g.cmd[0]} did not run: ${result.error.message}`, fix: g.fix };
   if (result.status === 0) return { id: g.id, status: 'ok' };

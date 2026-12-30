@@ -151,7 +151,7 @@ export function readVarNames(varsFile) {
 }
 
 // Task 489152fa B5a PR-B1 (b9f75f0e): no npx, no PATH lookup, no shell. The node binary is the one the workflow
-// captured ($WHIMWREN_NODE_BIN; this process otherwise); the CLI is the lockfile-pinned apps/clued-cloud cli.js, found
+// captured ($WHIMWREN_NODE_BIN; this process otherwise); the CLI is the lockfile-pinned apps/whimwren-cloud cli.js, found
 // the same way release-worker-versions.mjs finds it. The value stays on stdin.
 const CLI = fileURLToPath(new URL('../../node_modules/wrangler/wrangler-dist/cli.js', import.meta.url));
 export const wranglerCli = CLI;

@@ -22,8 +22,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const load = () => import('./whimwren-train-flaky.mjs');
 const REPO = 'owner/repo';
 const LINUX = '.github/workflows/clued-required-tests.yml', WINDOWS = '.github/workflows/clued-required-tests-windows.yml';
-const S = 'clued-train/staging';
-// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
+const S = 'whimwren-train/staging';
+// B7: 旧前缀 whimwren-train/ 过渡期兼容，列车切换后删
 const NEW_S = 'whimwren-train/staging';
 const sha = text => createHash('sha1').update(text).digest('hex');
 const digestOf = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;

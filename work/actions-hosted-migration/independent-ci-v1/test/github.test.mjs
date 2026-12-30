@@ -501,7 +501,7 @@ test('a 5xx to a POST that is a read (the installation-token mint) is sent again
 const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
 const NEW_TRAIN_WORKFLOW = '.github/workflows/whimwren-required-tests.yml';
 const WINDOWS_TRAIN_WORKFLOW = '.github/workflows/clued-required-tests-windows.yml';
-function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'clued-train/staging',
+function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'whimwren-train/staging',
   runPath = TRAIN_WORKFLOW, stagingCounts = { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 0 }, missing = [] } = {}) {
   const calls = [];
   const actionsRequest = async (route) => {
@@ -590,27 +590,27 @@ test('readTrainStagingRun accepts a retried run attempt', async () => {
   assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
 });
 
-// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a batch whose S went to clued-train/staging-hosted reads and confirms its
+// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a batch whose S went to whimwren-train/staging-hosted reads and confirms its
 // run on that branch; any other branch is still refused. Before the fix the hosted run is train_run_unconfirmed.
-test('readTrainRun accepts a run on clued-train/staging-hosted and refuses clued-train/other', async () => {
-  const hosted = actionsTrainPort({ headBranch: 'clued-train/staging-hosted' });
+test('readTrainRun accepts a run on whimwren-train/staging-hosted and refuses whimwren-train/other', async () => {
+  const hosted = actionsTrainPort({ headBranch: 'whimwren-train/staging-hosted' });
   assert.equal((await hosted.port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW })).runAttempt, 2);
-  const other = actionsTrainPort({ headBranch: 'clued-train/other' });
+  const other = actionsTrainPort({ headBranch: 'whimwren-train/other' });
   await assert.rejects(other.port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
     { code: 'train_run_unconfirmed' });
 });
 
 test('readTrainStagingRun reads the branch it is given, only the two train branches, and confirms the run is on it', async () => {
-  const hosted = actionsTrainPort({ headBranch: 'clued-train/staging-hosted' });
-  assert.equal(await hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'clued-train/staging-hosted' }), 11);
-  assert.equal(new URL(hosted.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'clued-train/staging-hosted');
+  const hosted = actionsTrainPort({ headBranch: 'whimwren-train/staging-hosted' });
+  assert.equal(await hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'whimwren-train/staging-hosted' }), 11);
+  assert.equal(new URL(hosted.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'whimwren-train/staging-hosted');
   await assert.rejects(hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' },
-    'no branch is clued-train/staging: a staging-hosted run does not answer for it');
-  await assert.rejects(hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'clued-train/other' }),
+    'no branch is whimwren-train/staging: a staging-hosted run does not answer for it');
+  await assert.rejects(hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'whimwren-train/other' }),
     { code: 'invalid_train_run' });
   const staging = actionsTrainPort();
   assert.equal(await staging.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
-  assert.equal(new URL(staging.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'clued-train/staging');
+  assert.equal(new URL(staging.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'whimwren-train/staging');
 });
 
 // Whimwren 改名 B4 批三 PR-α（双认）：新旧两条暂存工作流都认，查运行两个文件都查、合计恰一条；同一批运行只落在一个文件名下。
@@ -821,7 +821,7 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
   const HOSTED = 5164952, STATUS = 'whimwren-train-status';
   assert.equal(githubSrc.TRAIN_STATUS_CHECK_NAME, STATUS);
   const ext = n => githubSrc.trainStatusExternalId(n, HEAD);
-  assert.equal(ext(7), `clued-train:v1:pr:7:head:${HEAD}`);
+  assert.equal(ext(7), `whimwren-train:v1:pr:7:head:${HEAD}`);
   const row = (id, n, status, extra = {}) => ({ id, name: STATUS, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
     app: { id: HOSTED }, external_id: ext(n), output: { title: `t${id}`, summary: `s${id}`, text: `{"v":1,"id":${id}}` }, ...extra });
   const hosted = checks => {

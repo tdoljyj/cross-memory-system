@@ -139,7 +139,7 @@ concurrency:
 
 jobs:
   # Task 976a131c: the prepare-triggered preflight run replays the previous sealed version's node contract
-  # (apps/clued-cloud/tests/fleet-node-contract-db.test.mjs at that commit: its own clients, its own assertions) against
+  # (apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs at that commit: its own clients, its own assertions) against
   # this commit's migrations, before anything is migrated. On a GitHub-hosted Windows machine, because the node clients
   # are Windows PowerShell 5.1 and .NET; with no environment, no secret and a read-only token. The evidence goes to the
   # release job's record step as this job's output. The release job runs whatever this job's result (!cancelled()),

@@ -337,7 +337,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
       - name: Resolve cloud app directory
         timeout-minutes: 1
         env:
@@ -348,7 +347,7 @@ jobs:
           WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
-          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          cloud_app=apps/whimwren-cloud
           echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -550,7 +549,6 @@ jobs:
           node-version: 24.21.0
           cache: npm
           cache-dependency-path: candidate/apps/*-cloud/package-lock.json
-      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
       - name: Resolve cloud app directory
         timeout-minutes: 1
         env:
@@ -562,7 +560,7 @@ jobs:
         working-directory: candidate
         shell: bash
         run: |
-          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          cloud_app=apps/whimwren-cloud
           echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       # REVIEW-k7b-20261203 4: the base is resolved by the one ci-base.mjs rule (this file's gitleaks job's step), never
       # set by a step's env; later steps read CI_BASE_SHA from GITHUB_ENV.

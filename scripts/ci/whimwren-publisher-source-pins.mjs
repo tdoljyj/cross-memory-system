@@ -15,7 +15,6 @@ import {PUBLISHER_SOURCE_PATH,compilePublisherSource,registeredPublisherSource} 
 import {roleDefinitionDigest} from './whimwren-workflow-profile.mjs';
 import {cloudAppPath} from './cloud-app.mjs';
 
-// Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）的依赖里取。
 const require=createRequire(cloudAppPath(fileURLToPath(new URL('../..',import.meta.url)),'package.json'));
 const YAML=require('yaml');
 // Locked parser shape, identical to whimwren-production-publisher-source.test.mjs.

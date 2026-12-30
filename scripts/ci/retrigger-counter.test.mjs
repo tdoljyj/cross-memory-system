@@ -20,7 +20,7 @@ const hex = n => n.toString(16).padStart(40, '0');
 const zero = hex(0), A = hex(1), B = hex(2), H = hex(7), OLD = hex(70), M = hex(107);
 const owner = { login: 'owner', type: 'User' };
 const bot = { login: 'train[bot]', type: 'Bot' };
-const staging = 'clued-train/staging';
+const staging = 'whimwren-train/staging';
 // Whimwren rename B7-1c-c：合并列车暂存分支改名，改名前后的两套分支名都读，记录合并计数。
 const stagingNew = 'whimwren-train/staging';
 const stags = [staging, stagingNew];
@@ -33,8 +33,8 @@ const actionsApp = { id: 15368, slug: 'github-actions' };
 const trainApp = { id: 5368905, slug: 'train' };
 const trainCheckName = 'whimwren-train-landed';
 const pushMemberCheckNames = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement'];
-const stagingRules = '/rules/branches/clued-train%2Fstaging';
-const stagingRefs = '/git/matching-refs/heads/clued-train/staging';
+const stagingRules = '/rules/branches/whimwren-train%2Fstaging';
+const stagingRefs = '/git/matching-refs/heads/whimwren-train/staging';
 const stagingRulesOf = branch => '/rules/branches/' + encodeURIComponent(branch);
 const stagingRefsOf = branch => '/git/matching-refs/heads/' + branch;
 const classicProtection = '/branches/main/protection';
@@ -854,7 +854,7 @@ test('B7-1c-c 新名 whimwren-train/staging 的规则、端点和活动同样读
 test('B7-1c-c 暂存记录分在新旧两套分支名上时合并计数，两套批次都出', async () => {
   const f = fixture([{ number: 7 }, { number: 8 }]);
   const [creation, push] = f.stagingRows;
-  // 7 的落地（创建）留在旧名 clued-train/staging，8 的落地记到新名 whimwren-train/staging。
+  // 7 的落地（创建）留在旧名 whimwren-train/staging，8 的落地记到新名 whimwren-train/staging。
   const renamed = record(260, stagingNew, 'branch_creation', zero, push.after, push.timestamp, bot);
   f.set(activity(staging), [creation]);
   f.set(stagingRefs, [{ ref: 'refs/heads/' + staging, object: { sha: creation.after, type: 'commit' } }]);

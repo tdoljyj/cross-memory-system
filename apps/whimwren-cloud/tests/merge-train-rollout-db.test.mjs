@@ -257,7 +257,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.equal((await command(node, 'staging_send', handle)).stagingState, 'sent');
     const runs = ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: i + 10 + 100 * k,
       checkName: `fixture-${platform}`, checkRunId: i + 1000 + 100 * k, appId: 15368, actorId: 501, attempt: 1,
-      event: 'push', ref: 'refs/heads/clued-train/staging', workflow: workflowOf(platform) }));
+      event: 'push', ref: 'refs/heads/whimwren-train/staging', workflow: workflowOf(platform) }));
     const observation = await github.write('staging ref', () => {
       for (const run of runs) github.count('requiredRuns', run, node.id);
       return { testSha, generationRefOid, evidence_digest: digest(JSON.stringify(runs)) };

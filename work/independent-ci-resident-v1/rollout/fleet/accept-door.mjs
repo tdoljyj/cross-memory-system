@@ -27,7 +27,6 @@ import { CONFIRM_ORIGIN } from './install.mjs';
 import { dispatchReleaseRun } from './gh-retry.mjs';
 import { VERSION } from './universal.mjs';
 import { VERSION_PREFIXES } from '../../src/selfcheck.mjs';
-import { readCloudPath } from '../../src/cloud-app-dir.mjs';
 
 export const ACCEPT_ACTION = 'fleet.accept';
 // part A's anonymous read (PLAN-accept-binding-20261125 section 3, A item 4); the one place its name is written on this side
@@ -41,7 +40,7 @@ export const VERSION_PREFIX_RPC = 'whimwren_fleet_version_prefix_v1';
 // the release workflow and its mode that open the request (part A adds the mode); its inputs, written here only
 export const RELEASE_WORKFLOW = 'whimwren-cloud-production-release.yml';
 export const OPEN_MODE = 'fleet-accept';
-export const PUBLIC_CONFIG_SOURCE = 'apps/clued-cloud/app/supabase-public-config.ts';
+export const PUBLIC_CONFIG_SOURCE = 'apps/whimwren-cloud/app/supabase-public-config.ts';
 export const CALL_TIMEOUT_MS = 30_000;
 export const ANSWERS = Object.freeze(['none', 'pending', 'accepted', 'rejected', 'expired']);
 
@@ -125,10 +124,9 @@ export async function runFailureAnnotations({ runGh, repository, runId }) {
 
 // The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/whimwren-work-admission.mjs
 // resolvePublicSupabaseConfig reads its default (not imported: this file ships in the package, scripts/ci does not). seal runs in a checkout.
-// PUBLIC_CONFIG_SOURCE is in its old form: the checkout's own app directory is read, the new one first (readCloudPath, B5).
 export function publicConfigOf({ root = CHECKOUT, readFile = readFileSync } = {}) {
   let text = null;
-  try { text = readCloudPath(file => readFile(path.join(root, ...file.split('/')), 'utf8'), PUBLIC_CONFIG_SOURCE); } catch { text = null; }
+  try { text = readFile(path.join(root, ...PUBLIC_CONFIG_SOURCE.split('/')), 'utf8'); } catch { text = null; }
   const m = text === null ? null : /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
   check(m, 'ACCEPT_DOOR_NOT_CONFIGURED', { source: PUBLIC_CONFIG_SOURCE, note: text === null ? 'seal runs in a checkout of the repository' : 'no recognizable public default' });
   return { url: m[1].replace(/\/$/, ''), key: m[2] };

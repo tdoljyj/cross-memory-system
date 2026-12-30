@@ -29,11 +29,11 @@ export async function reservePorts() {
   }
 }
 export function isolateConfig(source, project, ports) {
-  if ((source.match(/^project_id = "(?:whimwren|clued)-cloud"$/gm) ?? []).length !== 1 ||
+  if ((source.match(/^project_id = "whimwren-cloud"$/gm) ?? []).length !== 1 ||
       ports.length !== defaults.length || new Set(ports).size !== defaults.length ||
       ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535)) throw Error('public MCP isolation input invalid');
   const found = [];
-  const config = source.replace(/^project_id = "(?:whimwren|clued)-cloud"$/m, `project_id = "${project}"`)
+  const config = source.replace(/^project_id = "whimwren-cloud"$/m, `project_id = "${project}"`)
     .replace(/^(\s*(?:port|shadow_port)\s*=\s*)(5432[0-9])$/gm, (line, prefix, value) => {
       const index = defaults.indexOf(Number(value));
       if (index < 0) throw Error('unexpected Supabase port');

@@ -34,8 +34,8 @@
 // bisection instead of touch failed (a frontOutcome names its batch by PR, head and S: train-maintenance.mjs#liveFrontBatch), and (c)
 // opens the front batch on the batch it composes: the front, then riders (open PRs into
 // main with this install's Native Task binding and App 5368905's whimwren-work-admission success on their head, by PR number, up to the
-// effective batch size), S = GitHub's test merge for one member or the cumulative merge on clued-train/staging.tmp for several,
-// clued-train/staging pointed at S (the CI trigger) and a landing-batch record. A strict head that does not contain main's tip is no
+// effective batch size), S = GitHub's test merge for one member or the cumulative merge on whimwren-train/staging.tmp for several,
+// whimwren-train/staging pointed at S (the CI trigger) and a landing-batch record. A strict head that does not contain main's tip is no
 // longer FRONT_NEEDS_MAIN_MERGE there (the train lands merge(T, H) itself); a protected-layer one still is on a node. On the hosted
 // train (戊′, PLAN-cicd-endstate-v3-20261130 §2.2, §6 卡点一) a member boards only past the boarding gate (train.boardMember: the
 // hosted admission and the light checks green on its head, the PR open and not a draft) and a protected-layer one need not contain
@@ -43,7 +43,7 @@
 // Three ways (ADR 0018 §2 L2 item 7, Fable 2026-11-20): 'push' installed means "can push". Each run reads main's rules and each ruleset's
 // bypass (train-landing.mjs#landingRoute); only route push takes (c)'s push behaviour (a head behind main, several members). Otherwise
 // the front batch opens as the current path needs it (the head contains main, one PR a batch), and is still composed here: S on
-// clued-train/staging, so the four Actions checks run on S (the rehearsal stage 8 records). (a) and (b) stay with push installed. The
+// whimwren-train/staging, so the four Actions checks run on S (the rehearsal stage 8 records). (a) and (b) stay with push installed. The
 // route and what push still misses are in the facts (landing.route, landing.missing).
 // A read that fails before anything was written ends the run BLOCKED with zero side effects; after the first write every
 // failure becomes a decision (TRAIN_REVOKE_UNCONFIRMED, TRAIN_SWEEP_INCOMPLETE, ...) or, if it still throws, UNCERTAIN with
@@ -66,7 +66,7 @@ import { runStrictLane, strictIdentity, strictSettingsDigest, strictReadiness, s
 import { ScanProgress } from './train-scan-progress.mjs';
 import { layerOf, loadPolicy } from '../../../../../scripts/ci/merge-admission-policy.mjs';
 import { resolvePRTaskBinding } from '../../../../../scripts/ci/whimwren-pr-task-binding.mjs';
-import { BATCH_MAX_LIMIT, WHIMWREN_STAGING_REF, WHIMWREN_STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
+import { BATCH_MAX_LIMIT, STAGING_REF, STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
   invalidateTrainIntent, publishTrainStaging, reconcileTrainIntent, trainMainContains, validTrainMembers, fixTrainMarker, sharedTrainMembers,
   TRAIN_STAGING_WORKFLOWS, runsOfRequired, ABSENT_OID, exactTrainChecksDecision, TRAIN_LANDING_CHECK_FAILED, TRAIN_LANDING_RULES_MISSING,
   TRAIN_CHECKS_WAITING } from './train-landing.mjs';
@@ -587,8 +587,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
   const { testSha, checksPolicyVersion: policyVersion } = batch;
   if (!Array.isArray(batch.requiredRuns) || !Array.isArray(batch.requiredRunRecovery)) return batch;
   // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：按这批记下的暂存引用查运行、登记（没有即节点那条）。
-  // B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删（没有 stagingRef 的旧意图 = 旧名 clued-train/staging）
-  const stagingRef = batch.stagingIntent?.stagingRef ?? 'refs/heads/clued-train/staging';
+  const stagingRef = batch.stagingIntent?.stagingRef ?? 'refs/heads/whimwren-train/staging';
   const stagingBranch = stagingRef.slice('refs/heads/'.length);
   const handle = batchHandle(batch);
   const { rules } = await readMainRules(github, executorAppId);
@@ -2150,17 +2149,17 @@ async function openFront({ job, github, native, claimScope, until, sweepStore, h
       await sweepStore.appendFrontBatch({ ...running, writtenAt: isoOf(clock()), runId: job.runId, since: currentSince });
     } catch { return no('TRAIN_FRONT_BUDGET_SHORT'); }
   }
-  // Fable 11-21 open points §1 (one invariant): on route push the running front batch's S is on clued-train/staging with a landing-batch
+  // Fable 11-21 open points §1 (one invariant): on route push the running front batch's S is on whimwren-train/staging with a landing-batch
   // record. A batch opened while the composition was only a rehearsal (the current path or park: a failed composition is swallowed, the
   // batch runs on GitHub's test merge) has neither, and once main's rules route push stage 8 would wait for Actions checks S never gets.
-  // Stage 10 attaches it this round: clued-train/staging pointed at S, then a landing-batch record of the front alone (T, S and S's tree
+  // Stage 10 attaches it this round: whimwren-train/staging pointed at S, then a landing-batch record of the front alone (T, S and S's tree
   // of the running batch; the record present means attached). A failure leaves the round TRAIN_FRONT_BATCH_RUNNING and the next round
   // tries again: no new batch, no attempt counted, no suite run again. The current path and park attach nothing.
   if (refusal === 'TRAIN_FRONT_BATCH_RUNNING' && pushing && !pushing.rehearsalOnly && running) {
     try {
       if (!(await sweepStore.landingBatchByTest(running.testSha))) {
         // B7-2：协议 1 的暂存写入也落在新前缀 whimwren-train/ 下（读侧新旧都认）。
-        fx.n++; await pushing.landing.pointRef(WHIMWREN_STAGING_REF, running.testSha);
+        fx.n++; await pushing.landing.pointRef(STAGING_REF, running.testSha);
         await sweepStore.appendLandingBatch({ writtenAt: isoOf(clock()), runId: job.runId, frontPr: running.pr, frontHeadSha: running.headSha,
           baseSha: running.baseSha, testSha: running.testSha, testTree: running.testTree, attempt: running.attempt,
           members: [{ pr: running.pr, headSha: running.headSha, claimId: running.claimId }] });
@@ -2171,7 +2170,7 @@ async function openFront({ job, github, native, claimScope, until, sweepStore, h
   let composed = null;
   if (pushing) {
     composed = await composeBatch({ ...pushing, job, holder, front, mainSha, fx });
-    // Off push (the current path), S on clued-train/staging is the rehearsal only: a composition that fails never holds the front batch
+    // Off push (the current path), S on whimwren-train/staging is the rehearsal only: a composition that fails never holds the front batch
     // back (an auxiliary step is never on the path to merging); the batch opens on GitHub's test merge as without push.
     if (composed.refusal && pushing.rehearsalOnly) composed = null;
     else if (composed.refusal) return no(composed.refusal);
@@ -2268,7 +2267,7 @@ async function composeBatch({ github, native, landing, max, rows, claimScope, st
   let members = picked.members, testSha = front.testMerge?.sha ?? null, testTree = front.testMerge?.tree ?? null;
   try {
     if (members.length > 1) {
-      fx.n++; await landing.pointRef(WHIMWREN_STAGING_TMP_REF, mainSha);
+      fx.n++; await landing.pointRef(STAGING_TMP_REF, mainSha);
       const kept = [], steps = [];
       for (const m of members) {
         fx.n++;
@@ -2285,7 +2284,7 @@ async function composeBatch({ github, native, landing, max, rows, claimScope, st
       }
     }
     if (!SHA.test(testSha ?? '') || !SHA.test(testTree ?? '')) return { refusal: 'FRONT_TEST_MERGE_NOT_READY' };
-    fx.n++; await landing.pointRef(WHIMWREN_STAGING_REF, testSha);
+    fx.n++; await landing.pointRef(STAGING_REF, testSha);
   } catch { return { refusal: 'FRONT_TEST_MERGE_NOT_READY' }; }
   return { members, testSha, testTree, suspect: picked.suspect, stateSuspect: state.suspect, state };
 }

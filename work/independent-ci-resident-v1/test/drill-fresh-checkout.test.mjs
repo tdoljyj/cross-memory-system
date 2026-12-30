@@ -19,7 +19,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ps, q, tmp } from './drill-vm-fixtures.mjs';
-import { cloudPathOnDisk } from '../src/cloud-app-dir.mjs';
 
 const windows = process.platform === 'win32';
 const repository = fileURLToPath(new URL('../../..', import.meta.url));
@@ -29,10 +28,10 @@ const DB_PASSWORD = `fixture-${crypto.randomBytes(12).toString('hex')}`;
 // twice, drill-vm.ps1) and the scripts drill-vm.ps1 runs on the host before it (Invoke-Drill*Node).
 const ENTRIES = ['work/independent-ci-resident-v1/rollout/fleet/universal.mjs', 'work/independent-ci-resident-v1/rollout/fleet/publish.mjs',
   'work/independent-ci-resident-v1/drill/make-drill-kit.mjs', 'work/independent-ci-resident-v1/drill/drill-server-check.mjs',
-  cloudPathOnDisk(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs')];
+  'apps/whimwren-cloud/scripts/drill-test-sync.mjs'];
 
 // the app from whichever directory this checkout has (B5, the app's move)
-const COPIED = [cloudPathOnDisk(repository, 'apps/whimwren-cloud'), 'work', 'scripts/ci'];
+const COPIED = ['apps/whimwren-cloud', 'work', 'scripts/ci'];
 
 let fresh = null;
 function freshCheckout() {

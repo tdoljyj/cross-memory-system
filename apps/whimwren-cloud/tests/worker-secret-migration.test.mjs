@@ -47,7 +47,7 @@ test('old secret names map to new names without collisions', () => {
 });
 
 // Task 489152fa B5a PR-B1: the Worker reads GITHUB_WEBHOOK_SECRET under that exact name on both sides
-// (apps/clued-cloud/worker/github-events-v1.ts), so it moves under its own name and isMovableName must know it.
+// (apps/whimwren-cloud/worker/github-events-v1.ts), so it moves under its own name and isMovableName must know it.
 test('GITHUB_WEBHOOK_SECRET moves under its own name', () => {
   assert.equal(newSecretName('GITHUB_WEBHOOK_SECRET'), 'GITHUB_WEBHOOK_SECRET');
   assert.equal(isMovableName('GITHUB_WEBHOOK_SECRET'), true);
@@ -179,7 +179,7 @@ test('the list callback reads the new Worker back as JSON and fails with the wra
     });
 });
 
-// Task 489152fa B5a PR-B1 fix1: the five text vars in apps/clued-cloud/wrangler.production.jsonc are URLs/flags, not
+// Task 489152fa B5a PR-B1 fix1: the five text vars in apps/whimwren-cloud/wrangler.production.jsonc are URLs/flags, not
 // secrets. A name the Worker config carries as a var — under its old name or its new name — is never put as a secret.
 test('text vars are skipped whether the config carries their old or their new name', () => {
   const textVars = ['KOOYUMI_OAUTH_ORIGIN', 'CLUED_WEB_ORIGINS', 'CLUED_MODEL_DOMAIN_SOURCE_V1',

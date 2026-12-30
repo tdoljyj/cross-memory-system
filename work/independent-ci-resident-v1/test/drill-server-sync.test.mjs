@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import * as kitModule from '../drill/make-drill-kit.mjs';
 const checkModule = await import('../drill/drill-server-check.mjs').catch(() => ({}));
 import { DRILL_SERVER, SYNCED, firstInstallAssets, ps, psCode, q, tmp } from './drill-vm-fixtures.mjs';
-import { cloudPathOnDisk } from '../src/cloud-app-dir.mjs';
 
 const windows = process.platform === 'win32';
 const RESULT = 'clued.drill-test-sync.result/1';
@@ -269,7 +268,7 @@ test('DRILL_SERVER_SYNC_TOOL_MISSING: a checkout without the sync script; the re
   // the real script (offline: a list that is not there stops it before the password is read or any connection is made): without the
   // app's node_modules it says SYNC_TOOL_MISSING, with them PRODUCTION_LIST_MISSING; the host reads either as the script's code
   const repository = fileURLToPath(new URL('../../..', import.meta.url));
-  const real = path.join(repository, ...cloudPathOnDisk(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs').split('/'));
+  const real = path.join(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs');
   const gone = syncWorld('real-script', { list: `@{ exit = 0; stdout = ${q(JSON.stringify({ run: 9001, file: path.join(tmp, 'no-such-list.json'), cached: false }))}; stderr = '' }` });
   const answer = ps(`${gone.setup}; try { Sync-DrillServer ${q(gone.from)} '1.2.3' | Out-Null; $null } catch { (Get-DrillCode $_).code }`);
   assert.ok(['DRILL_SERVER_SYNC_TOOL_MISSING', 'DRILL_SERVER_PRODUCTION_LIST_MISSING'].includes(answer), String(answer));

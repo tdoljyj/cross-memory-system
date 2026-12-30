@@ -10,7 +10,7 @@
 //     dispatch on main. Those workflow files are main's own. A
 //     pull_request_target run counts only for a pull request into main
 //     (re-review 7, m1) whose head is this repository's (04f9b91b).
-//   - clued-train/staging: only clued-required-tests.yml or
+//   - whimwren-train/staging: only clued-required-tests.yml or
 //     clued-required-tests-windows.yml (STAGING_WORKFLOWS) pushed by the
 //     App 5368905 bot (ADR 0018), with a merge chain rooted at live main T.
 //     Every second-parent member must be an open, current, same-repository
@@ -586,7 +586,7 @@ export async function trainMemberChain(sha, { isRoot, readCommit, limit = 20 }) 
   return { root: at, heads };
 }
 
-// The trusted base T of a push of S to clued-train/staging, for the required
+// The trusted base T of a push of S to whimwren-train/staging, for the required
 // workflows' push-baseline step: it reads this file from origin/main (as the
 // loader reads it from main), before any trusted command loads, and walks the
 // job's own full-history checkout. A root is any commit on main, so a
@@ -622,7 +622,7 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const token = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
   const run = await github(fetchImpl, token, `/repos/${repository}/actions/runs/${runId}`);
   const attempt = attemptNumber(env.GITHUB_RUN_ATTEMPT ?? '1');
-  if (run?.event !== 'push' || run.head_sha !== sha || run.head_branch !== 'clued-train/staging'
+  if (run?.event !== 'push' || run.head_sha !== sha || run.head_branch !== 'whimwren-train/staging'
     || run.path !== workflow || run.actor?.login !== env.GITHUB_ACTOR
     || attempt === null || run.run_attempt !== attempt || !Number.isFinite(Date.parse(run.created_at)))
     return refuse('run does not bind the workflow, App actor, attempt and S');
@@ -934,7 +934,7 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
   result.workflow = workflow;
   if (!workflow) throw new Error(`GITHUB_WORKFLOW_REF is not a workflow path: ${env.GITHUB_WORKFLOW_REF}`);
   const event = result.event;
-  if (event === 'push' && result.ref === 'refs/heads/clued-train/staging' &&
+  if (event === 'push' && result.ref === 'refs/heads/whimwren-train/staging' &&
     STAGING_WORKFLOWS.has(workflow) &&
     env.GITHUB_ACTOR === 'clued-ci-checks-turing-20261018[bot]') {
     return stagingAdmission({ env, fetchImpl, readFile, now, sleep, repository, defaultBranch, workflow, result });

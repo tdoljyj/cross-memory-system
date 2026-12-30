@@ -35,7 +35,7 @@ test('B5a-B2 1: the edge serving clued-connect is read and planned without error
   assert.equal(edge['whimwren-connect'].source_commit, EDGE);
   assert.equal(edge['whimwren-connect'].revision, 'r1');
   const plan = await planRelease({ head: HEAD, tip: HEAD, readEdges: async () => edge,
-    changedFiles: () => ['apps/clued-cloud/worker/index.ts'] });
+    changedFiles: () => ['apps/whimwren-cloud/worker/index.ts'] });
   assert.equal(plan.mode, 'release');
   assert.deepEqual(plan.served, { 'whimwren-cloud': EDGE, 'whimwren-connect': EDGE });
   // The new name keeps working, and any other name is still refused.
