@@ -3010,9 +3010,42 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
 // happens to contain the tip.
 
 // Observe the original evaluator; no permission/result/return-code change.
+// Task 9a248591 d: pushing first and authorizing a moment later used to stay
+// red until someone re-ran the check by hand, because authorize_head is a
+// Whimwren-side act and fires no GitHub event for admission to re-judge on.
+// The safe half of auto re-judging is inside this run: when the ONLY reasons
+// are "this head is not authorized yet", wait briefly and judge again (the
+// verify call is idempotent — a head verified again is not counted again).
+// Bounded (2 waits), required-mode only (withSummary), and it never admits
+// anything the re-judge does not itself admit. Authorizing after the run has
+// ended still needs one manual re-run, which the guidance above now says.
+export const AUTHORIZATION_ONLY_REASONS = new Set([
+  "head_authorization_required", "head_not_authorized", "source_head_not_authorized",
+]);
+export function authorizationOnlyRejection(outcome) {
+  return Boolean(outcome) && !outcome.admitted && Array.isArray(outcome.reasons)
+    && outcome.reasons.length > 0
+    && outcome.reasons.every((reason) => AUTHORIZATION_ONLY_REASONS.has(String(reason).split(/[: (]/)[0]));
+}
 export async function evaluate(args) {
   const recorder=args.observation_recorder??createNaturalRecorder({env:args.env,workspace:args.workspace,sourceUrl:import.meta.url,sourcePath:"scripts/ci/whimwren-work-admission.mjs"});
-  return observeEvaluation(evaluateCore,{...args,observation_close_owned:!args.observation_recorder},recorder);
+  // The recorder is finished here, not by the first judgement, so a re-judge
+  // in the same run still records into it.
+  try {
+    let outcome = await observeEvaluation(evaluateCore,{...args,observation_close_owned:false},recorder);
+    if (!args.withSummary) return outcome;
+    const sleep = args.sleep ?? sleepMs;
+    for (let attempt = 1; attempt <= 2 && authorizationOnlyRejection(outcome); attempt += 1) {
+      await sleep(20_000);
+      const again = await observeEvaluation(evaluateCore,{...args,observation_close_owned:false},recorder);
+      again.notices = [...(again.notices ?? []),
+        `admission_rejudged_after_authorization_wait:${attempt} (the first verdict was ${outcome.reasons.join("; ")}; judged again in the same run in case authorize_head landed after the push)`];
+      outcome = again;
+    }
+    return outcome;
+  } finally {
+    if (!args.observation_recorder) recorder.finish('returned');
+  }
 }
 
 // Whimwren rename B7 step 3: the merge-slot check is read and posted under its new name only.
@@ -4337,6 +4370,48 @@ async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
 // ---------------------------------------------------------------------------
 // Reporting.
 
+// Task 9a248591 c: a REJECTED verdict used to show only the bare reason code,
+// so the agent that had to fix it could not tell what was wrong or what to do
+// next. Every known code now carries one plain sentence: what it means and
+// the next step. Prefix-matched, because several codes carry a suffix
+// (owner_review_unavailable:transient, train_not_queued:<why>). Unknown codes
+// still get the generic re-judge instruction instead of silence.
+const AUTHORIZE_THEN_RERUN = "authorize this exact head first (whimwren_work_renew action=authorize_head with this head_sha and the PR number), "
+  + "then re-run this admission check (gh run rerun --failed, or the Re-run button) — no new push is needed while the head is unchanged";
+export const ADMISSION_REASON_GUIDANCE = [
+  ["head_authorization_required", `no live claim has authorized this head, so admission cannot tell whose work it is; ${AUTHORIZE_THEN_RERUN}`],
+  ["head_not_authorized", `the claim has not authorized this exact head (it authorized an older one, or none); ${AUTHORIZE_THEN_RERUN}`],
+  ["source_head_not_authorized", `the source head this was carried from was not authorized; ${AUTHORIZE_THEN_RERUN}`],
+  ["paths_outside_write_set", "the PR changes files outside the claim's write set; renew the claim with a wider write set covering them, then re-run this check"],
+  ["owner_review_required", "this change needs the Owner's approval first; ask the Owner to approve the pending request named above, then re-run this check"],
+  ["owner_review_unavailable", "the Owner review door could not be reached or answered; this is not a refusal of the change — re-run this check later"],
+  ["pr_task_binding_unbound", "this PR is not bound to a Task claim; put the claim reference in the PR body or head commit and authorize the head, then re-run this check"],
+  ["pr_task_binding_ambiguous", "more than one Task claim could own this PR; keep exactly one claim reference on the PR, then re-run this check"],
+  ["pr_task_binding_changed", "the PR's Task binding changed while it was being judged; re-run this check so it judges the current binding"],
+  ["pr_task_binding", "the PR's Task binding could not be resolved; check the claim reference on the PR, then re-run this check"],
+  ["work_claim_execution_epoch_stale", "the claim was handed over or superseded after this head was authorized; the current holder must authorize this head, then re-run this check"],
+  ["claim_expired", "the claim's lease has expired; renew or re-claim the Task, authorize this head, then re-run this check"],
+  ["no_live_claim", "there is no live claim for this work; claim the Task, authorize this head, then re-run this check"],
+  ["train_not_queued", "this head is not in the merge train queue; join the queue as the contract says, then re-run this check"],
+  ["changed_files_truncated", "the PR changes too many files for admission to list them all; split the PR, or ask the Owner"],
+  ["admission_run_missing", "no admission run was found for this head; re-run the whimwren-work-admission workflow"],
+  ["admission_run_not_found", "the named admission run does not exist; re-run the whimwren-work-admission workflow"],
+  ["admission_run_other_head", "the admission run judged a different head; re-run admission on this head"],
+  ["admission_run_head_unknown", "the admission run did not name the head it judged; re-run the whimwren-work-admission workflow"],
+  ["task_ci_head_cap_reached", "this Task used up its CI heads for the last 24 hours; wait for the window named below, another claim does not help"],
+  ["claim_head_cap_reached", "this claim admitted its maximum number of heads; claim the Task again and put the new claim on the PR"],
+];
+export function admissionReasonGuidance(reason) {
+  const text = String(reason ?? "");
+  for (const [code, guidance] of ADMISSION_REASON_GUIDANCE) {
+    if (text === code || text.startsWith(`${code}:`) || text.startsWith(`${code} `) || text.startsWith(`${code}(`)) return guidance;
+  }
+  return "fix the cause named by this code, then re-run this admission check (gh run rerun --failed); a new push is only needed if the head itself must change";
+}
+export function admissionReasonsWithGuidance(reasons) {
+  return (reasons ?? []).map((reason) => `${reason} — ${admissionReasonGuidance(reason)}`);
+}
+
 export function renderSummary(outcome) {
   const lines = [];
   lines.push("## whimwren-work-admission");
@@ -4373,7 +4448,7 @@ export function renderSummary(outcome) {
   if (outcome.reasons.length) {
     lines.push("");
     lines.push("Reasons:");
-    for (const reason of outcome.reasons) lines.push(`- ${reason}`);
+    for (const reason of admissionReasonsWithGuidance(outcome.reasons)) lines.push(`- ${reason}`);
   }
   if (outcome.notices && outcome.notices.length) {
     lines.push("");
@@ -4748,7 +4823,10 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
   }
   const result = unread ?? await postModeAdmission({
     env, fetchImpl, now, observation_recorder, admissionMode, headSha, success, title: mode ? `${verdict} [${mode}]` : verdict, prNumber: env.ADMISSION_PR_NUMBER,
-    summary: `whimwren-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"})${mode ? ` in mode ${mode}` : ""}.`,
+    summary: `whimwren-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"})${mode ? ` in mode ${mode}` : ""}.`
+      + (!success && (env.ADMISSION_REASONS ?? "").trim()
+        ? ` Reasons: ${admissionReasonsWithGuidance(env.ADMISSION_REASONS.split(";").map((one) => one.trim()).filter(Boolean)).join("; ")}.`
+        : ""),
   });
   result.admission_mode = admissionMode ? { mode: admissionMode.mode, generation: admissionMode.generation } : null;
   // The lease cycles nobody claimed are counted by asking again as long as Whimwren says so; then the list of the generation that
@@ -5009,6 +5087,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
     `node_shadow=${outcome.admitted && outcome.node_shadow === true ? "true" : "false"}`,
     `enforced=${String(outcome.enforced)}`,
     `verdict=${outcome.verdict ?? ""}`,
+    `reasons=${(outcome.reasons ?? []).join("; ").replace(/[\r\n]/g, " ")}`,
     `claim_id=${outcome.claim_id ?? ""}`,
     // PR-戊 2: whom the admission mode is asked about (admissionModeSubject: ADMISSION_SCOPE, ADMISSION_CLAIM_FENCE, ADMISSION_EXECUTION_EPOCH).
     `scope=${outcome.scope ?? ""}`,
@@ -5031,7 +5110,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
     return 1;
   }
   if (!outcome.admitted) {
-    const text = withTokenHint(`${outcome.verdict}: ${outcome.reasons.join("; ")}`);
+    const text = withTokenHint(`${outcome.verdict}: ${admissionReasonsWithGuidance(outcome.reasons).join("; ")}`);
     if (mode === "required" || mode === "dispatch-admit") {
       console.error(`::error title=whimwren-work-admission::${text}`);
       return 1;

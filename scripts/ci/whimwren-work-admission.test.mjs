@@ -131,6 +131,9 @@ import {
   parseWorkflowTriggers,
   readWorkflowTriggers,
   renderSummary,
+  admissionReasonGuidance,
+  admissionReasonsWithGuidance,
+  authorizationOnlyRejection,
   resolvePublicSupabaseConfig,
   sha256Hex,
   workflowApplies,
@@ -6899,4 +6902,31 @@ for (const row of B4_R4.rows) test(`whimwren B4 round 4 ${row.file}: the install
     .filter((source) => ![row.before, row.after].includes(source.workflow_blob) && workflowIsGated(source.source_yaml));
   assert.ok(older.length > 0);
   for (const source of older) assert.ok((await judge(source.source_yaml, next)).includes(code), source.workflow_blob);
+});
+
+
+// Task 9a248591 c/d: rejection codes carry a next step, and an
+// authorization-only rejection is the one shape eligible for the bounded
+// in-run re-judge (push first, authorize a moment later).
+test("9a248591 c: every known rejection code explains itself and the next step", () => {
+  assert.match(admissionReasonGuidance("head_authorization_required"), /authorize_head/);
+  assert.match(admissionReasonGuidance("head_authorization_required"), /re-run this admission check/);
+  assert.match(admissionReasonGuidance("head_not_authorized"), /older one/);
+  assert.match(admissionReasonGuidance("owner_review_unavailable:transient (x)"), /not a refusal/);
+  assert.match(admissionReasonGuidance("train_not_queued:unknown"), /merge train queue/);
+  assert.match(admissionReasonGuidance("pr_task_binding_unbound"), /not bound to a Task claim/);
+  assert.match(admissionReasonGuidance("some_future_code"), /fix the cause named by this code/);
+  const outcome = { verdict: "REJECTED", admitted: false, enforced: true,
+    reasons: ["head_authorization_required"], notices: [], applicable_workflows: [], changed_paths: [] };
+  assert.match(renderSummary(outcome), /- head_authorization_required — no live claim has authorized this head/);
+  assert.deepEqual(admissionReasonsWithGuidance([]), []);
+});
+
+test("9a248591 d: only authorization-only rejections re-judge in the same run", () => {
+  assert.equal(authorizationOnlyRejection({ admitted: false, reasons: ["head_authorization_required"] }), true);
+  assert.equal(authorizationOnlyRejection({ admitted: false, reasons: ["head_not_authorized", "source_head_not_authorized"] }), true);
+  assert.equal(authorizationOnlyRejection({ admitted: false, reasons: ["head_authorization_required", "paths_outside_write_set"] }), false);
+  assert.equal(authorizationOnlyRejection({ admitted: false, reasons: ["owner_review_required"] }), false);
+  assert.equal(authorizationOnlyRejection({ admitted: false, reasons: [] }), false);
+  assert.equal(authorizationOnlyRejection({ admitted: true, reasons: ["head_authorization_required"] }), false);
 });
