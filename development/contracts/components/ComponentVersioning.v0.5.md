@@ -1,0 +1,47 @@
+# Component versioning v0.5: the train finishes a number collision
+
+2026-12-30, Owner Decision `0137a8bc` (approach A: finish it inside the candidate tree). v0.5 changes only §2 items 4
+and 6 and §5 of [v0.4](ComponentVersioning.v0.4.md); everything else there stays, including Owner Decision `46e6cb3f`
+(changed plugin files need a new version) and `check --base`.
+
+## 1. Why
+
+Two queued pull requests that both change `plugin.claude-code` raise it to the same number. The one that merges second
+went back to its author although nothing a person wrote conflicted (#2172 after #2174: one generated file).
+
+## 2. What the train may do
+
+While building a batch step, a member whose merge conflicts, or that would reach `main` with changed plugin files under
+`main`'s number, is finished by the train when all of the following hold. The pull request branch is not touched and no
+new pull request head appears, so claims, admission and Grants on that head keep holding.
+
+- Every conflicted path is in `config/whimwren-mechanical-files.json`: `mechanical_paths`, or a `marker_paths` file
+  whose hand-written lines merge cleanly once version markers and digests are ignored.
+- The step is rebuilt in a job with no secrets and no write permission: the previous step commit is merged into the
+  pull request head, and the `main_release_command` recorded at the previous step commit runs there with
+  `origin/main` set to that commit. Members of one batch therefore take numbers in queue order.
+- The train tick takes the result as data and checks it with `main`'s code
+  (`scripts/ci/train-mechanical-candidate.mjs`, `verify`): it differs from the plain merge only inside the lists and, in
+  marker files, only in marker and digest lines; no component version goes down; changed plugin files have a higher
+  number than the previous step.
+- Protected files the pull request changes keep exactly the bytes of its head.
+- It happened at most `max_attempts_per_pr` times for this pull request, counted over all its heads.
+
+The step commit the train then creates has the previous step and the pull request head as parents. It is tested and
+fast-forwarded like any other step: what lands is what was tested.
+
+Anything else returns the whole pull request to its author, as before: a code conflict, a failing release command or
+check, a protected file that would differ, a number collision of a component other than the plugin, or the limit.
+
+## 3. Rollout
+
+`config/whimwren-train-mechanical.json` holds `mode`: `off`, `log` or `on`. A missing or unreadable file is `off`. In
+`log` the train builds and checks the candidate, writes down what it would do, and still evicts. It is turned `on` by
+its own pull request after the recorded outcomes agree with what people did.
+
+## 4. Changes to v0.4
+
+- §2 item 4: the train is the one other place that regenerates, and only as above.
+- §2 item 6, last three sentences: the later pull request no longer has to run the command itself; the train runs it.
+  An author who does run it first is unaffected.
+- §5: the train taking the previous step into a candidate may do the above; it produces no new pull request head.
