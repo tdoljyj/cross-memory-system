@@ -40,12 +40,9 @@ test('the store key is the lockfile, the platform and Node\'s major version', ()
   }
 });
 
-test('the store is the runner account\'s ~/.npm unless WHIMWREN_CI_NPM_CACHE (old name CLUED_CI_NPM_CACHE) names another', () => {
+test('the store is the runner account\'s ~/.npm unless WHIMWREN_CI_NPM_CACHE names another', () => {
   assert.equal(cacheRoot({}, '/home/runner'), path.resolve('/home/runner/.npm'));
   assert.equal(cacheRoot({ WHIMWREN_CI_NPM_CACHE: '/srv/npm' }, '/home/runner'), path.resolve('/srv/npm'));
-  // Whimwren 改名 B4: the old name alone still works; a non-empty new name wins.
-  assert.equal(cacheRoot({ CLUED_CI_NPM_CACHE: '/srv/old' }, '/home/runner'), path.resolve('/srv/old'));
-  assert.equal(cacheRoot({ WHIMWREN_CI_NPM_CACHE: '/srv/npm', CLUED_CI_NPM_CACHE: '/srv/old' }, '/home/runner'), path.resolve('/srv/npm'));
 });
 
 test('prepare: few sockets and long retries in a scratch copy, rounds that resume within a time budget', (t) => {
@@ -130,7 +127,7 @@ test('runners preparing one lockfile take turns; a dead holder is replaced; a lo
   const NOW = Date.parse('2026-11-01T00:00:00Z');
   t.mock.timers.enable({ apis: ['Date'], now: NOW }); // the lock age is read from Date.now() inside withKeyLock
   const cache = tempDir(t);
-  const lock = path.join(cache, '_clued-ci-deps', 'locks', 'k');
+  const lock = path.join(cache, '_whimwren-ci-deps', 'locks', 'k');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   fs.writeFileSync(lock, JSON.stringify({ host: os.hostname(), pid: 424242 }));
   let alive = true;

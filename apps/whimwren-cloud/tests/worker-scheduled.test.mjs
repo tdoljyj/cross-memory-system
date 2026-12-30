@@ -126,6 +126,31 @@ for (const [failure, respond] of Object.entries({
   });
 }
 
+test("every tick presents the configured issuers once, whatever is due, and never sends the secrets", async t => {
+  const secrets = { authorization: "synthetic-authorization-issuer", storage: "synthetic-storage-issuer" };
+  const flags = { ...env, WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: secrets.authorization, WHIMWREN_STORAGE_CONNECTOR_ISSUER: secrets.storage };
+  for (const refused of [false, true]) {
+    const sent = [], pending = [], warnings = [];
+    t.mock.method(console, "warn", line => warnings.push(JSON.parse(line)));
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      if (!String(url).endsWith("/whimwren_issuer_present_v1")) return new Response(null, { status: 503 });
+      sent.push({ url: String(url), init });
+      return refused ? new Response("{}", { status: 403 }) : Response.json({ status: "ok" });
+    });
+    await worker.scheduled({ cron: "*/10 * * * *" }, flags, { waitUntil(promise) { if (promise) pending.push(promise); } });
+    await Promise.all(pending);
+    assert.deepEqual(sent.map(({ init }) => JSON.parse(init.body)).sort((a, b) => a.p_kind < b.p_kind ? -1 : 1), Object.entries(secrets).map(([p_kind, secret]) =>
+      ({ p_issuer_hash: createHash("sha256").update(secret).digest("hex"), p_kind })));
+    for (const { url, init } of sent) {
+      assert.equal(url, "https://db.test/rest/v1/rpc/whimwren_issuer_present_v1");
+      assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${env.WHIMWREN_DB_GATEWAY_TOKEN}`);
+      assert.ok(init.signal instanceof AbortSignal, "the call has a deadline");
+    }
+    assert.deepEqual(warnings.filter(w => w.event.startsWith("issuer_")).sort((a, b) => a.kind < b.kind ? -1 : 1), !refused ? [] :
+      Object.keys(secrets).map(kind => ({ event: "issuer_present_refused", kind, status: 403 })));
+  }
+});
+
 test("disabled tasks are never started even when all eight are due", async t => {
   const due = Object.fromEntries(Object.keys(taskByKey).map(key => [key, true]));
   const flags = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: "", WHIMWREN_STORAGE_ACCOUNT_V1: "false" };

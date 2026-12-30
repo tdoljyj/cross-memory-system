@@ -19,11 +19,9 @@ const PEAK_MARGIN = 0.15;
 const PEAK_DIRECTORY = 'whimwren-local-suite-peak-v1';
 export const CPU_SAMPLE_MS = 500;
 export const RESIDENT_STATUS_WINDOWS = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\state\\status.json';
-// A node installed before the rename keeps its old directory until it is reinstalled.
-export const RESIDENT_STATUS_WINDOWS_BEFORE_RENAME = 'C:\\ProgramData\\CluedIndependentCI\\resident\\state\\status.json';
 export const RESIDENT_STALE_MS = 5 * 60_000; // the service publishes every 15 seconds
 // How long local work gives way to production: the production Windows job's own limit
-// (clued-required-tests-windows.yml timeout-minutes). A Windows suite ticket waits at most this long for its slot, so one
+// (whimwren-required-tests-windows.yml timeout-minutes). A Windows suite ticket waits at most this long for its slot, so one
 // production job holding the memory always ends first; only a host held by something else runs it out (task 661670e1).
 // local-verify's waits for the resident CI share it, all the waits of one side of a run together.
 export const YIELD_TIMEOUT_MS = 90 * 60_000;
@@ -131,7 +129,7 @@ export function windowsSuiteCapacity({ timeout, directory }) {
           '-File', jobScript, '-Usage'], { windowsHide: true, signal, timeout,
           // Whimwren 改名 B4: both names; the job script reads the new one first.
           env: { ...process.env, WHIMWREN_LOCAL_SUITE_JOB_PROBE: JSON.stringify(requests),
-            CLUED_LOCAL_SUITE_JOB_PROBE: JSON.stringify(requests) } });
+            WHIMWREN_LOCAL_SUITE_JOB_PROBE: JSON.stringify(requests) } });
         return new Map(String(stdout).trim().split(/\r?\n/).map((line) => line.trim().split(' '))
           .filter(([request, bytes]) => requests.includes(request) && /^\d+$/.test(bytes ?? ''))
           .map(([request, bytes]) => [request, Number(bytes)]));

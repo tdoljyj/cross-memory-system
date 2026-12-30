@@ -6,7 +6,7 @@ export function loadPublisherSourceHistoryFixture() {
   const raw=fs.readFileSync(new URL('./fixtures/production-publisher-source-history.v1.json',import.meta.url));
   if(raw.length>10000)throw Error('PUBLISHER_HISTORY_FILE_TOO_LARGE');
   const v=JSON.parse(raw.toString('utf8'));
-  if(v.schema!=='clued.publisher-source-history-fixture/1'||v.commit!=='80bd559f283b7c009cd37f1fbde700b6d6be41ae'||
+  if(v.schema!=='whimwren.publisher-source-history-fixture/1'||v.commit!=='80bd559f283b7c009cd37f1fbde700b6d6be41ae'||
     v.path!=='scripts/ci/merge-admission-r9-source.json'||v.bytes!==38379||
     v.sha256!=='f2c4ff8a826a96680aaf36ef65faba02ce8a626555e8f44d2eae0346f8b16b28'||
     typeof v.gzip_base64!=='string'||v.gzip_base64.length>8000||

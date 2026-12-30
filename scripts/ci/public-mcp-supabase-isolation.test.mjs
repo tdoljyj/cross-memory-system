@@ -60,7 +60,7 @@ test('cleanup refuses another run, another attempt or a changed project/config/W
   await assert.rejects(verify(root, { ...env, GITHUB_RUN_ATTEMPT: '3' }), /ownership mismatch/);
   const configPath = path.join(root, 'supabase/config.toml');
   const config = await fs.readFile(configPath, 'utf8');
-  await fs.writeFile(configPath, config.replace(/^project_id = .*$/m, 'project_id = "clued-cloud"'));
+  await fs.writeFile(configPath, config.replace(/^project_id = .*$/m, 'project_id = "whimwren-cloud"'));
   await assert.rejects(verify(root, env), /ownership mismatch/);
   await fs.writeFile(configPath, config);
   await fs.appendFile(path.join(root, 'evals/public-mcp/wrangler.jsonc'), '\n');

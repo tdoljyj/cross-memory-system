@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
 // 测试机环境变量：先读新名；机器上可能还设着改名前的旧名，也认。
-const testEnv=name=>process.env['WHIMWREN_MODEL_SOURCE_TEST_'+name]??process.env['CLUED_MODEL_SOURCE_TEST_'+name];
+const testEnv=name=>process.env['WHIMWREN_MODEL_SOURCE_TEST_'+name];
 const {makeCapturedToolMailbox,runFixedDevelopmentChild,makeWhimwrenDevelopmentHostBridge,makeDevelopmentHostBridge,SCHEMA}=require('../scripts/model-program/development_host_bridge.cjs');
 const bound={identity:{task_id:'SOURCE ONLY TASK',profile_sha256:'1'.repeat(64),request_sha256:'2'.repeat(64),
   approval_record_id:'SOURCE ONLY APPROVAL',approval_version:1,approval_receipt_id:'SOURCE ONLY RECEIPT'},

@@ -9,7 +9,7 @@ import {assertControllerIdentity} from './whimwren-merge-reconcile-host.mjs';
 import {markDurableFetch,readReconcileActivation} from './whimwren-merge-reconcile-gate.mjs';
 
 export const COMPONENT_VERSION='1.0.39';
-export const CONTRACT='clued.merge-reconciliation-budget/1';
+export const CONTRACT='whimwren.merge-reconciliation-budget/1';
 export const HOUR=3_600_000, MAX_API_PER_HOUR=1500, MAX_API_PER_CYCLE=250;
 export const MAX_OPERATIONS=2000, MIN_GITHUB_REMAINING=750;
 const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -121,7 +121,7 @@ export async function main(env=process.env){
   if(readReconcileActivation().enabled!==true)fail('RECONCILE_NOT_ACTIVATED');
   // Provisioned by the separately accepted controller installation, with its
   // own retention/ACL policy. This workflow never creates the trusted root.
-  const root='C:\\ProgramData\\CluedControl\\merge-reconcile';
+  const root='C:\\ProgramData\\WhimwrenControl\\merge-reconcile';
   const info=await fs.lstat(root);
   if(!info.isDirectory()||info.isSymbolicLink())fail('RECONCILE_TRUSTED_SPOOL_REQUIRED');
   const retained=await fs.readdir(root);

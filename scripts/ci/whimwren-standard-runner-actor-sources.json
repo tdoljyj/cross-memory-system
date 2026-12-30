@@ -1,5 +1,5 @@
 {
-  "schema": "clued.standard-runner-actor-sources/1",
+  "schema": "whimwren.standard-runner-actor-sources/1",
   "repository": "tdoljyj/cross-memory-system",
   "default_branch": "main",
   "source": {

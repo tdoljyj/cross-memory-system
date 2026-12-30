@@ -64,7 +64,7 @@ function world({ trailer, claimId = randomUUID(), fence = 3, epoch = 1, nativeOv
     } };
   const port = createFullAdmissionPortV2({ protectedConfig: config,
     tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['whimwren', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
-    modeProvider: async () => ({ complete: true, repository: REPO, variable: 'CLUED_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(Date.now()), proofRef: 'mode-proof' }),
+    modeProvider: async () => ({ complete: true, repository: REPO, variable: 'WHIMWREN_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(Date.now()), proofRef: 'mode-proof' }),
     recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(Date.now()), observationRef: 'obs', recorder: { newId: randomUUID, record() {} } }),
     fetchImpl, fixtureHooks: hooks, ...(monotonic ? { monotonic } : {}) });
   const packet = { complete: true, pr: 888, headSha: HEAD, baseSha: BASE, paths: ['a.txt'] };

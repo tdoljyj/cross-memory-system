@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-export const COMPONENT_VERSION = "1.0.10";
+export const COMPONENT_VERSION = "1.0.11";
 
 // /3 changes only the on-disk representation. Each original LF-delimited YAML
 // line remains a separate plaintext JSON string on a separate physical line.
@@ -7,6 +7,10 @@ export const COMPONENT_VERSION = "1.0.10";
 // the actual disk bytes, never this decoded projection.
 export const WORKFLOW_PROFILES_SCHEMA_V2='clued.gated-proof-profiles/2';
 export const WORKFLOW_PROFILES_SCHEMA_V3='clued.gated-proof-profiles/3';
+// Whimwren 改名 B4：登记表的 schema 名先新旧都读，磁盘上仍写旧名；等可信主线都能读新名，再把两份登记表换成新名。
+const RENAMED_PROFILES_SCHEMAS=new Map([['whimwren.gated-proof-profiles/2',WORKFLOW_PROFILES_SCHEMA_V2],
+  ['whimwren.gated-proof-profiles/3',WORKFLOW_PROFILES_SCHEMA_V3]]);
+export const ROLE_SPECS_SCHEMAS=Object.freeze(['clued.gated-proof-role-specs/2','whimwren.gated-proof-role-specs/2']);
 export const WORKFLOW_PROFILES_MAX_BYTES=2097152;
 export const WORKFLOW_SOURCE_MAX_BYTES=524288;
 export const WORKFLOW_SOURCE_MAX_LINES=8192;
@@ -103,7 +107,8 @@ export function decodeWorkflowProfiles(value) {
   try {
     if(!value||typeof value!=='object'||Array.isArray(value))codecRefuse();
     const descriptor=Object.getOwnPropertyDescriptor(value,'schema');
-    const schema=descriptor&&Object.hasOwn(descriptor,'value')?descriptor.value:null;
+    const named=descriptor&&Object.hasOwn(descriptor,'value')?descriptor.value:null;
+    const schema=RENAMED_PROFILES_SCHEMAS.get(named)??named;
     if(schema!==WORKFLOW_PROFILES_SCHEMA_V2&&schema!==WORKFLOW_PROFILES_SCHEMA_V3)codecRefuse();
     if(schema===WORKFLOW_PROFILES_SCHEMA_V3&&Object.keys(value).some(key=>!PROFILE_TOP_KEYS.has(key)))codecRefuse();
     const result=profileProjection(value,schema,WORKFLOW_PROFILES_SCHEMA_V2);
@@ -120,7 +125,7 @@ export function decodeWorkflowProfiles(value) {
     }
     // Original semantic references are needed by the Source3 wrapper identity
     // check. /2 is validated on every call, never cached or trusted by a flag.
-    return schema===WORKFLOW_PROFILES_SCHEMA_V2?value:result;
+    return named===WORKFLOW_PROFILES_SCHEMA_V2?value:result;
   } catch {codecRefuse();}
 }
 export function encodeWorkflowProfiles(value) {
@@ -151,7 +156,9 @@ export function parseWorkflowProfiles(raw) {
     const wire=JSON.parse(text),semantic=decodeWorkflowProfiles(wire);
     // /3 has a single transparent disk form: no extra Unicode escapes, compact
     // single-line source arrays, or alternative whitespace can hide plaintext.
-    if(wire.schema===WORKFLOW_PROFILES_SCHEMA_V3&&text!==serializeWorkflowProfiles(semantic))codecRefuse();
+    const schema=RENAMED_PROFILES_SCHEMAS.get(wire.schema)??wire.schema;
+    if(schema===WORKFLOW_PROFILES_SCHEMA_V3&&text!==serializeWorkflowProfiles(semantic)
+      .replace(`"schema": "${WORKFLOW_PROFILES_SCHEMA_V3}"`,`"schema": "${wire.schema}"`))codecRefuse();
     return semantic;
   } catch {codecRefuse();}
 }
@@ -469,7 +476,7 @@ export function futureWorkflowCatalogue(registry,specs) {
   const bad=reason=>({passed:false,state:'unknown',reason});
   try {
     registry=decodeWorkflowProfiles(registry);
-    if(registry?.schema!=='clued.gated-proof-profiles/2' || specs?.schema!=='clued.gated-proof-role-specs/2')
+    if(registry?.schema!=='clued.gated-proof-profiles/2' || !ROLE_SPECS_SCHEMAS.includes(specs?.schema))
       return bad('future catalogue schema missing');
     const entries=registry.future_workflows??[],roleEntries=specs.future_workflows??[];
     if(!Array.isArray(entries) || !Array.isArray(roleEntries) || entries.length>7 || roleEntries.length!==entries.length)
@@ -564,7 +571,7 @@ const reject=reason=>{throw new Error(`unregistered workflow definition: ${reaso
 // Independent roles are keyed by the exact source blob. A future source must
 // never inherit the current source's job definitions merely by sharing a path.
 export function rolesForSource(specs,file,blob) {
-  if(specs?.schema!=='clued.gated-proof-role-specs/2' || !/^[a-f0-9]{40}$/.test(blob??''))return null;
+  if(!ROLE_SPECS_SCHEMAS.includes(specs?.schema) || !/^[a-f0-9]{40}$/.test(blob??''))return null;
   const sources=specs.workflows?.[file]?.sources;
   if(!sources || !Object.hasOwn(sources,blob))return null;
   const roles=sources[blob];
@@ -782,7 +789,7 @@ export function external2FutureWorkflowCatalogue(registry,specs) {
   const bad=reason=>({passed:false,state:'unknown',reason});
   try {
     registry=decodeWorkflowProfiles(registry);
-    if(registry?.schema!=='clued.gated-proof-profiles/2'||specs?.schema!=='clued.gated-proof-role-specs/2')
+    if(registry?.schema!=='clued.gated-proof-profiles/2'||!ROLE_SPECS_SCHEMAS.includes(specs?.schema))
       return bad('External2 default registry schema missing');
     const entries=Object.hasOwn(registry,'external2_future_workflows')?registry.external2_future_workflows:[],
       independent=Object.hasOwn(specs,'external2_future_workflows')?specs.external2_future_workflows:[];
@@ -910,7 +917,7 @@ export function native617PendingWorkflowCatalogue(registry,specs){
     authoritative:false,host_qualified:false,execution_permitted:false});
   try{
     registry=decodeWorkflowProfiles(registry);
-    if(registry?.schema!=='clued.gated-proof-profiles/2'||specs?.schema!=='clued.gated-proof-role-specs/2')
+    if(registry?.schema!=='clued.gated-proof-profiles/2'||!ROLE_SPECS_SCHEMAS.includes(specs?.schema))
       return bad('native617 pending schema');
     const entries=registry.native617_pending_sources,roleEntries=specs.native617_pending_sources;
     if(!Array.isArray(entries)||entries.length!==3||!Array.isArray(roleEntries)||roleEntries.length!==3)

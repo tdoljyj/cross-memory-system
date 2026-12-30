@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto';
 import { canonical, digest } from './proof.mjs';
 
-export const JOB_CONTRACT_V2 = 'clued.independent-ci.job/3';
+export const JOB_CONTRACT_V2 = 'whimwren.independent-ci.job/3';
 export const JOB_FIELDS_V2 = Object.freeze(['contract', 'id', 'repo', 'pr', 'headSha', 'baseSha', 'testSha', 'role', 'sourceManifestSha256', 'createdAt', 'attempt']);
 export const IDENTITY_V2 = Object.freeze(['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt']);
 export const SUBJECT_V2 = Object.freeze(['id', 'repo', 'pr', 'headSha', 'baseSha', 'role', 'sourceManifestSha256', 'attempt']);

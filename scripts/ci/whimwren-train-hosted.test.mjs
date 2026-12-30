@@ -30,7 +30,7 @@ async function waitingBeat(env, log = () => {}) {
 test('B4 批三双认：HOSTED_TRAIN_TRIGGERS 含 whimwren-boarding 与两条 whimwren-required-tests', () => {
   for (const name of ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows'])
     assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes(name), name);
-  for (const name of ['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests', 'clued-required-tests-windows'])
+  for (const name of ['whimwren-work-admission', 'whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows'])
     assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes(name), name);
 });
 
@@ -493,7 +493,7 @@ for (const [settled, expected, label] of [[null, [{ pr: null, reason: 'train_set
 
 // 任务 15ffb256：列车 tick 调 hosted_train_command 碰到 500/57014 只发一次就判红。role_probe、work_pending 瞬时错误重放，其余只发一次。
 // 修前：hostedRpcPort、HOSTED_REPLAYABLE 都不存在，T1–T6 全红。
-const rpcEnv = { CLUED_SUPABASE_URL: 'https://x.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', CLUED_CONTEXT_READ_TOKEN: 't' };
+const rpcEnv = { WHIMWREN_SUPABASE_URL: 'https://x.example', WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', WHIMWREN_CONTEXT_READ_TOKEN: 't' };
 const reply = (status, body) => ({ status, text: async () => JSON.stringify(body), headers: new Headers() });
 const portOf = replies => {
   const calls = [];
@@ -531,8 +531,7 @@ test('T5 HOSTED_REPLAYABLE 恰好是 role_probe、work_pending', () => {
   assert.deepEqual([...hostedEntry.HOSTED_REPLAYABLE], ['role_probe', 'work_pending']);
 });
 
-// Whimwren 改名 B4：重放的停顿基数先认 WHIMWREN_RPC_RETRY_BASE_MS，旧名 CLUED_RPC_RETRY_BASE_MS 单独设也照认，新名非空时新名说了算。
-test('T5b 重放停顿基数：新名优先，旧名兜底', async () => {
+test('T5b 重放停顿基数读 WHIMWREN_RPC_RETRY_BASE_MS', async () => {
   const pausesWith = async (extra) => {
     const slept = [];
     let calls = 0;
@@ -545,8 +544,6 @@ test('T5b 重放停顿基数：新名优先，旧名兜底', async () => {
   const unset = await pausesWith({});
   assert.ok(unset.length === 1 && unset[0] > 0, JSON.stringify(unset));
   assert.deepEqual(await pausesWith({ WHIMWREN_RPC_RETRY_BASE_MS: '0' }), [0]);
-  assert.deepEqual(await pausesWith({ CLUED_RPC_RETRY_BASE_MS: '0' }), [0]);
-  assert.deepEqual(await pausesWith({ WHIMWREN_RPC_RETRY_BASE_MS: '0', CLUED_RPC_RETRY_BASE_MS: '5000' }), [0]);
 });
 
 test('T6 拍级：首个 work_pending 失败一次后恢复，这一拍正常结论，hostedTickFailure 为 null', async t => {
@@ -568,9 +565,8 @@ test('T6 拍级：首个 work_pending 失败一次后恢复，这一拍正常结
   assert.equal(hostedEntry.hostedTickFailure(result), null);
 });
 
-// Whimwren 改名 B7（App 登录名双认）：托管列车确认 S 运行时按 App 5164952 的新旧两个 bot 登录名认（github.mjs 的
-// HOSTED_TRAIN_ACTOR_LOGINS），不再写死 clued-admission[bot]；否则 Owner 改 App 名后托管列车报 train_run_unconfirmed。
-test('B7 双登录名：托管入口把 HOSTED_TRAIN_ACTOR_LOGINS 交给列车端口，不写死单个登录名', () => {
+// 托管列车确认 S 运行时按 github.mjs 的 HOSTED_TRAIN_ACTOR_LOGINS 认 App 5164952 的登录名，不另写死一份。
+test('App 登录名：托管入口把 HOSTED_TRAIN_ACTOR_LOGINS 交给列车端口，不写死单个登录名', () => {
   const source = fs.readFileSync(new URL('./whimwren-train-hosted.mjs', import.meta.url), 'utf8');
   assert.match(source, /trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS \}\);/);
   assert.doesNotMatch(source, /trainActorLogin: '[^']*'/);
@@ -625,17 +621,15 @@ test('被跳过的队首：它的列车状态检查写出错误码', async t => 
   assert.match(written.output.title, /成员改动清单读不全（PR_FILES_PAGE_LIMIT）/, JSON.stringify(written));
 });
 
-// Whimwren rename B7 step 3 (readers accept only the new names): the boarding gate reads the head's admission check under its new
-// name only; an old-name success is refused, and another check's name never stands in. The train also wakes on the new admission
-// workflow name.
-test('B7 第 3 步：上车门的准入检查只认新名，旧名拒；触发名单含 whimwren-work-admission', () => {
+// The boarding gate reads the head's admission check under its exact name; another check's name never stands in.
+// The train also wakes on the admission workflow.
+test('上车门的准入检查只认 whimwren-admission-verified；触发名单含 whimwren-work-admission', () => {
   const sha = 'a'.repeat(40), pull = { head: { sha }, state: 'open', draft: false };
   const admission = (id, name, conclusion = 'success') => ({ id, name, app: { id: 77 }, head_sha: sha, status: 'completed', conclusion });
   const verdict = checks => hostedEntry.boardingVerdict({ boarding: [], runs: {}, checks, pull, executorAppId: 77 });
   assert.deepEqual(verdict([admission(1, 'whimwren-admission-verified')]), { lines: [], failed: false, red: [] });
   assert.equal(verdict([admission(1, 'whimwren-admission-verified'), admission(2, 'whimwren-admission-verified', 'failure')]).failed, true);
   assert.match(verdict([admission(1, 'whimwren-merge-slot')]).lines[0], /缺失/);
-  assert.match(verdict([admission(1, 'kooyumi-admission-verified')]).lines[0], /缺失/);
-  assert.match(verdict([admission(1, 'clued-admission-verified')]).lines[0], /缺失/);
+  assert.match(verdict([admission(1, 'other-admission-verified')]).lines[0], /缺失/);
   assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes('whimwren-work-admission'));
 });

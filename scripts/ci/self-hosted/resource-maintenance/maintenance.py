@@ -275,8 +275,8 @@ def inspect_tree(path, max_entries, deadline, budget=None):
 class Manager:
     def __init__(self, registry, binding, *, clock=time.time):
         self.registry, self.binding, self.clock = registry, binding, clock
-        require(registry.get("schema") == "clued.cache-maintenance/1", "REGISTRY_SCHEMA")
-        require(binding.get("schema") == "clued.cache-node/1", "BINDING_SCHEMA")
+        require(registry.get("schema") == "whimwren.cache-maintenance/1", "REGISTRY_SCHEMA")
+        require(binding.get("schema") == "whimwren.cache-node/1", "BINDING_SCHEMA")
         require(set(binding) == {"schema", "node_id", "state_root", "caches"}, "BINDING_FIELDS")
         self.node = binding["node_id"]
         require(type(self.node) is str and ID.fullmatch(self.node), "NODE_ID")
@@ -311,7 +311,7 @@ class Manager:
                 require(not root.is_relative_to(other) and not other.is_relative_to(root), "OVERLAPPING_ROOTS")
 
     def _state_marker(self):
-        return {"schema": "clued.cache-state/1", "node_id": self.node, "owner": self.owner,
+        return {"schema": "whimwren.cache-state/1", "node_id": self.node, "owner": self.owner,
                 "binding_sha256": self.binding_sha}
 
     def initialize(self):
@@ -336,8 +336,8 @@ class Manager:
             for name in ("live", "retired"):
                 private_dir(self.state / "generations" / cache_id / name)
             root = Path(spec["root"])
-            marker = root / ".clued-cache.json"
-            value = {"schema": "clued.managed-cache/1", "node_id": self.node, "cache_id": cache_id,
+            marker = root / ".whimwren-cache.json"
+            value = {"schema": "whimwren.managed-cache/1", "node_id": self.node, "cache_id": cache_id,
                      "owner": self.owner, "root_identity": checked_dir(root), "binding_sha256": self.binding_sha}
             if marker.exists():
                 require(load_json(marker) == value, "CACHE_MARKER")
@@ -363,14 +363,14 @@ class Manager:
     def cache_root(self, cache_id):
         require(cache_id in self.binding["caches"], "UNREGISTERED_CACHE")
         root = Path(self.binding["caches"][cache_id]["root"])
-        expected = {"schema": "clued.managed-cache/1", "node_id": self.node, "cache_id": cache_id,
+        expected = {"schema": "whimwren.managed-cache/1", "node_id": self.node, "cache_id": cache_id,
                     "owner": self.owner, "root_identity": checked_dir(root), "binding_sha256": self.binding_sha}
-        require(load_json(root / ".clued-cache.json") == expected, "CACHE_MARKER")
+        require(load_json(root / ".whimwren-cache.json") == expected, "CACHE_MARKER")
         checked_dir(root / "data")
         return root
 
     def receipt(self, kind, body):
-        row = {"schema": "clued.cache-receipt/1", "tool_version": VERSION, "node_id": self.node,
+        row = {"schema": "whimwren.cache-receipt/1", "tool_version": VERSION, "node_id": self.node,
                "kind": kind, "at": self.clock(), "registry_sha256": self.registry_sha, "body": body}
         name = f"{time.time_ns()}-{uuid.uuid4().hex}.json"
         write_json(self.state / "receipts" / name, row, exclusive=True)
@@ -419,13 +419,13 @@ class Manager:
                     generation = uuid.uuid4().hex
                     target = root / "data" / generation
                     private_dir(target)
-                    row = {"schema": "clued.cache-generation/1", "node_id": self.node, "cache_id": cache_id,
+                    row = {"schema": "whimwren.cache-generation/1", "node_id": self.node, "cache_id": cache_id,
                            "generation": generation, "identity": checked_dir(target), "created_at": self.clock(),
                            "last_used": self.clock(), "state": "live"}
                     write_json(self._meta(cache_id, generation), row, exclusive=True)
                 writer_id = uuid.uuid4().hex
                 writer_file = self.state / "writers" / "active" / (writer_id + ".json")
-                writer_row = {"schema": "clued.cache-writer/1", "node_id": self.node, "cache_id": cache_id,
+                writer_row = {"schema": "whimwren.cache-writer/1", "node_id": self.node, "cache_id": cache_id,
                               "generation": row["generation"], "phase": "active", "supervisor_pid": os.getpid()}
                 write_json(writer_file, writer_row, exclusive=True)
             success = False
@@ -462,7 +462,7 @@ class Manager:
         rows = []
         for path in self._catalog_paths(self.state / "generations" / cache_id / "live", deadline):
             row = load_json(path)
-            require(row.get("schema") == "clued.cache-generation/1" and row.get("node_id") == self.node
+            require(row.get("schema") == "whimwren.cache-generation/1" and row.get("node_id") == self.node
                     and row.get("cache_id") == cache_id and GEN.fullmatch(row.get("generation", "")), "GENERATION_METADATA")
             require(path == self._meta(cache_id, row["generation"]), "GENERATION_METADATA_PATH")
             if row["state"] == "live":
@@ -475,7 +475,7 @@ class Manager:
         result = set()
         for path in self._catalog_paths(self.state / "writers" / "active", deadline):
             row = load_json(path)
-            require(row.get("schema") == "clued.cache-writer/1" and row.get("node_id") == self.node, "WRITER_METADATA")
+            require(row.get("schema") == "whimwren.cache-writer/1" and row.get("node_id") == self.node, "WRITER_METADATA")
             require(row.get("cache_id") in self.binding["caches"] and GEN.fullmatch(row.get("generation", "")), "WRITER_METADATA")
             if row["phase"] != "terminal-tree-confirmed":
                 result.add((row["cache_id"], row["generation"]))
@@ -525,7 +525,7 @@ class Manager:
                     candidates.append({"cache_id": cache_id, "generation": row["generation"], **info,
                                        "last_used": row["last_used"], "reason": "pressure" if pressure else "quota" if over_quota else "age"})
                     usage -= info["bytes"]
-        return {"schema": "clued.cache-plan/1", "node_id": self.node, "registry_sha256": self.registry_sha,
+        return {"schema": "whimwren.cache-plan/1", "node_id": self.node, "registry_sha256": self.registry_sha,
                 "binding_sha256": self.binding_sha, "created_at": self.clock(),
                 "expires_at": self.clock() + self.policy["plan_ttl_seconds"], "candidates": candidates,
                 "deferred": deferred, "observations": observations}
@@ -542,7 +542,7 @@ class Manager:
                     deadline = time.monotonic() + self.policy["max_seconds"]
                     plan = self.plan(deadline)
                     if reviewed_plan is not None:
-                        require(reviewed_plan.get("schema") == "clued.cache-plan/1"
+                        require(reviewed_plan.get("schema") == "whimwren.cache-plan/1"
                                 and reviewed_plan.get("node_id") == self.node
                                 and reviewed_plan.get("registry_sha256") == self.registry_sha
                                 and reviewed_plan.get("binding_sha256") == self.binding_sha
@@ -564,7 +564,7 @@ class Manager:
                         removed.append({"cache_id": candidate["cache_id"], "generation": candidate["generation"],
                                         "bytes": candidate["bytes"]})
                         bytes_removed += candidate["bytes"]
-                    report = {"schema": "clued.cache-maintenance-report/1", "tool_version": VERSION,
+                    report = {"schema": "whimwren.cache-maintenance-report/1", "tool_version": VERSION,
                               "node_id": self.node, "at": self.clock(), "status": "deferred" if plan["deferred"] else "ok",
                               "removed": removed, "removed_bytes": bytes_removed, "deferred": plan["deferred"],
                               "observations": plan["observations"], "vhdx_compacted": False}
@@ -582,7 +582,7 @@ class Manager:
                     return report
             except (Refused, OSError) as error:
                 code = str(error) if isinstance(error, Refused) else "FILESYSTEM_OPERATION_FAILED"
-                report = {"schema": "clued.cache-maintenance-report/1", "tool_version": VERSION, "node_id": self.node,
+                report = {"schema": "whimwren.cache-maintenance-report/1", "tool_version": VERSION, "node_id": self.node,
                           "at": self.clock(), "status": "partial" if removed else "deferred", "code": code,
                           "removed": removed, "removed_bytes": bytes_removed}
                 report.update(registry_sha256=self.registry_sha, binding_sha256=self.binding_sha)
@@ -656,9 +656,7 @@ class Manager:
             elif producer == "job-temp":
                 env.update(TMP=str(path), TEMP=str(path), TMPDIR=str(path))
             else:
-                # Whimwren 改名 B4: both names; a producer written before the rename reads only CLUED_CACHE_DIR.
                 env["WHIMWREN_CACHE_DIR"] = str(path)
-                env["CLUED_CACHE_DIR"] = str(path)
             return run_tree(argv, env, timeout)
 
 

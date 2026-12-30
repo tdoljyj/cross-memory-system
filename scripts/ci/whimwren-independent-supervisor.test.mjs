@@ -13,29 +13,29 @@ import {observeIndependentControllerStop} from './whimwren-independent-revoker.m
 
 const sid='S-1-5-21-1-2-3-1015',nonce='a'.repeat(32),sha='b'.repeat(64),requestId='11111111-2222-4333-8444-555555555555';
 const names=['planBytes','jobsBytes','requestBytes','responseBytes','receiptBytes','outcomeBytes'];
-const witness=()=>({contract:'clued.independent-ci.controller-supervision/1',controllerSid:sid,nonce,configSha256:sha,plan:{stage:3}});
-const reply=()=>({contract:'clued.independent-ci.protected-stop-bundle/1',nonce,controllerSid:sid,requestId,
+const witness=()=>({contract:'whimwren.independent-ci.controller-supervision/1',controllerSid:sid,nonce,configSha256:sha,plan:{stage:3}});
+const reply=()=>({contract:'whimwren.independent-ci.protected-stop-bundle/1',nonce,controllerSid:sid,requestId,
  files:Object.fromEntries(names.map((name,i)=>[name,Buffer.from(JSON.stringify({name,sequence:i})).toString('base64')]))});
 const maintenance=()=>({nonce,configSha256:sha,stage:12,controllerSid:sid,nodeId:'FIXTURE-NODE',runnerService:'actions.runner.tdoljyj-cross-memory-system.fixture',nodePid:1234});
-const maintenanceReply=()=>({contract:'clued.independent-ci.scm-maintenance-window/1',...maintenance(),helperPid:1233,sourceManifestSha256:'c'.repeat(64),observedAt:new Date(NOW).toISOString()});
+const maintenanceReply=()=>({contract:'whimwren.independent-ci.scm-maintenance-window/1',...maintenance(),helperPid:1233,sourceManifestSha256:'c'.repeat(64),observedAt:new Date(NOW).toISOString()});
 function legacyFixture(){
  const job=makeJobV2({repo:'tdoljyj/cross-memory-system',pr:937,headSha:'a'.repeat(40),baseSha:'b'.repeat(40),testSha:'a'.repeat(40),sourceManifestSha256:'c'.repeat(64),role:'gitleaks',createdAt:'2026-10-29T05:00:00.000Z',attempt:1});
  const input={repository:job.repo,heads:[job.headSha],claimId:'11111111-2222-4333-8444-555555555555',beforeExecutionEpoch:3};
- const claim={claimId:input.claimId,fence:4,epoch:2},plan={contract:'clued.independent-ci.fixed-formal-windows-entry/3',enabled:true,stage:3,entryRole:'check-publisher',
+ const claim={claimId:input.claimId,fence:4,epoch:2},plan={contract:'whimwren.independent-ci.fixed-formal-windows-entry/3',enabled:true,stage:3,entryRole:'check-publisher',
   batchKey:'d'.repeat(64),batchId:'d'.repeat(16)+'-'+'e'.repeat(12),ownerPackageAcceptanceRef:requestId,nodeSha256:'f'.repeat(64),nodeProfileSha256:'1'.repeat(64),
   entrySha256:'2'.repeat(64),acceptanceSha256:'3'.repeat(64),sourceManifestSha256:job.sourceManifestSha256,installationSha256:'4'.repeat(64),runtimeConfigPinSha256:'5'.repeat(64),jobSha256:digest([job])};
- const oldConfig=digest(plan),request={contract:'clued.independent-ci.swap-broker-request/2',stage:3,nonce,configSha256:oldConfig,deadline:'2026-10-29T06:00:00.000Z'};
- const outcome={contract:'clued.independent-ci.entry-outcome/2',nonce,stage:3,entryRole:'check-publisher',status:'SETTLED',reason:null,sideEffects:1,mayHavePublished:true,jobIds:[job.id]};
- const response={contract:'clued.independent-ci.swap-broker-response/2',requestId,ok:true,code:null,started:true,startCallIssued:true,helperPid:1233,stoppedInTime:true,restored:true,accountUnchanged:true,stableBefore:true,stableAfter:true,configurationConflict:false};
- const receipt={contract:'clued.independent-ci.windows-formal-entry-receipt/2',nonce,state:'FIXED_CHILD_COMPLETED',failure_code:null,actual_sid:sid,service_pid:1233,session_id:0,
+ const oldConfig=digest(plan),request={contract:'whimwren.independent-ci.swap-broker-request/2',stage:3,nonce,configSha256:oldConfig,deadline:'2026-10-29T06:00:00.000Z'};
+ const outcome={contract:'whimwren.independent-ci.entry-outcome/2',nonce,stage:3,entryRole:'check-publisher',status:'SETTLED',reason:null,sideEffects:1,mayHavePublished:true,jobIds:[job.id]};
+ const response={contract:'whimwren.independent-ci.swap-broker-response/2',requestId,ok:true,code:null,started:true,startCallIssued:true,helperPid:1233,stoppedInTime:true,restored:true,accountUnchanged:true,stableBefore:true,stableAfter:true,configurationConflict:false};
+ const receipt={contract:'whimwren.independent-ci.windows-formal-entry-receipt/2',nonce,state:'FIXED_CHILD_COMPLETED',failure_code:null,actual_sid:sid,service_pid:1233,session_id:0,
   node_pid:1234,node_exit_code:0,timed_out:false,stop_requested:false,tree_cleanup_confirmed:true,tree_cleanup_failure_code:null,tree_active_processes:0,root_exit_confirmed:true,
   entry_role:plan.entryRole,stage:3,entry_sha256:plan.entrySha256,config_sha256:oldConfig,acceptance_sha256:plan.acceptanceSha256,source_manifest_sha256:plan.sourceManifestSha256,
   outcome_sha256:digest(outcome),stdout_captured:false,private_bytes_read_by_helper:false,host_qualification:false,ci_principal_qualification:false};
- const claimBody={contract:'clued.independent-ci.batch-claim/1',batchRef:batchRefV2(job),...Object.fromEntries(['repo','pr','headSha','baseSha','sourceManifestSha256','attempt','createdAt'].map(k=>[k,job[k]])),claim,observedAt:'2026-10-29T05:00:00.000Z'};
+ const claimBody={contract:'whimwren.independent-ci.batch-claim/1',batchRef:batchRefV2(job),...Object.fromEntries(['repo','pr','headSha','baseSha','sourceManifestSha256','attempt','createdAt'].map(k=>[k,job[k]])),claim,observedAt:'2026-10-29T05:00:00.000Z'};
  const encode=v=>Buffer.from(canonical(v)).toString('base64'),entry={requestId,nonce,configSha256:oldConfig,stage:3,
   files:Object.fromEntries(Object.entries({planBytes:plan,jobsBytes:[job],requestBytes:request,responseBytes:response,receiptBytes:receipt,outcomeBytes:outcome}).map(([k,v])=>[k,encode(v)])),
   batchClaims:{[batchRefV2(job)]:encode({...claimBody,integrity:digest(claimBody)})}};
- return {job,input,claim,entry,packet:{contract:'clued.independent-ci.local-legacy-stop-inventory/1',controllerSid:sid,nodeId:'FIXTURE-NODE',...input,entries:[entry],pending:[]}};
+ return {job,input,claim,entry,packet:{contract:'whimwren.independent-ci.local-legacy-stop-inventory/1',controllerSid:sid,nodeId:'FIXTURE-NODE',...input,entries:[entry],pending:[]}};
 }
 test('explicit fixture reader returns the exact six raw observations, never a stopped assertion',async()=>{
  let called=0;
@@ -102,7 +102,7 @@ test('local legacy inventory reconstructs the original claim and physical invoca
 });
 test('empty, duplicate, old-format or missing-batch legacy inventories remain pending',async()=>{
  const edits=[f=>f.packet.entries=[],f=>f.packet.entries.push(structuredClone(f.entry)),f=>f.entry.batchClaims={},
-  f=>f.entry.files.jobsBytes=Buffer.from(canonical([{...f.job,contract:'clued.independent-ci.job/2'}])).toString('base64'),
+  f=>f.entry.files.jobsBytes=Buffer.from(canonical([{...f.job,contract:'whimwren.independent-ci.job/2'}])).toString('base64'),
   f=>f.packet.pending.push({requestId:null,reason:'independent_legacy_protected_read_unconfirmed'})];
  for(const edit of edits){const f=legacyFixture();edit(f);const port=createFixtureWindowsIndependentSupervisor({controllerSid:sid,nodeId:'FIXTURE-NODE',readBundle:async()=>f.packet});
   const result=await port.readLegacyControllerStopBundles(f.input);assert.equal(result.complete,false);assert.ok(result.pending.length>0);

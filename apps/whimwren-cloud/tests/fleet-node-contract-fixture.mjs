@@ -60,6 +60,11 @@ function gitBlobs(root, listing, paths) {
 
 const isTestPath = p => /(^|\/)(test|tests|fixtures?)\//.test(p) || /\.test\.mjs$/.test(p) || p.endsWith('.md');
 
+// Whimwren rename B8: clued_X and whimwren_X are one interface (the expand migration 20261217000000 renamed the function and
+// left the old name as a shim of it). Only the prefix is folded: the rest of the name must be equal, and a name with neither
+// prefix only matches itself.
+const interfaceOf = name => name.replace(/^clued_/, 'whimwren_');
+
 // The public RPCs a tree's package calls: the names its non-test package files spell out (the tree's own selectTree picks the
 // package) that the tree's migrations define as `function public.<name>`. A name written `public.<name>` is schema SQL the
 // publisher reads back (release-migrations.mjs), not a node call. The files are the tree's index (a replay tree's index is the
@@ -74,17 +79,14 @@ export async function packageRpcSurface(root = ROOT) {
   for (const text of gitBlobs(root, listing, migrations).values()) {
     for (const m of text.toString('utf8').matchAll(/function\s+public\.([a-z0-9_]+)\s*\(/gi)) defined.add(m[1].toLowerCase());
   }
+  // A migration spells the old name (the rename migration works on the catalog); the package may name the interface either way.
+  const interfaces = new Set([...defined].map(interfaceOf));
   const named = new Set();
   for (const text of gitBlobs(root, listing, files).values()) {
-    for (const m of text.toString('utf8').matchAll(/(public\.)?\b([a-z][a-z0-9_]*)\b/g)) if (!m[1] && defined.has(m[2])) named.add(m[2]);
+    for (const m of text.toString('utf8').matchAll(/(public\.)?\b([a-z][a-z0-9_]*)\b/g)) if (!m[1] && interfaces.has(interfaceOf(m[2]))) named.add(m[2]);
   }
   return [...named].sort();
 }
-
-// Whimwren rename B8: clued_X and whimwren_X are one interface (the expand migration 20261217000000 renamed the function and
-// left the old name as a shim of it). Only the prefix is folded: the rest of the name must be equal, and a name with neither
-// prefix only matches itself.
-const interfaceOf = name => name.replace(/^clued_/, 'whimwren_');
 
 // The names of `surface` whose interface the bridge never saw under either name (calls: Map name -> count), sorted.
 export const unexercised = (surface, calls) => {

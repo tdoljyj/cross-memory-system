@@ -23,7 +23,7 @@ const oid = value => typeof value === 'string' && SHA.test(value) && value !== A
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const positive = v => Number.isSafeInteger(v) && v > 0;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-// The two Apps the checks port refuses (clued-admission and the hosted relay App): never the landing identity either.
+// The two Apps the checks port refuses (whimwren-admission and the hosted relay App): never the landing identity either.
 const FORBIDDEN_APPS = Object.freeze([5365273, 5164952]);
 // Task 0e4be0ff: the answers of POST /merges that do not say whether it merged. null: no answer; 201 without a usable sha;
 // 404: a temporary branch made a moment ago may not be visible yet. Every other status is final.

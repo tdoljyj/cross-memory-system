@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateAcceptance } from '../rollout/fleet/install.mjs';
-import { ACCEPTANCE_CONTRACTS, DRILL_RESERVED, KIT_CONTRACTS, acceptanceOf, namesDrillReserved, readRequest } from '../rollout/fleet/publish.mjs';
+import { ACCEPTANCE_CONTRACT, DRILL_RESERVED, KIT_CONTRACTS, acceptanceOf, namesDrillReserved, readRequest } from '../rollout/fleet/publish.mjs';
 import { readTar } from '../rollout/fleet/tar.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -165,7 +165,7 @@ const standInSteps = credentials => [...Object.values(credentials?.required ?? {
 // file with those two replaced and nothing else, and with it the three files that pin its bytes in the guest: the first-install sums
 // (bootstrap.ps1 kitListed), the acceptance (install.mjs firstInstallKitSha256) and the drill's own release-pins.json. The Release
 // directory is never changed; the archive and its Source are the package's (the record's address is not in the Source hash).
-export const SERVER_CONTRACT = 'clued.drill.server/1';
+export const SERVER_CONTRACT = 'whimwren.drill.server/1';
 export const SERVER_STAND_IN_CONTRACT = 'whimwren.drill.server-stand-in/1';
 export const SERVER_FIELDS = Object.freeze(['record.publishableKey', 'record.supabaseUrl']);
 const SERVER_URL = /^https:\/\/[a-z0-9]+\.supabase\.co$/;
@@ -263,7 +263,7 @@ function serverStandIn({ from, version, server, accepted }) {
   const sumsBytes = Buffer.from(releaseSums.split(/(?<=\n)/)
     .map(line => (line.replace(/\r?\n$/, '') === `${releaseSha}  ${names.firstInstallKit}` ? line.replace(releaseSha, drillSha) : line)).join(''));
   check(accepted.firstInstallKitSha256 === releaseSha, 'DRILL_FIRST_INSTALL_KIT_NOT_ACCEPTED');
-  const acceptance = { ...accepted, cluedDecision: DRILL_RESERVED.decision, acceptedAt: DRILL_RESERVED.acceptedAt,
+  const acceptance = { ...accepted, whimwrenDecision: DRILL_RESERVED.decision, acceptedAt: DRILL_RESERVED.acceptedAt,
     fleetRefs: { ...accepted.fleetRefs, installationReceiptRef: DRILL_RESERVED.receipt, ownerDecisionRef: DRILL_RESERVED.decision, ownerReceiptRef: DRILL_RESERVED.receipt },
     firstInstallKitSha256: drillSha };
   check(namesDrillReserved(acceptance), 'DRILL_ACCEPTANCE_STAND_IN_REFUSED');
@@ -410,7 +410,7 @@ export function releasePins(from, version) {
   const tarBytes = read(from, `${tag}.tar`);
   if (!candidate) {
     const acceptance = JSON.parse(read(from, accName));
-    check(ACCEPTANCE_CONTRACTS.includes(acceptance.contract) && acceptance.version === version &&
+    check(acceptance.contract === ACCEPTANCE_CONTRACT && acceptance.version === version &&
       acceptance.archive_sha256 === sha256(tarBytes) && /^[0-9a-f]{64}$/.test(acceptance.ciSourceManifestSha256), 'DRILL_ACCEPTANCE_REFUSED');
     check(!namesDrillReserved(acceptance), 'DRILL_ACCEPTANCE_IS_A_CANDIDATES');
     check(acceptance.firstInstallKitSha256 === sha256(read(from, kitName)), 'DRILL_FIRST_INSTALL_KIT_NOT_ACCEPTED');

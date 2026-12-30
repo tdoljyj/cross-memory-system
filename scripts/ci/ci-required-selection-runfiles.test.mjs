@@ -37,7 +37,7 @@ test('定向 #1362：选择器改动补跑预算测试的同套引用者', async
   })) fixtureWrite(root, file, source);
   fixtureBase(root);
 
-  // clued-cloud 也收录这两个测试，显式使用 Linux 规划可在所有宿主上检查相同的套件和文件。
+  // whimwren-cloud 也收录这两个测试，显式使用 Linux 规划可在所有宿主上检查相同的套件和文件。
   const plan = () => planTargetedFiles(root, 'selection', new Set([TARGET_BUDGET]), { platform: 'linux' });
   const before = plan();
   assert.deepEqual(before.groups, [{ suite: 'selection', files: [TARGET_BUDGET], reasons: [] }]);
@@ -47,13 +47,13 @@ test('定向 #1362：选择器改动补跑预算测试的同套引用者', async
   const after = plan();
   const files = [TARGET_BUDGET, TARGET_LOCALS];
   assert.deepEqual(after.groups, [
-    { suite: 'clued-cloud', files, reasons: [] },
     { suite: 'selection', files, reasons: [] },
+    { suite: 'whimwren-cloud', files, reasons: [] },
   ]);
   assert.deepEqual(after.matches.map(({ suite, chain }) => [suite, ...chain]), [
-    ['clued-cloud', TARGET_SELECTOR, TARGET_BUDGET],
-    ['clued-cloud', TARGET_SELECTOR, TARGET_LOCALS],
     ['selection', TARGET_SELECTOR, TARGET_LOCALS],
+    ['whimwren-cloud', TARGET_SELECTOR, TARGET_BUDGET],
+    ['whimwren-cloud', TARGET_SELECTOR, TARGET_LOCALS],
   ]);
 });
 
@@ -239,7 +239,7 @@ test('定向规划边界', async (t) => {
       check(root, plan) {
         const result = plan();
         assert.deepEqual(result.groups.map(({ suite }) => suite), ['retrigger-counter']);
-        assert.match(result.deferred.find(({ suite }) => suite === 'clued-cloud').reasons.join(' '), /全仓 \*\*/);
+        assert.match(result.deferred.find(({ suite }) => suite === 'whimwren-cloud').reasons.join(' '), /全仓 \*\*/);
       },
     },
     {
@@ -358,7 +358,7 @@ test('run-files 5: validators, lint, typecheck and build are skipped; the test r
 
   const unit = unitTestFiles(cloudAppPath(ROOT))[0];
   const cloud = spawnRecorder();
-  assert.equal(executeSuite('clued-cloud', { root: ROOT, env: {}, spawn: cloud.spawn, log, platform: 'linux',
+  assert.equal(executeSuite('whimwren-cloud', { root: ROOT, env: {}, spawn: cloud.spawn, log, platform: 'linux',
     readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }), files: [`apps/whimwren-cloud/${unit}`] }), 0);
   assert.equal(cloud.calls.length, 1);
   assert.ok(cloud.calls[0].args.includes(unit));
@@ -411,13 +411,13 @@ test('run-files 7: command line refuses GitHub Actions and a missing file list a
 
 // run-files 9/9a/9b/10/11 随 slotFixture 移回 ci-required-selection.test.mjs（返修 09841669 第 2 点：留债）。
 
-// R2 review (11-21): database tests named to clued-cloud were refused with a list of what clued-cloud runs, and
+// R2 review (11-21): database tests named to whimwren-cloud were refused with a list of what whimwren-cloud runs, and
 // migration-verify was refused as an unknown suite; production-schema runs them, and nothing said so.
 test('run-files 12: a refused file names the suite that runs it or why none does; a check name names its suites', async () => {
   const lines = [];
   const db = cloudPathIn(ROOT, 'apps/whimwren-cloud/tests/storage-semantic-recovery-db.test.mjs');
   const uncovered = cloudPathIn(ROOT, 'apps/whimwren-cloud/tests/p5-real-postgres.test.mjs');
-  assert.equal(await selection.runSuite('clued-cloud', { root: ROOT, env: {}, log: (line) => lines.push(line), files: [db, uncovered] }), 2);
+  assert.equal(await selection.runSuite('whimwren-cloud', { root: ROOT, env: {}, log: (line) => lines.push(line), files: [db, uncovered] }), 2);
   const text = lines.join('\n');
   assert.match(text, new RegExp(`--run-files production-schema ${db}`));
   assert.match(text, /p5-real-postgres\.test\.mjs: no required suite runs it \(scripts\/ci\/ci-uncovered-tests\.json/);
@@ -575,4 +575,15 @@ test('b954fe78 d: findUnregisteredRepoScans names a whole-repository scanning te
   fixtureWrite(root, GUARD_OUTPUT_CAPTURE, wide);
   fixtureBase(root);
   assert.deepEqual(selection.findUnregisteredRepoScans(root), ['scripts/ci/new-walk.test.mjs', 'scripts/ci/new-wide.test.mjs']);
+});
+
+test('a plan made before the application suite was renamed runs the renamed suite; no other argument changes', () => {
+  assert.deepEqual(selection.plannedArgv(['--run', 'clued-cloud', '--root', '.', '--shard', '1/2']), ['--run', 'whimwren-cloud', '--root', '.', '--shard', '1/2']);
+  assert.deepEqual(selection.plannedArgv(['--run-files', 'clued-cloud', 'clued-cloud']), ['--run-files', 'whimwren-cloud', 'clued-cloud']);
+  assert.deepEqual(selection.plannedArgv(['--run', 'selection', '--root', 'clued-cloud']), ['--run', 'selection', '--root', 'clued-cloud']);
+  assert.deepEqual(selection.plannedArgv(['--run', 'clued-cloud', '--root', '.', '--shard', '2/3', '--shard-plan', 'clued-cloud-tests']),
+    ['--run', 'whimwren-cloud', '--root', '.', '--shard', '2/3', '--shard-plan', 'whimwren-cloud-tests']);
+  assert.deepEqual(selection.plannedArgv(['--check', 'ci-suites', '--root', 'clued-cloud-tests']), ['--check', 'ci-suites', '--root', 'clued-cloud-tests']);
+  assert.deepEqual(['clued-cloud', 'whimwren-cloud', 'selection'].map(selection.plannedSuite), ['whimwren-cloud', 'whimwren-cloud', 'selection']);
+  assert.deepEqual(selection.appDependencies(['clued-cloud']), selection.appDependencies(['whimwren-cloud']));
 });

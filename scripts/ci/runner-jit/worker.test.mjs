@@ -55,7 +55,7 @@ const active = REAL.hosts.flatMap((h) => [h.windows_runner, h.linux_runner, ...(
 const LINUX = active.find(({ runner }) => runner.route_label && runner.profile.startsWith('linux')).runner.name;
 
 function request(slot, { key = KEY, issuedAt = NOW, extra = {}, fingerprint } = {}) {
-  const unsigned = { contract: 'clued.ci-runner-jit/1', slot, identity_fingerprint: fingerprint ?? key.fingerprint,
+  const unsigned = { contract: 'whimwren.ci-runner-jit/1', slot, identity_fingerprint: fingerprint ?? key.fingerprint,
     identity_public_jwk: key.jwk, issued_at: new Date(issuedAt).toISOString(), ...extra };
   const signature = b64url(sign('sha256', Buffer.from(canonical(unsigned)), { key: key.privateKey, dsaEncoding: 'ieee-p1363' }));
   return new Request('https://jit.example/v1/runner/jit', { method: 'POST', body: JSON.stringify({ ...unsigned, signature }),
@@ -140,7 +140,7 @@ test('③同前缀有在线 runner → 409、调用 0；只有离线的 → 先�
   const table = profiles({ enable: [LINUX] });
   const others = [
     { id: 1, name: `${LINUX}0-j1765000000`, status: 'online', busy: true, ephemeral: true },
-    { id: 2, name: 'clued-ci-other-linux-99', status: 'online', busy: false, ephemeral: false },
+    { id: 2, name: 'whimwren-ci-other-linux-99', status: 'online', busy: false, ephemeral: false },
   ];
   let r = await call(request(LINUX), { table, gh: github([...others, { id: 3, name: `${LINUX}-j1765000000`, status: 'online', busy: true, ephemeral: true }]) });
   assert.equal(r.status, 409);
@@ -227,7 +227,7 @@ test('⑥enabled=false → 404；仓库登记里只有 linux-01 启用，其余�
   assert.equal(real.status, 404);
   assert.ok(real.body.codes.includes('SLOT_DISABLED'));
   assert.equal(real.gh.calls.length, 0);
-  const unknown = await call(request('clued-ci-other-linux-99'), { table: profiles({ enable: [LINUX] }) });
+  const unknown = await call(request('whimwren-ci-other-linux-99'), { table: profiles({ enable: [LINUX] }) });
   assert.equal(unknown.status, 404);
   assert.deepEqual(unknown.body.codes, ['SLOT_UNKNOWN']);
 });
