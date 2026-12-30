@@ -426,7 +426,8 @@ test('红 PR 与顺序：Owner 优先级先，接手 PR 和收尾先于新任务
   await claim(who, t.merging);
   await pull(t.merging);
   await pull(t.red);
-  // The claim lapsed with the pull request never reported by CI: take it over as a pull request, not as new work.
+  // The claim lapsed with the pull request never reported by CI, so the number may be wrong: with nobody holding the task
+  // it counts as having no pull request (PLAN §12 a) and is resumed in its ordinary place, never as fix_pr.
   await claim(who, t.phantom, { lifetime: '-1 hour' });
   await pull(t.phantom, 'unknown');
   await claim(who, t.merged, { lifetime: '-1 hour' });
@@ -437,17 +438,20 @@ test('红 PR 与顺序：Owner 优先级先，接手 PR 和收尾先于新任务
     red: 'todo', phantom: 'todo', merged: 'todo', owner: 'todo' });
   const order = [];
   const kinds = {};
+  let phantomPulls = null;
   for (let n = 0; n < 20; n += 1) {
     const answer = await take(who, id, { session_ref: `order-${n}` });
     if (answer.outcome === 'none') break;
     assigned(answer);
     order.push(answer.task.title);
     kinds[answer.task.title] = answer.task.kind;
+    if (answer.task.title === 'phantom') phantomPulls = answer.task.pull_requests;
     if (answer.task.title === 'red') assert.deepEqual(answer.task.pull_requests.map(p => p.status), ['active']);
   }
-  assert.deepEqual(order, ['owner', 'red', 'phantom', 'merged', 'blocker', 'queueP1', 'queueP2', 'laterP0', 'toolP0']);
-  assert.deepEqual(kinds, { owner: 'new', red: 'fix_pr', phantom: 'fix_pr', merged: 'close_out', blocker: 'new', queueP1: 'new',
+  assert.deepEqual(order, ['owner', 'red', 'merged', 'blocker', 'queueP1', 'queueP2', 'laterP0', 'toolP0', 'phantom']);
+  assert.deepEqual(kinds, { owner: 'new', red: 'fix_pr', phantom: 'resume', merged: 'close_out', blocker: 'new', queueP1: 'new',
     queueP2: 'new', laterP0: 'new', toolP0: 'new' });
+  assert.equal(phantomPulls, undefined);
   // Held by an occupancy, the open pull request is being worked on: it waits to merge again.
   assert.equal((await boardTask(id, t.red)).state, 'merging');
   assert.equal((await boardTask(id, t.phantom)).state, 'merging');
