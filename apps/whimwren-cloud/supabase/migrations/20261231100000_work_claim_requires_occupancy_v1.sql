@@ -81,6 +81,10 @@ begin
         and whimwren_private.task_board_switched_v1(p_user_id,v_scope_project))) then return null; end if;
   end if;
 
+  -- The same request again gets its first answer, whatever the switch says since.
+  if exists(select 1 from public.whimwren_audit_receipts r where r.user_id=p_user_id and r.operation_family='record_mutation'
+      and r.idempotency_key=btrim(coalesce(p_input->>'idempotency_key','')) and r.owns_idempotency_key) then return null; end if;
+
   v_fields:=p_input->'mutation'->'type_fields';
   if jsonb_typeof(v_fields)='object' then
     if jsonb_typeof(v_fields->'board_level')<>'null'
@@ -189,7 +193,11 @@ select whimwren_private.step3c_patch_v1(
         stated as materialized (select p.project_id,s.id,s.state from (select distinct h.project_id from held h) p
           cross join lateral whimwren_private.board_states_v1(v_user,p.project_id,v_session) s)
       select count(*) from held h join stated s on s.project_id=h.project_id and s.id=h.task_id
-        where s.state='in_progress' or (h.kind='fix_pr' and s.state='merging'))<3 then$r$]);
+        where s.state='in_progress' or (s.state='merging' and (h.kind='fix_pr'
+          -- Merging only by a number CI never reported: there is no pull request to wait for, so it is being worked on.
+          or not exists(select 1 from whimwren_private.work_claim_pr_task_bindings_v1 x where x.user_id=v_user
+            and x.task_id=h.task_id and x.status<>'unknown'
+            and whimwren_private.work_claim_pr_binding_open_v1(x.status)))))<3 then$r$]);
 
 -- §12 (c)
 select whimwren_private.step3c_patch_v1('whimwren_private.task_occupancy_task_trigger_v1()',
