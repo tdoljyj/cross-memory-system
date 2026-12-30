@@ -84,7 +84,7 @@
    "batch": null,
    "files": [
     "apps/whimwren-cloud/supabase/rollback/20261231040000_whimwren_stored_names_v1.rollback.sql",
-    "apps/whimwren-cloud/tests/whimwren-stored-names-db.test.mjs"
+    "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs"
    ],
    "token": ".*",
    "reason": "库内旧标识改名迁移（任务 1da2634c）的回滚脚本和测试：回滚要把旧值写回，测试要先造旧值再核对旧值被拒"

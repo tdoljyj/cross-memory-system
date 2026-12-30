@@ -366,7 +366,7 @@ test('issuer identity, versioned digests and independently retired credentials',
       const com=ISSUERS.find(row=>row.slot==='com'),key=hex(),secret=hex();
       const proof=crypto.createHash('sha256').update(secret).digest('hex'),ver=verifier(proof);
       // This database stops at the first issuer migration, which knows only cv1; the step now writes cv2, so its
-      // SQL runs here with the matching cv1 value. The cv2 form is covered by whimwren-stored-names-db.
+      // SQL runs here with the matching cv1 value. The cv2 form is covered by whimwren-b8-resource-role-dual-db.
       const cv2=verifierOf(proof),asCv1=text=>text.replaceAll(cv2,ver);
       const rowOf=async(sql,args)=>(await admin.query(sql,args)).rows[0];
       // The step's own read-only state query runs against the empty database.
