@@ -66,10 +66,11 @@ test('dispatches: a run already named is not sent again, the limit counts runs, 
 
 test('the trial workflow runs pull request scripts with no secret and no write permission, and names its runs for the count', () => {
   const text = fs.readFileSync(new URL(`.github/workflows/${MECHANICAL_WORKFLOW}`, root), 'utf8');
-  assert.doesNotMatch(text, /secrets\.|: write\b|pull_request/);
-  assert.match(text, /persist-credentials: false/);
-  assert.match(text, /if: github\.ref == 'refs\/heads\/main'/);
+  assert.doesNotMatch(text, /secrets\.|: write\b|^  pull_request(_target)?:/m);
+  const trial = text.slice(text.search(/^  trial:$/m));   // the job that runs pull request scripts; the gate runs main only
+  assert.match(trial, /persist-credentials: false/);
+  assert.match(trial, /if: needs\.admission-gate\.outputs\.admitted == 'true' && \(github\.ref == 'refs\/heads\/main'\)/);
   const name = /^run-name: '(.*)'$/m.exec(text)[1].replace(/\$\{\{ inputs\.(\w+) \}\}/g, (_, key) => key);
   assert.equal(name, mechanicalRunName({ pr: 'pr', head: 'head', previous: 'previous', trigger: 'trigger' }));
-  assert.equal(text.match(/github\.token/g).length, 1, 'the token is in the fetch step only');
+  assert.equal(trial.match(/github\.token/g).length, 1, 'the token is in the fetch step only');
 });
