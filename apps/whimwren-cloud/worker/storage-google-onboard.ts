@@ -199,14 +199,11 @@ export async function createStorageGoogleOnboard(configuration: {
       throw error;
     }
   }
-  // Folders created before the rename carry the clued_ keys; a resumed attempt must still find them.
-  const marked = (prefix: string, attempt: string, role: string) =>
-    `(appProperties has { key='${prefix}_onboard_attempt_id' and value=${quote(attempt)} } and appProperties has { key='${prefix}_onboard_role' and value=${quote(role)} })`;
   const marker = (attempt: string, role: string) =>
-    `(${marked("whimwren", attempt, role)} or ${marked("clued", attempt, role)}) and trashed=false`;
+    `(appProperties has { key='whimwren_onboard_attempt_id' and value=${quote(attempt)} } and appProperties has { key='whimwren_onboard_role' and value=${quote(role)} }) and trashed=false`;
   const isOurs = (f: RecordValue, attempt: string, role: string) => {
     const p = f.appProperties as RecordValue | undefined;
-    return ["whimwren", "clued"].some(prefix => p?.[`${prefix}_onboard_attempt_id`] === attempt && p?.[`${prefix}_onboard_role`] === role);
+    return p?.whimwren_onboard_attempt_id === attempt && p?.whimwren_onboard_role === role;
   };
 
   async function run(s: Staged, token: string): Promise<OnboardResult> {

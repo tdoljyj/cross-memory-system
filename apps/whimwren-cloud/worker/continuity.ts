@@ -108,7 +108,6 @@ import {
 import { measurePack } from "./context-pack";
 import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
-import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeWhimwrenResult } from "./result-sanitization";
 import { withSimilarTaskHints } from "./similar-tasks";
@@ -3118,7 +3117,6 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
       // before any branch, so it is refused as unknown.
       const name = canonicalToolName(rpc.params?.name) as string | undefined;
       // 489152fa B8-G0 只计数观察：旧 whimwren_ 名用量（B8-G 后这些调用按未知工具被拒，仍只计数）。
-      countLegacyToolNameUse(rpc.params?.name, "mcp_tools_call");
       const args = rpc.params?.arguments;
       if (name === mcpProfileTool.name && ctx?.authenticatedMcpAccount) {
         let result;

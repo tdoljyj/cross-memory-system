@@ -36,6 +36,7 @@ const keyConfirm = JSON.parse(await readFile(new URL('./fixtures/agent-contract-
 const taskBoard = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v81-v82-map.json', import.meta.url), 'utf8'));
 const leadRoles = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v82-v83-map.json', import.meta.url), 'utf8'));
 const taskUnpause = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v83-v84-map.json', import.meta.url), 'utf8'));
+const retiredKeySpelling = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v84-v85-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -81,7 +82,23 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // 4a303e9d: v82 adds §3 rule 11, the task board an Owner can switch a project to.
 // 503ec706: v83 makes every Agent the Owner talks to a lead and says what a lead and a member do (decision 8becb993).
 // d5376717: v84 lets an Agent clear a Task's pause only on the Owner's words, sent with the write (decision 651d1322).
+function v84Source() {
+  assert.equal(retiredKeySpelling.schema, 'whimwren.agent-contract-retired-key-spelling-successor/1');
+  assert.equal(retiredKeySpelling.source_version, 84);
+  assert.equal(retiredKeySpelling.target_version, 85);
+  assert.deepEqual(retiredKeySpelling.edits[0], { id: 'version', before: 'Contract version: 84', after: 'Contract version: 85' });
+  assert.equal(retiredKeySpelling.edits.length, 2);
+  assert.equal(sha256(source), retiredKeySpelling.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...retiredKeySpelling.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact retired-key-spelling successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), retiredKeySpelling.source_document_normalized_sha256);
+  return restored;
+}
 function v83Source() {
+  const source = v84Source();
   assert.equal(taskUnpause.schema, 'whimwren.agent-contract-task-unpause-successor/1');
   assert.equal(taskUnpause.source_version, 83);
   assert.equal(taskUnpause.target_version, 84);
@@ -364,7 +381,7 @@ function v68Source() {
   }
   assert.equal(sha256(restored), projectDeleteMerge.source_document_normalized_sha256);
   assert.doesNotMatch(source, /merge writes are disabled/);
-  assert.deepEqual((source.match(/\bclued_[a-z_]+/g) ?? []).sort(), ['clued_lk_']);
+  assert.deepEqual((source.match(/\bclued_[a-z_]+/g) ?? []).sort(), []);
   return restored;
 }
 
