@@ -1,0 +1,87 @@
+// 674630b7：任何批命令回 ci_work_lease_stale（服务端按批成员判），都按 PR_NOT_OPEN_OR_CHANGED 作废、成员留队。
+// 缺陷 2 只补了 required_run_register；这里是其余几处：二分、带处置理由的作废、重跑登记、暂存准备与发送。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { NOW, EXECUTOR, MEMBERS, world, hostedTick } from './train-world.mjs';
+import * as hostedEntry from '../../../../scripts/ci/whimwren-train-hosted.mjs';
+
+const two = [MEMBERS[0], MEMBERS[1]];
+const stale = { status: 'rejected', error_code: 'ci_work_lease_stale' };
+const PROTECTED = '.github/workflows/whimwren-required-tests.yml';
+
+// 只有认领失效的那一批被拒：refused(payload) 为真的命令答 stale，直到它被按 PR_NOT_OPEN_OR_CHANGED 作废。
+function refusing(t, options, refused, { cleanupReply = null } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const lines = [], seen = [];
+  t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); });
+  const w = world({ app: EXECUTOR, ...options });
+  const server = w.server;
+  let invalid = true;
+  w.server = async payload => {
+    if (payload.action === 'batch_cleanup' && payload.reason === 'PR_NOT_OPEN_OR_CHANGED') {
+      if (cleanupReply) return cleanupReply;
+      invalid = false;
+    } else if (invalid && refused(payload)) { seen.push(payload.action); return stale; }
+    return server(payload);
+  };
+  return { w, lines, seen };
+}
+const tick = (w, extra = {}) => hostedTick(w, [], { strictLog: false, full: true, ...extra });
+
+async function afterChecks(t, verdict, members, refused, opts) {
+  const run = refusing(t, { members }, refused, opts);
+  await tick(run.w);
+  run.w.finish(run.w.refs.staging, verdict);
+  t.mock.timers.tick(30_000);
+  return { ...run, result: await tick(run.w) };
+}
+
+function assertDropped({ w, result, lines, seen }, action) {
+  assert.ok(seen.includes(action), `服务端没收到 ${action}: ${seen}`);
+  assert.deepEqual(w.effects.cleanups, [['PR_NOT_OPEN_OR_CHANGED', null]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.effects.kicked, []);
+  assert.equal(lines.filter(line => line.startsWith('::warning::TRAIN_MEMBERS_STALE')).length, 1, JSON.stringify(lines));
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+}
+
+test('二分被拒 stale：当拍作废、成员留队', async t => {
+  assertDropped(await afterChecks(t, 'red', two, p => p.action === 'batch_bisect'), 'batch_bisect');
+});
+
+test('单成员终结红的踢出被拒 stale：改按成员失效作废', async t => {
+  assertDropped(await afterChecks(t, 'red', [MEMBERS[0]], p => p.reason === 'TRAIN_LANDING_CHECK_FAILED'), 'batch_cleanup');
+});
+
+for (const action of ['required_run_recovery_reserve', 'required_run_recovery_send']) {
+  test(`${action} 被拒 stale：当拍作废`, async t => {
+    // reserve 被拒时真服务端的 send 同样拒（同一条成员判据）。
+    const refused = p => p.action === action || action === 'required_run_recovery_reserve' && p.action === 'required_run_recovery_send';
+    assertDropped(await afterChecks(t, 'unsettled', two, refused), action);
+  });
+}
+
+for (const action of ['staging_prepare', 'staging_send']) {
+  test(`${action} 被拒 stale：当拍作废`, async t => {
+    const run = refusing(t, { members: two }, p => p.action === action);
+    assertDropped({ ...run, result: await tick(run.w) }, action);
+  });
+}
+
+test('受保护文件退回被拒 stale：改按成员失效作废，不踢人', async t => {
+  const run = refusing(t, { members: [MEMBERS[0]], paths: { 41: [PROTECTED] },
+    headFiles: { 41: { [PROTECTED]: 'blob h41' } }, mainFiles: { [PROTECTED]: 'blob changed on main' } },
+  p => p.reason === 'FRONT_NEEDS_MAIN_MERGE');
+  const result = await tick(run.w, { layerOfPaths: () => 'protected' });
+  // 同一拍作废后即重组：重新准入过的那一批照常按受保护文件退回，所以只核对第一次作废。
+  assert.ok(run.seen.includes('batch_cleanup'));
+  assert.deepEqual(run.w.effects.cleanups[0], ['PR_NOT_OPEN_OR_CHANGED', null]);
+  assert.equal(run.lines.filter(line => line.startsWith('::warning::TRAIN_MEMBERS_STALE')).length, 1, JSON.stringify(run.lines));
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+test('批自身失效（作废也被拒）：这一拍判红', async t => {
+  const { result } = await afterChecks(t, 'red', two, p => p.action === 'batch_bisect',
+    { cleanupReply: { status: 'rejected', error_code: 'ci_effect_unknown' } });
+  assert.match(String(hostedEntry.hostedTickFailure(result)), /TRAIN_CLEANUP_REJECTED:ci_effect_unknown/);
+});
