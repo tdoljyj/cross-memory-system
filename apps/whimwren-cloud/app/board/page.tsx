@@ -17,9 +17,11 @@ import "./board.css";
 // this file because a page component is tested with only React, Next and the
 // browser client available to it.
 type Json = Record<string, unknown>;
-type Task = { id: string; title: string; priority: number; owner: string | null; ownerWaiting: boolean };
+type Task = { id: string; title: string; priority: number; owner: string | null; ownerWaiting: boolean;
+  pauseNote: string | null; unpauseWords: string | null };
 type Column = { key: string; total: number; tasks: Task[] };
-type Board = { kind: "ok"; name: string; columns: Column[]; dedicated: boolean } | { kind: "moved"; target: string } | { kind: "missing" };
+type Pause = { id: string; title: string; pauseNote: string | null; unpauseWords: string | null };
+type Board = { kind: "ok"; name: string; columns: Column[]; pauses: Pause[]; dedicated: boolean } | { kind: "moved"; target: string } | { kind: "missing" };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const NAMES: Record<string, string> = { in_progress: "进行中", blocked: "卡住", next: "接下来", later: "以后",
   unsorted: "未分栏", completed: "已完成" };
@@ -34,8 +36,19 @@ function parseColumns(value: unknown): Column[] {
       if (!object(task) || typeof task.id !== "string") throw new RequestFailure(FAILED);
       return { id: task.id, title: String(task.title ?? ""), priority: Number(task.priority ?? 0),
         owner: object(task.owner) && typeof task.owner.label === "string" ? task.owner.label : null,
-        ownerWaiting: task.owner_waiting === true };
+        ownerWaiting: task.owner_waiting === true,
+        pauseNote: typeof task.pause_note === "string" ? task.pause_note : null,
+        unpauseWords: typeof task.unpause_words === "string" ? task.unpause_words : null };
     }) };
+  });
+}
+
+function parsePauses(value: unknown): Pause[] {
+  return (Array.isArray(value) ? value : []).map((task): Pause => {
+    if (!object(task) || typeof task.id !== "string") throw new RequestFailure(FAILED);
+    return { id: task.id, title: String(task.title ?? ""),
+      pauseNote: typeof task.pause_note === "string" ? task.pause_note : null,
+      unpauseWords: typeof task.unpause_words === "string" ? task.unpause_words : null };
   });
 }
 
@@ -51,7 +64,7 @@ async function read(input: Json): Promise<Board> {
   if (value.status === "moved" && typeof value.project_id === "string") return { kind: "moved", target: value.project_id };
   if (value.status === "rejected" && value.error_code === "project_not_found") return { kind: "missing" };
   if (value.status !== "ok" || !object(value.project)) throw new RequestFailure(FAILED);
-  return { kind: "ok", name: String(value.project.name ?? ""), columns: parseColumns(value.columns),
+  return { kind: "ok", name: String(value.project.name ?? ""), columns: parseColumns(value.columns), pauses: parsePauses(value.pauses),
     dedicated: value.view === "sections" };
 }
 
@@ -642,6 +655,8 @@ function ProjectBoard() {
             <span>{task.owner === null ? "未认领" : task.owner + "（认领中）"}</span>
             {task.ownerWaiting && <span className="board-waiting">等你处理</span>}
           </p>
+          {task.pauseNote !== null && <p><span className="board-waiting">暂停中</span><span>{task.pauseNote}</span></p>}
+          {task.unpauseWords !== null && <p className="context-muted">解除暂停时你的原话：“{task.unpauseWords}”</p>}
         </li>)}</ul>
         {column.tasks.length > 0 && column.tasks.length < column.total &&
           <button type="button" disabled={working} onClick={() => void more(column.key, column.tasks.length)}>加载更多</button>}
@@ -784,6 +799,14 @@ function ProjectBoard() {
       {keyList(data.keys)}
       {switchCard(data.parts)}
       {hookCard()}
+      {value.pauses.length > 0 && <section className="board-card" aria-label="暂停与解除">
+        <h2>暂停与解除</h2>
+        <ul>{value.pauses.map(task => <li key={task.id}>
+          <Link href={`/tasks?id=${task.id}`}>{task.title}</Link>
+          {task.pauseNote !== null && <p><span className="board-waiting">暂停中</span><span>{task.pauseNote}</span></p>}
+          {task.unpauseWords !== null && <p className="context-muted">解除暂停时你的原话：“{task.unpauseWords}”</p>}
+        </li>)}</ul>
+      </section>}
       <button type="button" aria-expanded={columnsShown} onClick={() => setColumnsShown(!columnsShown)}>
         {columnsShown ? "收起任务栏目" : "显示任务栏目"}</button>
       {columnsShown && columns(value)}

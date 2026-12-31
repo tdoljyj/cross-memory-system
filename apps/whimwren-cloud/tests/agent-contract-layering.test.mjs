@@ -35,6 +35,7 @@ const priorityWording = JSON.parse(await readFile(new URL('./fixtures/agent-cont
 const keyConfirm = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v80-v81-map.json', import.meta.url), 'utf8'));
 const taskBoard = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v81-v82-map.json', import.meta.url), 'utf8'));
 const leadRoles = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v82-v83-map.json', import.meta.url), 'utf8'));
+const taskUnpause = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v83-v84-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -79,7 +80,24 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // a8bc51fa: v81 makes a claim count only once its key is confirmed, and adds the new-decision answers (plans aca0ac76, 1d5b5a54).
 // 4a303e9d: v82 adds §3 rule 11, the task board an Owner can switch a project to.
 // 503ec706: v83 makes every Agent the Owner talks to a lead and says what a lead and a member do (decision 8becb993).
+// d5376717: v84 lets an Agent clear a Task's pause only on the Owner's words, sent with the write (decision 651d1322).
+function v83Source() {
+  assert.equal(taskUnpause.schema, 'whimwren.agent-contract-task-unpause-successor/1');
+  assert.equal(taskUnpause.source_version, 83);
+  assert.equal(taskUnpause.target_version, 84);
+  assert.deepEqual(taskUnpause.edits[0], { id: 'version', before: 'Contract version: 83', after: 'Contract version: 84' });
+  assert.equal(taskUnpause.edits.length, 2);
+  assert.equal(sha256(source), taskUnpause.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...taskUnpause.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact task-unpause successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), taskUnpause.source_document_normalized_sha256);
+  return restored;
+}
 function v82Source() {
+  const source = v83Source();
   assert.equal(leadRoles.schema, 'whimwren.agent-contract-lead-roles-successor/1');
   assert.equal(leadRoles.source_version, 82);
   assert.equal(leadRoles.target_version, 83);

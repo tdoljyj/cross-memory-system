@@ -206,3 +206,11 @@ test('pages reading useSearchParams render it inside Suspense', () => {
   for (const name of ['board/page.tsx', 'oauth/consent/page.tsx', 'tasks/page.tsx']) assert.ok(users.includes(name), name);
   assert.deepEqual(unsafe.sort(), []);
 });
+
+test('a paused task shows why, and an unpaused one shows the words that unpaused it', async () => {
+  const f = await loaded(boardValue([column('next', [
+    { ...item(1), pause_note: '等你定范围' }, { ...item(2), unpause_words: '解除吧' }, item(3)], 3)]));
+  const next = f.text(section(f, '接下来'));
+  for (const part of ['暂停中', '等你定范围', '解除暂停时你的原话：“解除吧”']) assert.ok(next.includes(part), part);
+  assert.equal(next.split('暂停中').length, 2);
+});
