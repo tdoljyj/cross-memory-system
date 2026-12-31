@@ -56,7 +56,9 @@ events, chosen by the payload's hook_event_name:
 It acts only in a project that uses work claims (uses_claims): the project that
 registers this repository copy itself, or, for the copy inside the Whimwren
 plugin, a folder whose git remote is the Whimwren repository. Anywhere else it
-does nothing: no block, no reminder, no claim file. Until the project record
+does nothing: no block, no reminder, no claim file, except that a repository
+the Owner registered for project hooks is recorded on this computer only (see
+"Project hooks, record only" below; Task 503ec706). Until the project record
 says which projects use claims, that remote is the whole list (Task 683d1308).
 In such a project no environment variable switches it off (Owner decision
 2026-12-30, Note 70361f53 section 8). The plugin copy steps aside only while the
@@ -70,6 +72,8 @@ always exit 0; PreToolUse and Stop exit 2 with a stderr reason to block.
 from __future__ import annotations
 
 import bisect
+import contextlib
+import io
 import hashlib
 import importlib.util
 import json
@@ -79,7 +83,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # One concrete-path/union implementation shared with the authenticated holder
@@ -95,7 +99,7 @@ try:
 except ImportError:
     key_state = None
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 CLAIM_FILE = Path(".whimwren") / "work-claim.json"
 # Local state directories that are not repository files.
@@ -704,14 +708,19 @@ def uses_claims(payload: dict) -> bool:
     """Whether this project uses work claims; in every other one the guard does nothing."""
     if not plugin_copy():
         return True  # The project registers this copy itself.
+    return any(claims_repository(url) for url in remote_urls(project_dir(payload)))
+
+
+def remote_urls(directory: Path) -> list[str]:
+    """The remote addresses of the repository `directory` is in; none when git cannot say."""
     # A GIT_DIR and the like from the caller must not point the question at another repository.
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     try:
-        found = subprocess.run(["git", "-C", str(project_dir(payload)), "config", "--get-regexp", r"^remote\..*\.url$"],
+        found = subprocess.run(["git", "-C", str(directory), "config", "--get-regexp", r"^remote\..*\.url$"],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=4)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return any(claims_repository(line.split(None, 1)[1]) for line in found.stdout.splitlines() if " " in line.strip())
+        return []
+    return [line.split(None, 1)[1] for line in found.stdout.splitlines() if " " in line.strip()]
 
 
 def guard_version(text: str) -> tuple[int, ...]:
@@ -806,7 +815,7 @@ def response_body(response) -> dict | None:
     return None
 
 
-def record_claim(payload: dict) -> None:
+def record_claim(payload: dict, file: Path | None = None) -> None:
     if tool_suffix(payload.get("tool_name", "")) not in CLAIM_TOOLS:
         return
     body = response_body(payload.get("tool_response"))
@@ -815,8 +824,8 @@ def record_claim(payload: dict) -> None:
         return
     if body.get("key_status") == "confirm_to_move":
         return  # not moved yet: the view is still the previous holder's
-    path = project_dir(payload) / CLAIM_FILE
-    claims = load_claims(claim_file(project_dir(payload)))
+    path = file or project_dir(payload) / CLAIM_FILE
+    claims = load_claims(file or claim_file(project_dir(payload)))
     replaced = (payload.get("tool_input") or {}).get("claim_id")
     if tool_suffix(payload.get("tool_name", "")) == "whimwren_work_takeover" and isinstance(replaced, str):
         claims.pop(replaced, None)
@@ -834,7 +843,7 @@ def record_claim(payload: dict) -> None:
     save_claims(path, claims)
 
 
-def refresh_claims(payload: dict) -> None:
+def refresh_claims(payload: dict, file: Path | None = None) -> None:
     """After a successful session_resume that lists active claims, sync this session's recorded claims.
 
     A claim of this session that the list names has its times updated; one it
@@ -856,8 +865,8 @@ def refresh_claims(payload: dict) -> None:
         return
     listed = {item["claim_id"].lower(): item for item in body["active_work_claims"]
               if isinstance(item, dict) and isinstance(item.get("claim_id"), str)}
-    path = project_dir(payload) / CLAIM_FILE
-    claims = load_claims(claim_file(project_dir(payload)))
+    path = file or project_dir(payload) / CLAIM_FILE
+    claims = load_claims(file or claim_file(project_dir(payload)))
     changed = False
     for key in list(claims):
         claim = claims[key]
@@ -981,7 +990,7 @@ def lift_heredocs(command: str) -> tuple[str, list[str | None]]:
     return "".join(out), bodies
 
 
-def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -> int:
+def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime, found: list | None = None) -> int:
     """Repeated cooperative coverage findings, never a cached Native grant.
 
     PreToolUse supplies targets but no authenticated holder transport, private
@@ -993,6 +1002,7 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
         targets = _edit_resources.derive_edit_targets(payload.get("tool_name", ""), payload.get("tool_input"),
                                                      root=root, cwd=payload.get("cwd") or root)
     except _edit_resources.WriteSetError as error:
+        note_finding(found, "write_set", str(error))
         print("Whimwren work-claim guard: structured repository edit targets are unconfirmed (" + str(error)
               + "). Use a bounded structured editor and the authenticated holder adapter; do not guess shell write scope.", file=sys.stderr)
         return 2
@@ -1012,6 +1022,10 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
     covered = [(c, union) for c, union in possible if set(union) == set(c["write_set"])]
     if len(covered) == 1:
         return 0  # Local coverage only. Native key/CAS verification is not cached.
+    if any(is_live(c, now) for c in claims.values()):
+        note_finding(found, "write_set", "not_covered")
+    else:
+        note_finding(found, "no_claim", "no_live_claim")
     print("Whimwren work-claim guard: this changes a repository file; exact edit targets are "
           + json.dumps(list(targets)) + ". Local coverage is not Native holder authorization. "
           "A previous reminder cannot waive missing coverage. "
@@ -1150,32 +1164,52 @@ def expiry_note(payload: dict) -> str | None:
         return None
 
 
-def check_claim(payload: dict) -> int:
+def note_finding(found: list | None, check: str, reason: str) -> None:
+    """Name why a call is refused, for the hook records; the decision and the message do not depend on it."""
+    if found is not None:
+        found.append((check, reason))
+
+
+def check_claim(payload: dict, claims_path: Path | None = None, repository: str | None = None,
+                found: list | None = None) -> int:
+    """0 to let the call pass, 2 with a message to refuse it.
+
+    With `repository` this answers for the record-only hooks: the claims are those recorded for that
+    repository in `claims_path`, and its once-per-session reports are remembered apart.
+    """
     kind = guarded_kind(payload)
     if kind is None:
         return 0
     now = datetime.now(timezone.utc)
-    claims = own_claims(payload, load_claims(claim_file(project_dir(payload))))
+    stored = load_claims(claims_path or claim_file(project_dir(payload)))
+    if repository is not None:
+        stored = {key: value for key, value in stored.items() if value.get("observe_repository") == repository}
+    claims = own_claims(payload, stored)
     if kind in ("edit", "publish") or dispatches(payload):
         blocked = unconfirmed_block(payload, kind, claims, now)
         if blocked:
+            note_finding(found, "claim_state", "unconfirmed")
             print(blocked, file=sys.stderr)
             return 2
     if kind == "edit":
         blocked = expired_block(payload, claims, now)
         if blocked:
+            note_finding(found, "claim_state", "expired")
             print(blocked, file=sys.stderr)
             return 2
-        return check_edit_coverage(payload, claims, now)
+        return check_edit_coverage(payload, claims, now, found)
     if kind == "publish" or dispatches(payload):
         blocked = expired_block(payload, claims, now)
         if blocked:
+            note_finding(found, "claim_state", "expired")
             print(blocked, file=sys.stderr)
             return 2
     if any(is_live(c, now) for c in claims.values()):
         return 0
-    if not first_report(payload, kind):
+    if not first_report(payload, kind if repository is None else f"observe:{repository}:{kind}"):
         return 0
+    note_finding(found, "publish" if kind == "publish" else "no_claim" if kind == "edit" else "dispatch_spend",
+                 "no_live_claim")
     if kind == "publish":
         what = ("This pushes, or opens or edits a pull request. Native binds the PR to its Task using an authorized "
                 "exact head and validates the current claim; explanatory trailers do not grant authority.")
@@ -1492,7 +1526,275 @@ def session_context(payload: dict) -> str:
     return "\n".join(lines)
 
 
+# ---- Project hooks, record only (Task 503ec706). ---------------------------------------------
+# The Owner registers a repository in Whimwren; a session resume brings the setting here. In a
+# registered repository the guard works out what it would have refused, writes one line on this
+# computer and refuses nothing. The Whimwren repository is decided by claims_repository above and
+# no setting read here changes it. A computer that never received a setting writes nothing.
+
+OBSERVE_LIMIT = 1_000_000  # bytes of one record file; one older file is kept beside it
+BEIJING = timezone(timedelta(hours=8))
+CHECKS = ("no_claim", "write_set", "claim_state", "publish", "dispatch_spend", "other_tree", "enforced")
+
+
+def local_dir() -> Path:
+    return Path.home() / ".whimwren"
+
+
+def hooks_file() -> Path:
+    return local_dir() / "project-hooks.json"
+
+
+def observe_claims_file() -> Path:
+    return local_dir() / "observe-claims.json"
+
+
+def observe_dir() -> Path:
+    return local_dir() / "hook-observe"
+
+
+def repository_key(address: str) -> str | None:
+    """A remote address as lower case host/owner/name, the way the service stores it."""
+    value = address.strip().lower()
+    if re.match(r"^[a-z][a-z0-9+.-]*://", value):
+        value = re.sub(r"^[a-z][a-z0-9+.-]*://", "", value)
+        value = re.sub(r"^[^/]*@", "", value)
+        value = re.sub(r"^([^/:]+):[0-9]+/", r"\1/", value)
+    else:
+        value = re.sub(r"^[^/:]*@", "", value)
+        value = re.sub(r"^([^/:]+):", r"\1/", value)
+    value = re.sub(r"\.git$", "", value.rstrip("/"))
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+/[a-z0-9_.-]+/[a-z0-9_.-]+", value) or re.search(r"/\.\.?(/|$)", value):
+        return None
+    return value
+
+
+def read_hooks() -> dict[str, dict]:
+    """project id -> {"repositories": {name: setting}} as last received."""
+    try:
+        data = json.loads(hooks_file().read_text(encoding="utf-8"))
+        projects = data["projects"]
+        return {key: value for key, value in projects.items()
+                if isinstance(value, dict) and isinstance(value.get("repositories"), dict)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def cache_project_hooks(payload: dict) -> None:
+    """PostToolUse: keep the settings a session resume carries. An answer without them changes nothing."""
+    if tool_suffix(payload.get("tool_name", "")) != "whimwren_session_resume":
+        return
+    response = payload.get("tool_response")
+    if isinstance(response, dict) and response.get("isError") is True:
+        return
+    body = response if isinstance(response, dict) and "project_hooks" in response else response_body(response)
+    if not isinstance(body, dict) or body.get("error") or not isinstance(body.get("project_hooks"), list):
+        return
+    received: dict[str, dict] = {}
+    for item in body["project_hooks"]:
+        if isinstance(item, dict) and all(isinstance(item.get(name), str) and item[name]
+                                          for name in ("project_id", "repository", "mode")):
+            received.setdefault(item["project_id"], {})[item["repository"].lower()] = {
+                "mode": item["mode"], "version": item.get("version"), "updated_at": item.get("updated_at")}
+    if not received:
+        return
+    moved = {name for repositories in received.values() for name in repositories}
+    projects = read_hooks()
+    for entry in projects.values():
+        entry["repositories"] = {name: value for name, value in entry["repositories"].items() if name not in moved}
+    now = datetime.now(BEIJING).isoformat(timespec="seconds")
+    for project, repositories in received.items():
+        projects[project] = {"cached_at": now, "repositories": repositories}
+    path = hooks_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"projects": projects}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def registration(urls: list[str]) -> dict | None:
+    """The cached setting of the repository these remotes name; a recording one wins."""
+    names = {name for name in map(repository_key, urls) if name}
+    matches = [{"repository": name, "project_id": project, "mode": setting.get("mode")}
+               for project, entry in read_hooks().items() for name, setting in entry["repositories"].items()
+               if name in names and isinstance(setting, dict)]
+    matches.sort(key=lambda item: (item["mode"] == "off", item["repository"]))
+    return matches[0] if matches else None
+
+
+def recording(hook: dict | None) -> bool:
+    return hook is not None and hook["mode"] != "off"  # a mode this copy does not know records too
+
+
+def git_root(path: Path) -> Path | None:
+    for directory in (path, *path.parents):
+        if (directory / ".git").exists():
+            return directory
+    return None
+
+
+def plugin_version() -> str | None:
+    try:
+        manifest = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
+        return str(json.loads(manifest.read_text(encoding="utf-8"))["version"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def relative_targets(payload: dict, root: Path) -> list[str]:
+    """The edited files as paths inside `root`; never a path outside it, never any content."""
+    tool_input = payload.get("tool_input")
+    try:
+        return list(_edit_resources.derive_edit_targets(payload.get("tool_name", ""), tool_input, root=root,
+                                                        cwd=payload.get("cwd") or root))
+    except Exception:  # an odd input is recorded without its paths
+        return []
+
+
+def write_observation(payload: dict, repository: str, project: str | None, check: str, reason: str,
+                      paths: list[str], claims: dict[str, dict] | None = None) -> None:
+    """One line: codes, names and repository paths only. No command, no file content, no key."""
+    session = payload.get("session_id")
+    own = [c for c in (claims or {}).values() if c.get("session_id") == session and isinstance(c.get("claim_id"), str)]
+    claim = max(own, key=lambda c: str(c.get("expires_at")), default=None)
+    context = claim.get("context_key") if claim else None
+    line = {"time": datetime.now(BEIJING).isoformat(timespec="seconds"), "session": str(session or "")[:80],
+            "agent": str(payload.get("agent_id") or "main")[:80], "repository": repository, "project": project,
+            "check": check, "reason": reason[:80], "tool": str(payload.get("tool_name", ""))[:120],
+            "paths": [path[:300] for path in paths[:8]],
+            "claim": claim["claim_id"][:8] if claim else None,
+            "claim_project_matches": context == f"project:{project}"
+            if project and isinstance(context, str) and context.startswith("project:") else None,
+            "plugin_version": plugin_version(), "guard_version": __version__}
+    path = observe_dir() / (re.sub(r"[^A-Za-z0-9_.-]", "_", repository) + ".jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.stat().st_size >= OBSERVE_LIMIT:
+        path.replace(path.with_name(path.name + ".1"))
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def observe_other_tree(payload: dict) -> None:
+    """An editor changing a file of another worktree or repository than the session's: record it only."""
+    if payload.get("tool_name") not in EDIT_TOOLS:
+        return
+    tool_input = payload.get("tool_input") or {}
+    raw = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not raw:
+        return
+    session_dir = project_dir(payload).resolve()
+    target = Path(str(raw))
+    if not target.is_absolute():
+        target = Path(payload.get("cwd") or session_dir) / target
+    target = target.resolve()
+    root = git_root(target.parent)
+    if root is None or root == git_root(session_dir):
+        return
+    urls = remote_urls(root)
+    hook = registration(urls)
+    if any(claims_repository(url) for url in urls):
+        name = "github.com/" + REPOSITORY
+    elif recording(hook):
+        name = hook["repository"]
+    else:
+        return
+    write_observation(payload, name, hook["project_id"] if hook else None, "other_tree", "outside_session_tree",
+                      [target.relative_to(root).as_posix()])
+
+
+def observe_call(payload: dict, result: int, findings: list) -> None:
+    """PreToolUse, after the enforced decision: write down what happened or would have happened."""
+    if not hooks_file().is_file() or (plugin_copy() and project_copy_runs(payload)):
+        return
+    observe_other_tree(payload)
+    if guarded_kind(payload) is None:
+        return
+    root = project_dir(payload).resolve()
+    urls = remote_urls(root)
+    hook = registration(urls)
+    paths = relative_targets(payload, root) if payload.get("tool_name") in EDIT_TOOLS else []
+    if any(claims_repository(url) for url in urls):
+        if result == 2:
+            for check, reason in findings:
+                write_observation(payload, "github.com/" + REPOSITORY, hook["project_id"] if hook else None,
+                                  "enforced", f"{check}:{reason}", paths, load_claims(claim_file(root)))
+        return
+    if uses_claims(payload) or not recording(hook):
+        return  # a copy the project registers itself enforces; there is nothing to only record
+    would: list = []
+    if check_claim(payload, observe_claims_file(), hook["repository"], would) == 2:
+        claims = load_claims(observe_claims_file())
+        claims = {key: value for key, value in claims.items() if value.get("observe_repository") == hook["repository"]}
+        for check, reason in would:
+            write_observation(payload, hook["repository"], hook["project_id"], check, reason, paths, claims)
+
+
+def observe_claims(payload: dict) -> None:
+    """PostToolUse in a recording repository: keep claim results on this computer, not in the repository."""
+    suffix = tool_suffix(payload.get("tool_name", ""))
+    if suffix not in CLAIM_TOOLS | {"whimwren_session_resume"} or not hooks_file().is_file():
+        return
+    hook = registration(remote_urls(project_dir(payload)))
+    if not recording(hook):
+        return
+    if key_state is not None:
+        key_state.record(payload)  # per-session state under the temporary folder, as in an enforced project
+    path = observe_claims_file()
+    before = load_claims(path)
+    record_claim(payload, path)
+    refresh_claims(payload, path)
+    claims = load_claims(path)
+    fresh = [key for key, value in claims.items()
+             if "observe_repository" not in value or value != before.get(key)]
+    for key in fresh:
+        claims[key]["observe_repository"] = before.get(key, {}).get("observe_repository") or hook["repository"]
+    if fresh:
+        save_claims(path, claims)
+
+
+def quietly(action, *args) -> None:
+    """Recording never changes what a call does: nothing is printed and no error leaves."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            action(*args)
+    except Exception:
+        pass
+
+
+def observe_report() -> int:
+    """--observe-report: counts by check, with the latest few lines of each."""
+    rows = []
+    for path in sorted(observe_dir().glob("*.jsonl*")) if observe_dir().is_dir() else []:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                value = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                rows.append(value)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    print(f"项目钩子记录：{len(rows)} 条（{observe_dir()}）")
+    names = [*CHECKS, *sorted({str(row.get("check")) for row in rows} - set(CHECKS))]
+    for name in names:
+        found = sorted((row for row in rows if str(row.get("check")) == name), key=lambda row: str(row.get("time")))
+        if not found:
+            continue
+        print(f"\n{name}: {len(found)}")
+        for row in found[-3:]:
+            print("  " + " ".join(str(part) for part in (
+                row.get("time"), row.get("repository"), row.get("tool"), row.get("reason"),
+                ",".join(row.get("paths") or []), row.get("claim") or "") if part))
+    return 0
+
+
 def main() -> int:
+    if "--observe-report" in sys.argv[1:]:
+        return observe_report()
     try:
         # Claude Code sends UTF-8 whatever the console code page is.
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
@@ -1504,12 +1806,18 @@ def main() -> int:
     if event == "PreToolUse":
         guarded = guarded_kind(payload) is not None and uses_claims(payload) and not (
             plugin_copy() and project_copy_runs(payload))
-        result = check_claim(payload) if guarded else 0
+        findings: list = []
+        result = check_claim(payload, found=findings) if guarded else 0
         note = expiry_note(payload) if result == 0 else None
         if note:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}}))
+        quietly(observe_call, payload, result, findings)
         return result
+    if event == "PostToolUse":
+        quietly(cache_project_hooks, payload)  # before the check below: any project's session brings the settings
     if not uses_claims(payload) or (plugin_copy() and project_copy_runs(payload)):
+        if event == "PostToolUse" and not uses_claims(payload):
+            quietly(observe_claims, payload)
         return 0
     if event == "PostToolUse":
         if key_state is not None:

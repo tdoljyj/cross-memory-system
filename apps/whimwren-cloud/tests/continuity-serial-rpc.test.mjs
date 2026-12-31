@@ -66,7 +66,8 @@ function measuredFetch(answer, waves) {
 }
 
 const resume = { status: 'restored', session_token: 'session-test', version: 7, active_constraints: [] };
-const claims = { status: 'ok', active_work_claims: [], work_claim_profile: {} };
+const hooks = [{ project_id: '11111111-2222-4333-8444-555555555555', repository: 'github.com/octo/site', mode: 'record', version: 2 }];
+const claims = { status: 'ok', active_work_claims: [], work_claim_profile: {}, project_hooks: hooks };
 const summary = { status: 'ok', unread_count: 1, open_request_count: 0, awaiting_reply_count: 0, latest_unread: [] };
 const renewed = { status: 'committed', receipt_id: 'r-2', claim: { claim_id: CLAIM, lease_version: 2 } };
 const answerResume = (call) => (isSummary(call) ? summary : isClaims(call) ? claims : resume);
@@ -82,6 +83,7 @@ test('resume reads claims and inbox concurrently: two serial steps, three calls,
       assert.equal(m.steps(), 2, 'resume: tool, then both fold-in reads together');
       assert.equal(result.agent_inbox.unread_count, 1);
       assert.deepEqual(result.active_work_claims, []);
+      assert.deepEqual(result.project_hooks, hooks, 'the project hook settings reach the resume result');
       assert.equal(result.session_token, 'session-test');
       // Isolation: both fold-ins carry the caller's own credential, the requested scope, and nothing else.
       const [tool] = m.calls;
@@ -117,6 +119,7 @@ test('a refused or failed resume makes no fold-in read; a failing fold-in does n
     const result = (await (await worker.fetch(mcp(bindingToken, 'clued_session_resume', {}), env, ctx)).json()).result.structuredContent;
     assert.equal(result.status, 'restored');
     assert.equal(called, 3);
+    assert.equal('project_hooks' in result, false, 'an unread setting is left out, so the plugin keeps its cache');
   } finally { globalThis.fetch = previous; }
 });
 
