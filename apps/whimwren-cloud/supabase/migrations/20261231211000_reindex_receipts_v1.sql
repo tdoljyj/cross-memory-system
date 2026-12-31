@@ -1,5 +1,6 @@
 -- Task d4fe747a: rebuild loose indexes so the database is back under the release size threshold. No row is touched.
--- Receipts: smallest first, so each rebuild has the room the ones before it gave back.
+-- Receipts: one transaction, so the old index files are freed only at commit and all four new ones exist beside them
+-- until then. The first file of this task has already committed and given its room back.
 -- The table locks are taken first, in one statement, so nothing waits while half the work is done: five attempts of
 -- 5 s with 2 s between, the same as 20261224061000. After the fifth the error stands.
 -- A database whose indexes still have the old names (a test replay that stops short of the rename) is left alone.
