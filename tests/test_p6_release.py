@@ -175,7 +175,7 @@ class P6ReleaseGate(unittest.TestCase):
         package = json.loads((APP / "package.json").read_text(encoding="utf-8"))
         self.assertEqual("node --test tests/p6-shadow-canary.test.mjs", package["scripts"]["test:p6"])
         self.assertIn("verify-evidence", package["scripts"]["p6:evidence:verify"])
-        self.assertNotIn("apps/clued-cloud/package-lock.json", changed_paths())
+        self.assertNotIn("apps/whimwren-cloud/package-lock.json", changed_paths())
 
     def test_p6_evidence_hashes_match_when_evidence_is_present(self):
         directory = ROOT / "archive" / "artifacts" / "clued-validation" / "p6" / "59ce5224-r4"

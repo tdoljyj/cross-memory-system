@@ -17,7 +17,6 @@ import { setTimeout as realDelay } from 'node:timers/promises';
 import { canonicalCloudPath, cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 import { captureOutput } from './test-output-capture.mjs';
-// 仓库里的文件按检出实际的应用目录读：apps/clued-cloud/** 与 apps/whimwren-cloud/** 哪个在读哪个（其余路径原样）。
 const inRoot = (...parts) => path.join(ROOT, cloudPathIn(ROOT, path.posix.join(...parts.map((part) => String(part).split(path.sep).join('/')))));
 
 // Rework 09841669 point 2 (留债): the real timer and the slot fixture live in this listed test file again, so the clock
@@ -973,7 +972,7 @@ test('every Linux required job with train-base checks the candidate out with ful
     const depth = /^ {10}fetch-depth: (.+)$/m.exec(checkout[1]);
     assert.ok(depth, `${id}: candidate checkout declares fetch-depth`);
     assert.equal(depthFor(depth[1], 'workflow_dispatch', 'refs/heads/claude/some-branch'), '0', `${id}: lost-run dispatch`);
-    assert.equal(depthFor(depth[1], 'push', 'refs/heads/clued-train/staging'), '0', `${id}: staging push`);
+    assert.equal(depthFor(depth[1], 'push', 'refs/heads/whimwren-train/staging'), '0', `${id}: staging push`);
     assert.equal(depthFor(depth[1], 'pull_request', 'refs/pull/9/merge'), '0', `${id}: pull request (ci-base.mjs is read from origin/main)`);
     assert.equal(depthFor(depth[1], 'push', 'refs/heads/main'), '0', `${id}: main push`);
   }
@@ -1122,7 +1121,7 @@ test('any workflow change runs the runner budget policy, the admission self-test
 test('a generator, the generated-file list or any file it names runs the mechanical-outputs audit', () => {
   const policy = JSON.parse(readFileSync(new URL('../../config/whimwren-mechanical-files.json', import.meta.url), 'utf8'));
   for (const file of ['config/whimwren-mechanical-files.json', 'scripts/ci/whimwren-merge-reconcile-source-build.mjs',
-    'apps/whimwren-cloud/scripts/generate-agent-contract.mjs', ...policy.marker_paths, ...policy.mechanical_paths.map(p => p.replace(/\*\*$/, 'x.ts'))]) {
+    'apps/whimwren-cloud/scripts/generate-agent-contract.mjs', ...policy.marker_paths, ...policy.mechanical_paths.map(p => p.replace(/\*\*$/, 'x.ts'))].map(canonicalCloudPath)) {
     assert.ok(selectSuites('ci-suites', [file]).suites.includes('mechanical-outputs'), file);
   }
   assert.equal(selectSuites('ci-suites', ['docs/README.md']).suites.includes('mechanical-outputs'), false);
@@ -1458,7 +1457,8 @@ test('a migration selects the production-schema check; ordinary documentation se
     'tests/merge-train-view-db.test.mjs', 'tests/hosted-identity-db.test.mjs',
     'tests/fleet-version-order-db.test.mjs',
     'tests/fleet-version-gates-db.test.mjs', 'tests/fleet-evidence-window-db.test.mjs',
-    'tests/credential-prefix-db.test.mjs']);
+    'tests/credential-prefix-db.test.mjs',
+    'tests/train-capacity-retry-db.test.mjs']);
   const docs = selectSuites('migration-verify', ['docs/README.md']);
   assert.deepEqual(docs.suites, []);
   assert.match(docs.reason, /no file this check covers changed/);
@@ -1880,14 +1880,14 @@ test('H every job that runs the selection keeps its flaky record as its last ste
 test('a missing application dependency fails when the job provided them and is skipped, saying why, when it did not', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'app-deps-'));
   try {
-    const needs = ['apps/clued-cloud/node_modules/typescript/package.json'];
+    const needs = ['apps/whimwren-cloud/node_modules/typescript/package.json'];
     const { APP_DEPS_MARKER: marker, appDependencyGap } = selection;
     const missing = appDependencyGap(root, needs, {});
     assert.equal(missing.fail, false);
     assert.equal(missing.reason, `${needs[0]} is missing: this run did not provide the application dependencies (${marker} is not set)`);
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }).fail, true);
     assert.match(appDependencyGap(root, needs, { [marker]: '1' }).reason, /\(WHIMWREN_CI_APP_DEPS=1\)$/);
-    mkdirSync(path.join(root, 'apps/clued-cloud/node_modules/typescript'), { recursive: true });
+    mkdirSync(path.join(root, 'apps/whimwren-cloud/node_modules/typescript'), { recursive: true });
     writeFileSync(path.join(root, needs[0]), '{}');
     assert.equal(appDependencyGap(root, needs, { [marker]: '1' }), null);
     assert.equal(appDependencyGap(root, needs, {}), null);
@@ -2970,7 +2970,7 @@ function runBaseline(t, { shell, script }, repo, { EVENT_NAME, PUSH_REF, STAGING
   return { status: r.status, outputs: kv(output), env: kv(envFile), log: r.stdout + r.stderr };
 }
 
-const STAGING = { EVENT_NAME: 'push', PUSH_REF: 'refs/heads/clued-train/staging' };
+const STAGING = { EVENT_NAME: 'push', PUSH_REF: 'refs/heads/whimwren-train/staging' };
 
 // The suites each Linux required job runs that take {base}: ci-suites the selected ones, whimwren-cloud-tests and
 // migration-verify their one suite (the coverage check and the schema drift check, task 700f2b68).
@@ -3374,7 +3374,7 @@ const UNDET_MISSING = UNDET_FILES[2];
 const UNDET_SHA = 'c'.repeat(40);
 
 
-const UNDET_STAGING = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: UNDET_SHA,
+const UNDET_STAGING = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/whimwren-train/staging', GITHUB_SHA: UNDET_SHA,
   WHIMWREN_TRAIN_TERMINAL_EXIT: '1' };
 
 function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], candidate, present }) {
@@ -3531,11 +3531,11 @@ test('f44b11aa 3: on the train\'s staging branch that missing file is a terminal
 });
 
 // Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a private repository with no qualified node runner has its S pushed to
-// clued-train/staging-hosted; a terminal failure there is the same train failure as on clued-train/staging.
-test('hosted fallback 5: on clued-train/staging-hosted the same terminal test failure exits 86 with the train failure line', async (t) => {
+// whimwren-train/staging-hosted; a terminal failure there is the same train failure as on whimwren-train/staging.
+test('hosted fallback 5: on whimwren-train/staging-hosted the same terminal test failure exits 86 with the train failure line', async (t) => {
   const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
   const line = `::error title=Merge train test failure::${UNDET_ID} ${UNDET_SHA}`;
-  const hosted = { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/clued-train/staging-hosted' };
+  const hosted = { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/whimwren-train/staging-hosted' };
   const runs = [['serial', fixture.run(null, hosted)], ['shard 1/2', fixture.run({ index: 1, total: 2 }, hosted)],
     ['job shard 1/2', await fixture.runShard({ index: 1, total: 2 }, hosted)]];
   for (const [where, one] of runs) {

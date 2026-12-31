@@ -12,7 +12,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pathToFileURL as cloudFileURL } from 'node:url';
 import { cloudAppPath as cloudAppPathForImport, REPO_ROOT as CLOUD_REPO_ROOT } from './cloud-app.mjs';
 import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
-// Whimwren 改名 B5-T1 过渡：从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
 const { importSpecifiers } = await import(cloudFileURL(cloudAppPathForImport(CLOUD_REPO_ROOT, 'scripts', 'select-tests.mjs')).href);
 import { HOST_KEEPS, VM_KEEPS, acquireNamedLock, admitRun, beginRun, dataRoot, ensureAppDependencies, missingDependencies, killCommand, leaveUmbrella, linuxScript, listRuns, pruneDependencyStores, pruneWorktrees,
   refreshUmbrella, roomForOneMore, sampleResources, sweepRunRefs, withLock, withVerificationHeartbeat, worktree, worktreeLock } from './local-verify.mjs';

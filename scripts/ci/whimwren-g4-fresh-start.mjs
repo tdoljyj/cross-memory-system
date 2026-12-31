@@ -4,9 +4,8 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:net';
-import { CLOUD_APP_DIRS, cloudAppDir } from './cloud-app.mjs';
+import { CLOUD_APP, cloudAppDir } from './cloud-app.mjs';
 
-// Whimwren 改名 B5-T1 过渡：云端应用目录按检出根取实际存在的那个（apps/whimwren-cloud 优先，否则 apps/clued-cloud）。
 const configIn = (app) => `${app}/supabase/config.toml`;
 const SOCKET = 'unix:///var/run/docker.sock';
 const SHA = /^[a-f0-9]{40}$/;
@@ -78,11 +77,11 @@ export function freshPortMap(source, base) {
 export function freshConfig(source, env, base = portCandidates(env)[0]) {
   const id = identity(env);
   need(validBase(base), 'fresh_port_base');
-  need(source.match(/^project_id = "(?:whimwren|clued)-cloud"$/gm)?.length === 1, 'fresh_project_source');
+  need(source.match(/^project_id = "whimwren-cloud"$/gm)?.length === 1, 'fresh_project_source');
   const seed = /^\[db\.seed\][ \t]*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(source)?.[1];
   need(seed && /^[ \t]*enabled[ \t]*=[ \t]*false[ \t]*$/m.test(seed), 'fresh_seed_must_be_disabled');
   // Preserve source settings and comments; every host listener has one slot.
-  return rewritePorts(source.replace(/^project_id = "(?:whimwren|clued)-cloud"$/m, `project_id = "${id.project}"`), base).text;
+  return rewritePorts(source.replace(/^project_id = "whimwren-cloud"$/m, `project_id = "${id.project}"`), base).text;
 }
 
 export function parsePortPolicy(ephemeral, reserved) {
@@ -179,7 +178,7 @@ export function requireUnused({ labelledContainers, labelledVolumes, volumeNames
 
 export function verifySourceState(marker, state) {
   need(marker.prepared === true && state.head === marker.checkout_sha, 'fresh_checkout_changed');
-  need(CLOUD_APP_DIRS.some((app) => state.dirty.trim() === `M ${configIn(app)}`), 'fresh_other_tracked_changes');
+  need(state.dirty.trim() === `M ${configIn(CLOUD_APP)}`, 'fresh_other_tracked_changes');
 }
 
 export function verifyContainer(marker, container, volumeLabels) {

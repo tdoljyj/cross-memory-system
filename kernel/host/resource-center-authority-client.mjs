@@ -38,7 +38,7 @@ export function createResourceCenterAuthorityClient({
   timeout_ms: timeoutMs = 5000,
 } = {}) {
   const url = endpointUrl(endpoint);
-  if (typeof bindingToken !== "string" || !/^(?:whimwren|clued)_rcb_[A-Za-z0-9_-]{32,}$/.test(bindingToken)) {
+  if (typeof bindingToken !== "string" || !/^whimwren_rcb_[A-Za-z0-9_-]{32,}$/.test(bindingToken)) {
     throw new TypeError("A dedicated Resource Center resolver Binding is required.");
   }
   if (typeof fetchImpl !== "function") throw new TypeError("fetch is required.");

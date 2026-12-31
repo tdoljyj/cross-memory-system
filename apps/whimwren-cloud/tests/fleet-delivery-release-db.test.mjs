@@ -51,7 +51,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
     let previous;
     const evidenceFor = ({ candidate, acceptanceSha256 }, overrides = {}) => ({
       migrationsSha256,
-      previousInterfaceEvidence: { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate, previous,
+      previousInterfaceEvidence: { contract: 'whimwren.fleet-previous-interface.v1', status: 'PASS', candidate, previous,
         migrationsSha256, acceptanceSha256, checkedAt: sqlNow, workflowCommit: 'a'.repeat(40), runId: '1234', ...overrides },
     });
     const targetOf = node => dbValue(admin, 'select whimwren_private.fleet_node_target_v1($1,$2) v', [owner, node]);

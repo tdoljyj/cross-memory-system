@@ -158,14 +158,10 @@ async function p5Surface(server) {
     )).rows[0].result;
     await client.query("reset role");
     const removed = (await client.query(`select
-        coalesce(to_regprocedure('public.whimwren_p5_attempt_begin(text,jsonb)'),
-          to_regprocedure('public.clued_p5_attempt_begin(text,jsonb)')) as attempt_begin,
-        coalesce(to_regprocedure('public.whimwren_p5_attempt_resolve(text,jsonb,uuid)'),
-          to_regprocedure('public.clued_p5_attempt_resolve(text,jsonb,uuid)')) as attempt_resolve,
-        coalesce(to_regprocedure('public.whimwren_p5_mutate(text,jsonb,uuid)'),
-          to_regprocedure('public.clued_p5_mutate(text,jsonb,uuid)')) as mutate,
-        coalesce(to_regprocedure('public.whimwren_p5_record_commit_failure(text,jsonb,uuid,text)'),
-          to_regprocedure('public.clued_p5_record_commit_failure(text,jsonb,uuid,text)')) as record_commit_failure,
+        to_regprocedure('public.whimwren_p5_attempt_begin(text,jsonb)') as attempt_begin,
+        to_regprocedure('public.whimwren_p5_attempt_resolve(text,jsonb,uuid)') as attempt_resolve,
+        to_regprocedure('public.whimwren_p5_mutate(text,jsonb,uuid)') as mutate,
+        to_regprocedure('public.whimwren_p5_record_commit_failure(text,jsonb,uuid,text)') as record_commit_failure,
         to_regclass('public.whimwren_p5_gateway_attempts') as attempts,
         to_regclass('public.whimwren_p5_idempotency') as idempotency`)).rows[0];
     return { session_status: session.status, removed };
@@ -607,10 +603,6 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
   assert.equal(second.headers.get("whimwren-version-affinity-source"), "whimwren_cookie");
   assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: `whimwren_version_key=${cookie}` } })).key, decodeURIComponent(cookie));
   assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: "whimwren_version_key=%E0%A4%A" } })).source, "generated_cookie");
-  // A browser holding only the pre-rename cookie keeps its key and gets the new cookie once.
-  const previousRequest = new Request("https://local.invalid/healthz", { headers: { cookie: `clued_version_key=${cookie}` } });
-  assert.deepEqual(p6.resolveVersionAffinity(previousRequest), { key: decodeURIComponent(cookie), source: "previous_cookie", set_cookie: true });
-  assert.equal(/whimwren_version_key=([^;]+)/.exec(p6.decorateP6Response(previousRequest, Response.json({ ok: true }), metadata).headers.get("set-cookie") ?? "")?.[1], cookie);
   assert.equal(p6.normalizeScriptVersion({ id: "logpush-version", tag: "candidate" }).version_id, "logpush-version");
   const immutableResponse = Response.redirect("https://local.invalid/next", 302);
   const decoratedRedirect = p6.decorateP6Response(

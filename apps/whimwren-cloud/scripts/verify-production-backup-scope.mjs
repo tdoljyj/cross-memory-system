@@ -4,15 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const LEGACY_BACKUP_SCHEMAS = ['public', 'clued_private', 'clued_watchdog', 'supabase_migrations'];
-export const BACKUP_SCHEMAS = Object.freeze([...LEGACY_BACKUP_SCHEMAS]);
-// After the rename expand the real relations are in whimwren_private / whimwren_watchdog and the old schemas hold
-// shim views only; before it (or before that migration reaches production) the old names are the real ones.
-export function backupSchemas(present = []) {
-  const names = new Set(present);
-  const pick = (before, after) => names.has(after) ? after : before;
-  return ['public', pick('clued_private', 'whimwren_private'), pick('clued_watchdog', 'whimwren_watchdog'), 'supabase_migrations'];
-}
+export const BACKUP_SCHEMAS = Object.freeze(['public', 'whimwren_private', 'whimwren_watchdog', 'supabase_migrations']);
 const selectedFor = schemas => '(' + schemas.map(schema => `'${schema}'`).join(',') + ')';
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const failureMetadata = new WeakMap();
@@ -41,7 +33,7 @@ export function backupFailureDiagnostic(error) {
   const reason = metadata.reason_code ?? (error instanceof SyntaxError ? 'JSON_INVALID' :
     error?.name === 'AssertionError' ? 'ASSERTION_REFUSED' : 'INTERNAL_ERROR');
   return {
-    contract:'clued.production-backup-diagnostic.v1',
+    contract:'whimwren.production-backup-diagnostic.v1',
     stage:diagnosticStages.has(metadata.stage) ? metadata.stage : 'unknown',
     phase:metadata.phase === 'cleanup' ? 'cleanup' : 'primary',
     elapsed_ms:Number.isFinite(metadata.elapsed_ms) ? Math.max(0,Math.round(metadata.elapsed_ms)) : 0,
@@ -62,9 +54,9 @@ class DiagnosticTracker {
   }
   begin(stage, phase = 'primary') {
     this.stage = stage; this.phase = phase; this.started = performance.now();
-    this.emit({ contract:'clued.production-backup-diagnostic.v1', event:'begin', stage, phase, elapsed_ms:0 });
+    this.emit({ contract:'whimwren.production-backup-diagnostic.v1', event:'begin', stage, phase, elapsed_ms:0 });
   }
-  success() { this.emit({ contract:'clued.production-backup-diagnostic.v1', event:'success', stage:this.stage,
+  success() { this.emit({ contract:'whimwren.production-backup-diagnostic.v1', event:'success', stage:this.stage,
     phase:this.phase, elapsed_ms:Math.max(0,Math.round(performance.now()-this.started)) }); }
   rejected(error) {
     const metadata = { ...backupFailureDiagnostic(error), stage:this.stage, phase:this.phase,
@@ -337,7 +329,7 @@ export function verifyArchiveScope(inventory, toc, tableDefinitions, schemas = B
   for (const object of inventory.data) archiveAssert('TOC_DATA_MISSING', entries.some(e => e.catalog === 0 && e.oid === object.oid && e.kind === object.kind),
     'Archive is missing snapshot table data');
   return {
-    contract: 'clued.production-backup-scope.v1', verified: true,
+    contract: 'whimwren.production-backup-scope.v1', verified: true,
     scope: schemas.map(s => s === 'supabase_migrations' ? 'supabase_migrations.schema_migrations' : s),
     inventory_sha256: digest(JSON.stringify(inventory)), toc_sha256: digest(toc),
     catalog_objects: inventory.objects.length, required_objects: inventory.objects.filter(o => o.required).length,
@@ -362,10 +354,7 @@ export async function createVerifiedBackup({ session, runPg, dumpPath, onDiagnos
     const snapshot = await session.query('SELECT pg_export_snapshot()');
     assert.match(snapshot, /^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$/, 'Invalid exported snapshot');
     tracker.success(); tracker.begin('catalog_query');
-    // The rename expand moves the real relations to whimwren_* and leaves old-name views behind: back up whichever
-    // schema of each pair holds the real relations in this snapshot.
-    const present = (await session.query("SELECT coalesce(string_agg(nspname, ',' ORDER BY nspname), '') FROM pg_namespace WHERE nspname IN ('clued_private','clued_watchdog','whimwren_private','whimwren_watchdog')")).split(',').filter(Boolean);
-    const schemas = backupSchemas(present);
+    const schemas = BACKUP_SCHEMAS;
     // Match pg_dump's deparser path so custom default functions/types qualify
     // identically. This remains local to the existing READ ONLY transaction.
     await session.query("SET LOCAL search_path = ''");
@@ -540,14 +529,14 @@ async function main() {
   tracker.begin('setup');
   try {
   const [container, scratch] = process.argv.slice(2);
-  assert.match(container ?? '', /^clued-production-backup-[a-zA-Z0-9-]+$/, 'Unexpected backup container');
+  assert.match(container ?? '', /^whimwren-production-backup-[a-zA-Z0-9-]+$/, 'Unexpected backup container');
   assert.ok(scratch && path.isAbsolute(scratch), 'Backup needs allocated absolute scratch');
   assert.equal(await fs.realpath(scratch), path.resolve(scratch), 'Backup scratch must not be a symlink');
   tracker.success();
   const session = new SnapshotSession(container);
   const runPg = (tool, args) => runBackupTool('docker', ['exec',container,'sh','-ceu',
     tool === 'pg_dump' ? 'exec pg_dump --dbname="$DATABASE_URL" "$@"' : 'exec pg_restore "$@"', 'sh', ...args]);
-  const proof = await createVerifiedBackup({ session, runPg, dumpPath: '/backup/clued-production-pre-migration.dump', onDiagnostic });
+  const proof = await createVerifiedBackup({ session, runPg, dumpPath: '/backup/whimwren-production-pre-migration.dump', onDiagnostic });
   tracker.begin('proof_write');
   await fs.writeFile(path.join(scratch, 'scope-proof.json'), JSON.stringify(proof) + '\n', { flag: 'wx', mode: 0o600 });
   tracker.success();

@@ -27,19 +27,19 @@ const prEvent = (base = "main", headRepo = { full_name: "o/r" }) => JSON.stringi
   base: { ref: base, repo: { full_name: "o/r" } }, head: { sha: HEAD, ...(headRepo === "absent" ? {} : { repo: headRepo }) } } });
 
 test('bors staging: only the required-tests workflows pushed by a train login (TRAIN_LOGINS) may be considered off main', async () => {
-  const staging = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging',
+  const staging = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/whimwren-train/staging',
     GITHUB_ACTOR: 'whimwren-ci-checks-turing-20261018[bot]',
-    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/clued-train/staging' };
+    GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/whimwren-train/staging' };
   const check = overrides => decide({ env: env({ ...staging, ...overrides }),
     fetchImpl: async () => { throw Error('staging admission must not need a credential or network read'); },
     readFile: () => { throw Error('staging admission must not read credentials'); } });
   for (const changed of [
     { GITHUB_ACTOR: 'o' }, { GITHUB_ACTOR: 'other[bot]' }, { GITHUB_ACTOR: '' },
-    { GITHUB_REF: 'refs/heads/clued-train/staging.tmp' }, { GITHUB_REF: 'refs/heads/feature' },
-    { GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/other.yml@refs/heads/clued-train/staging' },
+    { GITHUB_REF: 'refs/heads/whimwren-train/staging.tmp' }, { GITHUB_REF: 'refs/heads/feature' },
+    { GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/other.yml@refs/heads/whimwren-train/staging' },
     { GITHUB_EVENT_NAME: 'schedule' }, { GITHUB_REPOSITORY: 'other/repo' },
     ...[{ GITHUB_ACTOR: 'o' }, { GITHUB_REF: 'refs/heads/feature' }, { GITHUB_EVENT_NAME: 'schedule' }].map(change => ({ ...change,
-      GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests-windows.yml@refs/heads/clued-train/staging' })),
+      GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests-windows.yml@refs/heads/whimwren-train/staging' })),
   ]) assert.equal((await check(changed)).allow, false, JSON.stringify(changed));
 });
 
@@ -157,13 +157,13 @@ const nativeScript = (...checks) => ({
 
 // S = merge(T, H). Admission belongs to the current member PR/head, never S
 // itself or an arbitrary success with the same display name.
-const STAGING_ENV = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging',
+const STAGING_ENV = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/whimwren-train/staging',
   WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: '2',
   GITHUB_ACTOR: 'whimwren-ci-checks-turing-20261018[bot]',
-  GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/clued-train/staging' };
+  GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/whimwren-required-tests.yml@refs/heads/whimwren-train/staging' };
 const MAIN = 'd'.repeat(40);
 const MAIN_REF = `${API}/git/ref/heads/main`;
-const GENERATION_REF = API + '/git/ref/heads/clued-train/generation';
+const GENERATION_REF = API + '/git/ref/heads/whimwren-train/generation';
 const REPAIR_ACTOR = { id: 54321, login: 'train-repair[bot]', type: 'Bot' };
 const REPO_MODE = `${API}/actions/variables?`;
 const ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
@@ -178,11 +178,11 @@ const memberRuns = (head = HEAD, number = 9, created_at = RUN_CREATED) => ({ bod
     created_at, pull_requests: [{ number }] },
 ] } });
 const stagingScript = () => ({
-  [RUN]: thisRun({ event: 'push', head_sha: SHA, head_branch: 'clued-train/staging',
+  [RUN]: thisRun({ event: 'push', head_sha: SHA, head_branch: 'whimwren-train/staging',
     path: '.github/workflows/whimwren-required-tests.yml', actor: { login: STAGING_ENV.GITHUB_ACTOR } }),
   [MAIN_REF]: { body: { object: { type: 'commit', sha: MAIN } } },
-  [GENERATION_REF]: { body: { ref: 'refs/heads/clued-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } },
-  [API + '/git/ref/heads/clued-train/staging']: { body: { object: { type: 'commit', sha: SHA } } },
+  [GENERATION_REF]: { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } },
+  [API + '/git/ref/heads/whimwren-train/staging']: { body: { object: { type: 'commit', sha: SHA } } },
   [REPO_MODE]: repairVariables,
   [ENVIRONMENT_MODE]: modeVariables(),
   [`${API}/git/commits/${SHA}`]: { body: { sha: SHA, parents: [{ sha: MAIN }, { sha: HEAD }] } },
@@ -387,7 +387,7 @@ const windowsStagingScript = () => {
   script[windowsMemberRunsUrl(HEAD)] = runs;
   return script;
 };
-const WINDOWS_STAGING_ENV = { GITHUB_WORKFLOW_REF: `o/r/${WINDOWS_WORKFLOW}@refs/heads/clued-train/staging`, GITHUB_JOB: 'ci-suites-windows' };
+const WINDOWS_STAGING_ENV = { GITHUB_WORKFLOW_REF: `o/r/${WINDOWS_WORKFLOW}@refs/heads/whimwren-train/staging`, GITHUB_JOB: 'ci-suites-windows' };
 test('bors staging: the Windows required workflow is admitted on S on the same terms as the Linux one', async () => {
   const { result, calls } = await stagingRun(windowsStagingScript(), WINDOWS_STAGING_ENV);
   assert.equal(result.allow, true, result.reason);
@@ -441,7 +441,7 @@ test('bors staging: the current epoch is observed for the admitted member PR/hea
   const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
   for (const current of [true, false]) {
     const fake = fakeFetch({ ...stagingScript(),
-      [`${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`]: { body: { type: 'file', encoding: 'base64',
+      [`${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`]: { body: { type: 'file', encoding: 'base64',
         content: Buffer.from(`return { url: "${url}", key: "${key}" };`).toString('base64') } },
       [rpc]: { body: { status: 'ok', guard_required: true, epoch_current: current } },
     });
@@ -521,7 +521,7 @@ test("Native hook: no fallback on a Checks failure, incomplete pagination, close
 test("Native hook: an admitted job still requires the independent current epoch observation", async () => {
   const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
   const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
-  const config = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
+  const config = `${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`;
   const fake = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
     [config]: { body: { type: "file", encoding: "base64", content: Buffer.from(`return { url: "${url}", key: "${key}" };`).toString("base64") } },
     [rpc]: { body: { status: "ok", guard_required: true, epoch_current: false } } });
@@ -530,27 +530,11 @@ test("Native hook: an admitted job still requires the independent current epoch 
   assert.equal(result.allow, false);
   assert.match(result.reason, /epoch is stale/);
 });
-// Whimwren 改名 B5-T1 过渡：默认分支上云端应用挪到 apps/whimwren-cloud 后，旧位置 404，钩子改读新位置；两处都没有照旧拒绝。
-test("Native hook: the public configuration is read from the new app directory once the old one is gone", async () => {
-  const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
-  const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
-  const oldConfig = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
-  const newConfig = `${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`;
-  const file = { body: { type: "file", encoding: "base64", content: Buffer.from(`return { url: "${url}", key: "${key}" };`).toString("base64") } };
-  const execute = (script) => {
-    const fake = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
-      [rpc]: { body: { status: "ok", guard_required: true, epoch_current: true } }, ...script });
-    return decideWithCurrentEpoch({ env: env(), fetchImpl: fake.fetchImpl, sleep: async () => {},
-      readFile: p => p === "/token" ? "ghp_read" : prEvent() }).then(result => ({ result, calls: fake.calls }));
-  };
-  const moved = await execute({ [oldConfig]: { status: 404, body: { message: "Not Found" } }, [newConfig]: file });
-  assert.equal(moved.result.allow, true);
-  assert.deepEqual(moved.calls.filter(c => c.url.includes("supabase-public-config.ts")).map(c => c.url), [oldConfig, newConfig]);
-  const before = await execute({ [oldConfig]: file });
-  assert.equal(before.result.allow, true);
-  assert.equal(before.calls.some(c => c.url === newConfig), false, "before the move only the old location is read");
-  await assert.rejects(execute({ [oldConfig]: { status: 404, body: { message: "Not Found" } },
-    [newConfig]: { status: 404, body: { message: "Not Found" } } }), /public configuration is unavailable/);
+test("Native hook: without the public configuration on the default branch the job is refused", async () => {
+  const fake = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
+    [`${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`]: { status: 404, body: { message: "Not Found" } } });
+  await assert.rejects(decideWithCurrentEpoch({ env: env(), fetchImpl: fake.fetchImpl, sleep: async () => {},
+    readFile: p => p === "/token" ? "ghp_read" : prEvent() }), /public configuration is unavailable/);
 });
 const COMPARE = `${API}/compare/main...`;
 const LIST = `${API}/contents/.github/workflows?ref=`;
@@ -561,7 +545,7 @@ test("runner current epoch: old successful GitHub admission cannot start a hande
   const configuration=fs.readFileSync(cloudAppPath(root,"app/supabase-public-config.ts"),"utf8");
   const publicConfig=resolvePublicSupabaseConfig({},root);
   const rpc=`${publicConfig.url}/rest/v1/rpc/whimwren_work_verify_v1`;
-  const configUrl=`${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
+  const configUrl=`${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`;
   const execute=async observation=>{
     const fake=fakeFetch({[RUN]:thisRun(),[COMPARE]:files(),
       [configUrl]:{body:{type:"file",encoding:"base64",content:Buffer.from(configuration).toString("base64")}},
@@ -587,7 +571,7 @@ test("runner current epoch: new handover branch dispatches still require the exa
   const configuration = fs.readFileSync(cloudAppPath(root, "app/supabase-public-config.ts"), "utf8");
   const publicConfig = resolvePublicSupabaseConfig({}, root);
   const rpc = `${publicConfig.url}/rest/v1/rpc/whimwren_work_verify_v1`;
-  const configUrl = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
+  const configUrl = `${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`;
   for (const file of ["whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml"]) {
     const same = { [file]: "1".repeat(40) };
     const execute = async observation => {
@@ -1433,7 +1417,7 @@ test("transient reads: the App token mint and the execution_current observation 
   // the execution_current observation
   const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
   const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
-  const config = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
+  const config = `${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`;
   const observation = cut(1, { body: { status: "ok", guard_required: true, epoch_current: true } });
   const epoch = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
     [config]: { body: { type: "file", encoding: "base64", content: Buffer.from(`return { url: "${url}", key: "${key}" };`).toString("base64") } },
@@ -1602,7 +1586,7 @@ test("clock: a reply cut off while its body is read is a failed attempt, tried a
   // the execution_current observation: each attempt 10 s, its own
   const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
   const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
-  const config = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
+  const config = `${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`;
   const g = clockFor(Date.parse(RUN_CREATED) + 1_000);
   let hangs = 2;
   const epoch = clockedFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
@@ -1780,10 +1764,10 @@ const executorStaging = (workflow = 'whimwren-required-tests.yml', ...checks) =>
   script[NATIVE] = { body: { total_count: 0, check_runs: [] } };
   script[HOSTED_ADMISSION] = { body: { total_count: checks.length, check_runs: checks } };
   return [script, { GITHUB_ACTOR: EXECUTOR_BOT, GITHUB_JOB: 'ci-suites',
-    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${workflow}@refs/heads/clued-train/staging` }];
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${workflow}@refs/heads/whimwren-train/staging` }];
 };
 
-test('丁′③私有夹具：执行者 bot 推到 clued-train/staging 的 S、成员凭 whimwren-admission-verified@5164952 → 钩子放行', async () => {
+test('丁′③私有夹具：执行者 bot 推到 whimwren-train/staging 的 S、成员凭 whimwren-admission-verified@5164952 → 钩子放行', async () => {
   for (const workflow of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const { result } = await stagingRun(...executorStaging(workflow, hostedCheck()));
     assert.equal(result.allow, true, `${workflow}: ${result.reason}`);
@@ -2008,53 +1992,19 @@ test("targeted admission: off main, re-run, or another workflow's dispatch on ma
   const other = await run({ ...targetedEnv, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/check.yml@refs/heads/main" }, {});
   assert.deepEqual([other.result.allow, other.result.reason, other.calls.length], [true, "workflow_dispatch on main", 0]);
 });
-// ---- Whimwren 改名 B7-1a：列车暂存引用、bot login、准入检查名读侧新旧都认（expand）。旧名照旧放行，新名同样认，
-// 写法以映射表 config/whimwren-rename-map.json 的 b4-train-branch / b4-check-names / b7-github-apps 行为准。----
+// ---- 列车暂存引用、bot login、准入检查名的认法 ----
 const NEW_STAGING = 'whimwren-train/staging';
 const NEW_STAGING_HOSTED = 'whimwren-train/staging-hosted';
 const NEW_STAGING_REF = `refs/heads/${NEW_STAGING}`;
-const NEW_GENERATION_REF = `${API}/git/ref/heads/whimwren-train/generation`;
 const NEW_APP5368905_BOT = 'whimwren-ci-checks-turing-20261018[bot]';
 const NEW_EXECUTOR_BOT = 'whimwren-admission[bot]';
 const NEW_NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-work-admission`;
 const NEW_HOSTED = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified`;
 const NEW_TARGETED = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-targeted-admission`;
 
-test('B7-1a 暂存引用双认：新分支名 whimwren-train/staging 的 S、新 login 推的、generation 只给新名 → 放行', async () => {
-  const script = stagingScript();
-  script[GENERATION_REF] = { status: 404, body: { message: 'Not Found' } };
-  delete script[API + '/git/ref/heads/clued-train/staging'];
-  script[RUN].body.head_branch = NEW_STAGING;
-  script[RUN].body.actor = { login: NEW_APP5368905_BOT, id: 337003645, type: 'Bot' };
-  script[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };
-  script[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
-  const { result, calls } = await stagingRun(script, { GITHUB_REF: NEW_STAGING_REF, GITHUB_ACTOR: NEW_APP5368905_BOT,
-    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${NEW_STAGING_REF}` });
-  assert.equal(result.allow, true, result.reason);
-  assert.ok(calls.some(call => call.url === NEW_GENERATION_REF), 'v2 按新名读 generation 引用');
-  assert.ok(calls.some(call => call.url === `${API}/git/ref/heads/${NEW_STAGING}`), '按运行所在的暂存分支读引用');
-});
-
-// B7-2：代次引用先新后旧（与落地端口一致）。两条都在时只读新名；新名不在才读旧名。
-test('B7-2 generation 引用先新后旧：新旧都在只读新名，新名不在才读旧名', async () => {
-  const { TRAIN_GENERATION_REFS } = await import('./whimwren-runner-job-started.mjs');
-  assert.deepEqual([...TRAIN_GENERATION_REFS], ['refs/heads/whimwren-train/generation', 'refs/heads/clued-train/generation']);
-  const both = stagingScript();
-  both[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };
-  const first = await stagingRun(both, {});
-  assert.equal(first.result.allow, true, first.result.reason);
-  assert.ok(first.calls.some(call => call.url === NEW_GENERATION_REF), '先读新名');
-  assert.ok(!first.calls.some(call => call.url === GENERATION_REF), '新名在就不读旧名');
-  const oldOnly = stagingScript();
-  oldOnly[NEW_GENERATION_REF] = { status: 404, body: { message: 'Not Found' } };
-  const second = await stagingRun(oldOnly, {});
-  assert.equal(second.result.allow, true, second.result.reason);
-  assert.ok(second.calls.some(call => call.url === GENERATION_REF), '新名不在时读旧名');
-});
-
-test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp 与 whimwren-train/staging-other 拒，旧前缀的相似引用也拒', async () => {
+test('暂存引用不放到相似引用：staging.tmp、staging-other、staging-hosted.tmp 与旧前缀的分支都拒', async () => {
   for (const ref of [`refs/heads/${NEW_STAGING}.tmp`, 'refs/heads/whimwren-train/staging-other',
-    'refs/heads/clued-train/staging.tmp', 'refs/heads/clued-train/staging-other', `refs/heads/${NEW_STAGING_HOSTED}.tmp`]) {
+    'refs/heads/clued-train/staging', `refs/heads/${NEW_STAGING_HOSTED}.tmp`]) {
     const got = await decide({ env: env({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: ref, GITHUB_ACTOR: NEW_APP5368905_BOT,
       GITHUB_WORKFLOW_REF: `o/r/.github/workflows/whimwren-required-tests.yml@${ref}` }),
       fetchImpl: async () => { throw Error('staging admission must not need a credential or network read'); },

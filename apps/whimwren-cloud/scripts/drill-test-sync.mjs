@@ -43,8 +43,8 @@ import { SCHEMA_STATEMENT, prepareReplay } from './production-schema-drift.mjs';
 
 export const PRODUCTION_REF = 'ccxsikzwxlolxqlosril';
 export const DRILL_TEST_REF = 'uscrdifznmlvczcekqpw';
-export const RESULT_CONTRACT = 'clued.drill-test-sync.result/1';
-export const APPLIED_CONTRACT = 'clued.production-applied.v1';
+export const RESULT_CONTRACT = 'whimwren.drill-test-sync.result/1';
+export const APPLIED_CONTRACT = 'whimwren.production-applied.v1';
 // Supabase's session pooler (IPv4; the direct address is IPv6 only).
 const POOLER_HOST = /^aws-[0-9]+-[a-z]+(?:-[a-z]+)+-[0-9]+\.pooler\.supabase\.com$/;
 

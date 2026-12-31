@@ -549,7 +549,7 @@ test('boundary clean report is distinct from a durable receipt and malformed rep
     f.button('检查全部登记目录的信息和新建能力').props.onClick();await f.settle();
     f.respond(1,{status:'metadata_observed',attempt_id:'10000000-0000-4000-8000-000000000001',receipt_id:'10000000-0000-4000-8000-000000000002',execution_permitted:false,
       boundary_observation:{contract:'whimwren.storage-boundary-observation/1',status:'clean',observed_at_ms:100,digest_format:'sorted-json/1',
-        policy_version:'whimwren.resource-center-mutation-policy/1',scanner_contract:'clued.google-drive-boundary/1',secret:'must-not-display',
+        policy_version:'whimwren.resource-center-mutation-policy/1',scanner_contract:'whimwren.google-drive-boundary/1',secret:'must-not-display',
         descriptor_sha256:'a'.repeat(64),scan_config_sha256:valid?'b'.repeat(64):'private-invalid'}});await f.settle();
     assert.equal(f.text().includes('本次父级与同级边界只读扫描未发现违规'),valid);
     if(valid){assert.match(f.text(),/不包含在旧目录回执合同中/);assert.ok(f.text().includes('"descriptor_sha256":"'+'a'.repeat(64)+'"'));assert.ok(f.text().includes('"observed_at_ms":100'));}

@@ -182,7 +182,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (after the rename's end, which only dropped the resume's clued_components copy and the __CLUED_BUILD_SHA__
   // fallback): bd24a93238be5ebc3f3d3b2d3d84926c42b6de73c572d7c50c9ff438c49716b1.
-  assert.equal(hash(workerSource),'a11bec0ebf747cb2ce20f2bb4adc15b26a22eb6fb0988f52f17093e1f78b9b6d');
+  // The rename finish renames the P5 RPC names the Worker calls (clued_p5_* to whimwren_p5_*) and stops reading the expired clued_rcb_/rcr_/rcw_/srp_ token prefixes; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the rename finish): a11bec0ebf747cb2ce20f2bb4adc15b26a22eb6fb0988f52f17093e1f78b9b6d.
+  assert.equal(hash(workerSource),'f68d93f0ab967a96c803777dac80d86a83f58f3b895c5deffa01f6449e2c265e');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

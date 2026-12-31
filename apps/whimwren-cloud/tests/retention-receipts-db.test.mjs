@@ -27,7 +27,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 async function migrate(client, text) {
   await client.query('begin');
   try {
-    await client.query("select set_config('clued.migration_text', $1, true)", [text]);
+    await client.query("select set_config('whimwren.migration_text', $1, true)", [text]);
     await client.query(MIGRATE_MODE_SQL);
     await client.query('commit');
   } catch (error) {

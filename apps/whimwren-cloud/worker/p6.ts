@@ -138,10 +138,6 @@ export function resolveVersionAffinity(request: Request) {
   if (platformKey) return { key: platformKey, source: "platform_header", set_cookie: false } as const;
   const cookieKey = safeAffinityKey(cookieValue(request, "whimwren_version_key"));
   if (cookieKey) return { key: cookieKey, source: "whimwren_cookie", set_cookie: false } as const;
-  // A browser that still holds the pre-rename cookie keeps its key and is given the new cookie.
-  const previousCookieKey = safeAffinityKey(cookieValue(request, "clued_version_key"));
-  if (previousCookieKey) return { key: previousCookieKey, source: "previous_cookie", set_cookie: true } as const;
-  // 489152fa B8-C: the session id header is read under both names; a conflicting pair counts as no header.
   const sessionKey = safeAffinityKey(sessionHeaderValue(request.headers));
   if (sessionKey) return { key: sessionKey, source: "session_header", set_cookie: false } as const;
   return { key: crypto.randomUUID(), source: "generated_cookie", set_cookie: true } as const;

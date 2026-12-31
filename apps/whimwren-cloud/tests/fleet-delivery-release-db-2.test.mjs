@@ -360,7 +360,7 @@ test('历史封存迁移与第 26 代列车', async t => {
     assert.equal(status.nodes?.length, 2);
     // 这一历史库截到 20261127120100，早于双认迁移（20261220100000_whimwren_b4_train_workflow_dual_v1），
     // 只认旧暂存工作流文件名；按当时的名字登记必需运行。
-    staged = await d.joinAndStage(holder, subject, { workflowOf: platform => platform === 'linux'
+    staged = await d.joinAndStage(holder, subject, { stagingRef: 'refs/heads/clued-train/staging', workflowOf: platform => platform === 'linux'
       ? '.github/workflows/clued-required-tests.yml' : '.github/workflows/clued-required-tests-windows.yml' });
     assert.ok(staged.batchId);
   });

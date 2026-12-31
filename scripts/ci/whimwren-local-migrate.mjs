@@ -9,7 +9,7 @@
 // statements and sent them down an extended-protocol pipeline with no transaction block, so a file production
 // accepts could fail locally (a top-level LOCK TABLE: SQLSTATE 25P01) and a file production refuses could pass
 // locally (transaction control). `supabase start` therefore applies no migration ([db.migrations] enabled = false
-// in apps/clued-cloud/supabase/config.toml); this script applies every file `supabase start` left out:
+// in apps/whimwren-cloud/supabase/config.toml); this script applies every file `supabase start` left out:
 //   - files after the release baseline: migrate mode (MIGRATE_MODE_SQL, the text the drift check and the database
 //     tests replay with);
 //   - files up to the baseline (history, applied before migrate mode existed): the file's text in one simple
@@ -26,7 +26,6 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cloudAppPath } from './cloud-app.mjs';
 
-// Whimwren 改名 B5-T1 过渡：云端应用的两个模块从实际存在的应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
 const cloudScript = (name) => import(pathToFileURL(cloudAppPath(fileURLToPath(new URL('../..', import.meta.url)), 'scripts', name)).href);
 const { MIGRATE_MODE_SQL } = await cloudScript('production-schema-drift.mjs');
 const { MIGRATION_FILENAME, appDirectory, fileVersion, migrationsDirectory, readHistoricalThrough, readSqlDirectory,
@@ -90,7 +89,7 @@ export async function applyChain(client, { migrations, historicalThrough, log = 
     await client.query('begin');
     try {
       if (step.mode === 'migrate') {
-        await client.query("select set_config('clued.migration_text', $1, true)", [step.text]);
+        await client.query("select set_config('whimwren.migration_text', $1, true)", [step.text]);
         await client.query(MIGRATE_MODE_SQL);
       } else {
         await client.query(step.text);

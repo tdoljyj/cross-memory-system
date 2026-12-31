@@ -809,7 +809,7 @@ function Assert-DrillServerReady($KitInfo, $Package) {
 # (none: nothing is asked of anyone), the sync script there (a checkout without it cannot sync), production's list from the newest
 # successful release run on main (drill-server-check.mjs --production-list), then the sync script with the list, the Release's
 # first-install kit (its record.scope: the project the drill's token is issued for) and drill-server.json (the pooler host) as arguments
-# and the password on its standard input only. Its last line is its result (clued.drill-test-sync.result/1). Anything but in-sync stops
+# and the password on its standard input only. Its last line is its result (whimwren.drill-test-sync.result/1). Anything but in-sync stops
 # here with the script's code (DRILL_SERVER_DATABASE_CREDENTIAL_REFUSED, DRILL_SERVER_DIVERGED, DRILL_SERVER_SYNC_FAILED:<file or stage>,
 # DRILL_SERVER_SYNC_TOOL_MISSING, DRILL_SERVER_UNREACHABLE, DRILL_SERVER_POOLER_HOST_NOT_SET, ...); stale (the test project holds rows the
 # newest production list does not: written past the sync) is DRILL_SERVER_DIVERGED:stale. Nothing the script prints is shown with the
@@ -833,7 +833,7 @@ function Sync-DrillServer([string]$From, [string]$Version, [switch]$Rebuild) {
   $result = $null
   if ($last.Count -eq 1) { try { $result = (& $clean $last[0]) | ConvertFrom-Json } catch { $result = $null } }
   $why = { param($t) $c = & $clean $t; $c.Substring(0, [Math]::Min(1500, $c.Length)) }
-  if ($null -eq $result -or [string](Get-Prop $result 'contract') -cne 'clued.drill-test-sync.result/1') {
+  if ($null -eq $result -or [string](Get-Prop $result 'contract') -cne 'whimwren.drill-test-sync.result/1') {
     throw (New-DrillError 'DRILL_SERVER_SYNC_FAILED' "no-result (exit $($run.exit)): $(& $why $run.stderr)")
   }
   $state = [string](Get-Prop $result 'state')

@@ -97,7 +97,7 @@ const INSTALL = '20261119130000_release_door_db_identity_v1.sql';
 const RETIRE = '20261211120000_binding_role_release_door_retire_v1.sql';
 const REPOSITORY = 'tdoljyj/cross-memory-system';
 const commit = (c) => `repo:${REPOSITORY}/${c.repeat(40)}`;
-const migrationFile = (c, name = INSTALL) => `${commit(c)}/apps/clued-cloud/supabase/migrations/${name}`;
+const migrationFile = (c, name = INSTALL) => `${commit(c)}/apps/whimwren-cloud/supabase/migrations/${name}`;
 const PROTECTED_ROLES = ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'];
 
 test('owner grants: the release door is the database login, consumes by action and commit and opens a request otherwise',

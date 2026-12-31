@@ -159,7 +159,7 @@ test('v 版本走完整链路：登记、接受门、Owner 授权、封存；前
     const migrationsSha256 = sha('recorded migration tree');
     const checkedAt = (await dbValue(admin, "select clock_timestamp()-interval '1 minute' v")).getTime();
     const record = (candidate, previous) => dbValue(admin, 'select whimwren_private.fleet_previous_interface_record_v1($1) v', [{
-      contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate: { repository: repo, commit: candidate.commit },
+      contract: 'whimwren.fleet-previous-interface.v1', status: 'PASS', candidate: { repository: repo, commit: candidate.commit },
       previous, migrationsSha256, workflowCommit: candidate.commit, runId: '4321', checkedAt }]);
     const sealByKey = async ({ input, registry, sealInput }) =>
       sealInput({ ...input, snapshotToken: (await registry()).snapshotToken, migrationsSha256 });

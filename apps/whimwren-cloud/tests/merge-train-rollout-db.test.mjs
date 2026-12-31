@@ -238,7 +238,9 @@ export async function drill(t, { through, activateExecution = true } = {}) {
   let staging = 0;
   async function stage(node, subjects, { baseSha = sha('base'),
     // B4 批三 PR-α（双认）：登记时发哪个暂存工作流文件名可换；expectRejected 时不逐条断言 committed，由调用方按平台核对拒/收。
-    workflowOf = (platform) => TRAIN_STAGING_WORKFLOWS[platform], expectRejected = false } = {}) {
+    workflowOf = (platform) => TRAIN_STAGING_WORKFLOWS[platform], expectRejected = false,
+    // 截到旧迁移的历史库只认当时的暂存引用名，由调用方给。
+    stagingRef = 'refs/heads/whimwren-train/staging' } = {}) {
     const list = [subjects].flat(), k = staging++;
     const testSha = sha(`test of ${list.map(item => item.head_sha).join('+')}${baseSha === sha('base') ? '' : ` on ${baseSha}`}`);
     const members = list.map(item => ({ pr: item.pr, headSha: item.head_sha, claimId: item.claim_id,
@@ -257,7 +259,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.equal((await command(node, 'staging_send', handle)).stagingState, 'sent');
     const runs = ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: i + 10 + 100 * k,
       checkName: `fixture-${platform}`, checkRunId: i + 1000 + 100 * k, appId: 15368, actorId: 501, attempt: 1,
-      event: 'push', ref: 'refs/heads/clued-train/staging', workflow: workflowOf(platform) }));
+      event: 'push', ref: stagingRef, workflow: workflowOf(platform) }));
     const observation = await github.write('staging ref', () => {
       for (const run of runs) github.count('requiredRuns', run, node.id);
       return { testSha, generationRefOid, evidence_digest: digest(JSON.stringify(runs)) };
