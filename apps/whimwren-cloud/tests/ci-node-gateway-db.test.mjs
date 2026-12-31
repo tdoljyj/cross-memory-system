@@ -10,7 +10,7 @@ import { fromLegacy } from './legacy-name-fixture.mjs';
 
 // Unified scheduling 2B end to end: real P-256 node keys sign commands, the real
 // Worker handler (ci-node-gateway-v1.ts, bundled) verifies them and calls the
-// real gateway RPCs on the full migration chain as clued_worker_gateway.
+// real gateway RPCs on the full migration chain as whimwren_worker_gateway.
 // raw-binding-grants: every Binding inserted here is inserted after schedulingFixture(), which calls
 // allowRawTestBindings before returning, so the test-only trigger grants it.
 
@@ -109,10 +109,10 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
       }
       for (const fn of ['ci_node_qualify_v1(uuid,uuid,uuid,jsonb,text)', 'ci_green_mirror_append_v1(uuid,uuid,uuid,jsonb,text,text)',
         'ci_node_list_refresh_v1(uuid,uuid,uuid,text)', 'ci_job_renew_v2(uuid,uuid,uuid,uuid,bigint,bigint,bigint,text)', 'ci_gateway_node_v1(text,uuid)'])
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await sql(`select has_function_privilege($1,'whimwren_private.${fn}','execute') x`, [role])).x, false, fn + ' ' + role);
       for (const table of ['ci_node_lists_v1', 'ci_node_commands_v1', 'ci_green_mirror_v1'])
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await sql(`select has_table_privilege($1,'whimwren_private.${table}','select') x`, [role])).x, false, table + ' ' + role);
       assert.equal(await sql("select to_regprocedure('whimwren_private.ci_gateway_patch_v1(text,text,text)') p").then(r => r.p), null);
     });

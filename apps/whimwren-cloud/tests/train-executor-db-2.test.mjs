@@ -324,7 +324,7 @@ test('庚′ B＋D：用途为常驻节点或未指明的连接记账、问 pend
   assert.deepEqual(await flakyRows(d), { runs: [], events: 0 });
   const { present } = await d.one(d.admin, 'select to_regprocedure($1) is not null present', [FLAKY_EXECUTOR]);
   assert.equal(present, true, `${FLAKY_EXECUTOR} 不存在`);
-  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+  for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
     const { f } = await d.one(d.admin, `select has_function_privilege($1,$2,'EXECUTE') f`, [role, FLAKY_EXECUTOR]);
     assert.equal(f, false, `${role} 能执行 ${FLAKY_EXECUTOR}`);
     const client = await d.db.connect(role);

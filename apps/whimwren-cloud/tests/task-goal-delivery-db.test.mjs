@@ -92,9 +92,9 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
             // optional gateway absent, then restore its real grants on rollback.
             await admin.query('begin');
             try {
-              await admin.query('drop owned by clued_worker_gateway; drop role clued_worker_gateway');
+              await admin.query('drop owned by whimwren_worker_gateway; drop role whimwren_worker_gateway');
               await admin.query(bytes.toString('utf8'));
-              assert.equal((await admin.query("select exists(select 1 from pg_roles where rolname='clued_worker_gateway') v")).rows[0].v, false);
+              assert.equal((await admin.query("select exists(select 1 from pg_roles where rolname='whimwren_worker_gateway') v")).rows[0].v, false);
               for (const table of ['task_goal_delivery_acceptances_v1', 'task_goal_delivery_completion_admissions_v1']) {
                 assert.equal((await admin.query('select relrowsecurity from pg_class where oid=$1::regclass', ['whimwren_private.' + table])).rows[0].relrowsecurity, true);
                 for (const role of ['anon', 'authenticated', 'service_role']) assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE') v", [role, 'whimwren_private.' + table])).rows[0].v, false);
@@ -461,7 +461,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       assert.equal(candidates.length, 30);
       assert.ok(!candidates.some((x) => [foreign.job, crossProject.job].includes(x.job_id)));
       assert.deepEqual(Object.keys(candidates[0]).sort(), ['job_id', 'label', 'path', 'state']);
-      for (const role of ['anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'service_role', 'whimwren_worker_gateway']) {
         const denied = await connect(role);
         await assert.rejects(() => call({ action: 'read', id }, denied), /permission denied/);
       }
@@ -854,12 +854,12 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       for (const table of ['task_goal_delivery_acceptances_v1', 'task_goal_delivery_completion_admissions_v1']) {
         const row = (await admin.query("select relrowsecurity from pg_class where oid=$1::regclass", ['whimwren_private.' + table])).rows[0];
         assert.equal(row.relrowsecurity, true);
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
           assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE') v", [role, 'whimwren_private.' + table])).rows[0].v, false);
         }
       }
       const functions = (await admin.query("select oid::regprocedure::text signature from pg_proc where pronamespace='whimwren_private'::regnamespace and proname like 'task_goal_delivery_%'")).rows;
-      for (const { signature } of functions) for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const { signature } of functions) for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'EXECUTE') v", [role, signature])).rows[0].v, false, role + ' ' + signature);
       }
       const definition = (await admin.query("select pg_get_functiondef('whimwren_private.record_mutation_core(uuid,uuid,jsonb,text)'::regprocedure) d")).rows[0].d;

@@ -112,7 +112,7 @@ test('unified scheduling 2A: duty holder, equivalence of every routed entry poin
       assert.deepEqual(using(/merge_slot_admits_v1\s*\(/),ALLOWED.mergeSlot.sort());
       assert.match((await one("select prosrc from pg_proc where proname='merge_slot_admits_v1'")).prosrc,/ci_duty_admits_v1\(p_binding\.user_id,p_binding\.id,'duty_merge_slot'\)/);
       assert.equal((await q("select 1 from pg_proc where proname='ci_duty_patch_v1'")).length,0);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
         const c=await f.connect(role);
         await assert.rejects(()=>c.query('select whimwren_private.ci_duty_holder_v1($1,null)',[user]),/permission denied/);
         await assert.rejects(()=>c.query("select whimwren_private.ci_duty_admits_v1($1,$1,'duty_role',null)",[user]),/permission denied/);

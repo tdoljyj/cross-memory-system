@@ -14,14 +14,14 @@ test('stage1 scheduling: real PostgreSQL full migration chain and isolated autho
       const rows=(await admin.query(`select relname,relrowsecurity from pg_class where relnamespace='whimwren_private'::regnamespace and relkind='r' and relname=any($1)`,
         [['ci_nodes_v1','ci_jobs_v1','ci_job_leases_v1','ci_publish_keys_v1','ci_exec_keys_v1','ci_green_ledger_v1','ci_quota_counters_v1','ci_train_lease_v1','ci_train_front_v1','ci_nonce_ledger_v1','ci_result_index_v1','ci_sealed_drop_v1']])).rows;
       assert.equal(rows.length,12);assert.ok(rows.every(r=>r.relrowsecurity));await assertGatewayCloseoutBoundary(admin);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
         const c=await f.connect(role);await assert.rejects(()=>c.query('select * from whimwren_private.ci_nodes_v1'),/permission denied/);
         await assert.rejects(()=>c.query("select whimwren_private.ci_node_dispatch_v1('{}')"),/permission denied/);
       }
       assert.equal((await sql("select whimwren_private.ci_node_dispatch_v1('{}')v")).v.error_code,'SIGNATURE_GATEWAY_NOT_ACTIVATED');
       // 按函数签名逐项核对 Native、Worker 网关和匿名 CI 调用权限。
       const catalog=(await admin.query(`select p.oid::regprocedure::text s,has_function_privilege('authenticated',p.oid,'execute') a,
-        has_function_privilege('anon',p.oid,'execute') x,has_function_privilege('clued_worker_gateway',p.oid,'execute') g
+        has_function_privilege('anon',p.oid,'execute') x,has_function_privilege('whimwren_worker_gateway',p.oid,'execute') g
         from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'whimwren\\_ci\\_%' order by 1`)).rows;
       const native={a:true,x:false,g:false},gateway={a:false,x:false,g:true};
       // Added since: 20261119033000 (connection renew, gateway only), 20261130160000 (flaky quarantine, anon),

@@ -62,10 +62,10 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
     await invited.query('set role authenticated'); await invited.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)", [V, JSON.stringify({ sub: V })]);
     // The full migration set above supplies the actual C1 role and exact RPC grants.
     // Enter it through authenticator, as PostgREST does, without superuser privileges.
-    await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
-    await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
+    await gateway.query('set session authorization authenticator; set role whimwren_worker_gateway');
+    await gateway.query(`select set_config('request.jwt.claims','{"role":"whimwren_worker_gateway"}',false)`);
     assert.deepEqual((await gateway.query('select session_user, current_user')).rows[0],
-      { session_user: 'authenticator', current_user: 'clued_worker_gateway' });
+      { session_user: 'authenticator', current_user: 'whimwren_worker_gateway' });
     const context = (await human.query("select public.whimwren_development_owner_v14($1) value", [{ op: 'context_create', name: 'Integration development', project_id: P, environment: 'test', idempotency_key: crypto.randomUUID() }])).rows[0].value.result.id;
     const gatewayToken = 'synthetic-authorization-e2e-worker-gateway';
     const env = { WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken, OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: issuer, SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key', PROJECT_VIEWS_V2: 'true', WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true' };

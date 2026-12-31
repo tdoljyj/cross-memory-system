@@ -53,7 +53,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
     database.fixturePid = (await database.query("select pg_backend_pid() pid")).rows[0].pid;
     return database;
   };
-  const native = await connect("authenticated"), caller = await connect(handoverOnly?"clued_worker_gateway":"anon"), competing = await connect("anon"), operator = await connect();
+  const native = await connect("authenticated"), caller = await connect(handoverOnly?"whimwren_worker_gateway":"anon"), competing = await connect("anon"), operator = await connect();
   if(handoverOnly)await setWorkerGatewayCaller(caller);
   await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, user]);
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",

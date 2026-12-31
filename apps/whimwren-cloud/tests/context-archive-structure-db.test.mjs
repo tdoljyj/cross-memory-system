@@ -241,7 +241,7 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
       const table = await one(`select c.relrowsecurity rls, (select count(*)::int from pg_policy p where p.polrelid=c.oid) policies
         from pg_class c where c.oid=$1::regclass`, [BATCHES]);
       assert.deepEqual(table, { rls: true, policies: 0 });
-      for (const role of ['public', 'anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['public', 'anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         const held = await all(`select privilege_type from information_schema.role_table_grants
           where table_schema='whimwren_private' and table_name='context_archive_batches_v1' and grantee=$1`, [role === 'public' ? 'PUBLIC' : role]);
         assert.deepEqual(held, [], `${role} holds nothing on the archive index`);

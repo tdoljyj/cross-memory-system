@@ -252,6 +252,8 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
       if (name === CV1_STOP) await testCredentialsToCv2(admin, [token]);
       await apply(admin, name);
     }
+    // The later migrations replace the gateway role, so the caller takes it again.
+    await setWorkerGatewayCaller(gateway);
 
     await t.test('the texts survive the migration and the writes made while it ran', async () => {
       assert.ok(names.includes(MIGRATION));
@@ -416,6 +418,8 @@ test('a large account beside a small one: every search of one connection scans i
       if (name === CV1_STOP) await testCredentialsToCv2(admin, accounts.map((account) => account.token));
       await apply(admin, name);
     }
+    // The later migrations replace the gateway role, so the caller takes it again.
+    await setWorkerGatewayCaller(gateway);
     await admin.query('analyze');
     const toast = (await admin.query(`select pg_relation_size(reltoastrelid)::int n from pg_class
       where oid='whimwren_private.search_text_record_part_v1'::regclass`)).rows[0].n;
