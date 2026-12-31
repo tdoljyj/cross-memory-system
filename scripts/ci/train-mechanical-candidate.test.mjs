@@ -240,3 +240,10 @@ test('versions compare by number', () => {
   assert.equal(compareVersions('1.0.10', '1.0.9'), 1);
   assert.equal(compareVersions('80', '80.0'), 0);
 });
+
+test('the command line refuses to run without --main', () => {
+  const script = path.join(REAL, 'scripts/ci/train-mechanical-candidate.mjs');
+  for (const mode of ['build', 'verify'])
+    assert.throws(() => execFileSync(process.execPath, [script, mode, '--previous', 'a'.repeat(40), '--head', 'b'.repeat(40)],
+      { stdio: 'pipe' }), error => error.status === 2);
+});

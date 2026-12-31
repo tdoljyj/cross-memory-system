@@ -39,9 +39,16 @@ plugin, or the limit.
 
 ## 3. Rollout
 
-`config/whimwren-train-mechanical.json` holds `mode`: `off`, `log` or `on`. A missing or unreadable file is `off`. In
-`log` the train builds and checks the candidate, writes down what it would do, and still evicts. It is turned `on` by
-its own pull request after the recorded outcomes agree with what people did.
+`config/whimwren-train-mechanical.json` holds `mode`: `off`, `log` or `on`. A missing or unreadable file is `off`.
+
+In `log` the train still evicts. For an evicted pull request with a textual conflict or a number collision the tick
+dispatches `.github/workflows/whimwren-train-mechanical.yml` once per head and previous step. That run has read access
+only; it builds and checks the candidate and writes what it would do to its own log. It creates no step commit and
+moves no ref.
+
+`on` is not wired: the train behaves as in `log`. The step commit of §2 lands with its own pull request, after the
+recorded outcomes agree with what people did. That pull request runs `build` and `verify` in separate jobs, because in
+one job the release scripts of the pull request could alter the recorded line.
 
 ## 4. Changes to v0.4
 

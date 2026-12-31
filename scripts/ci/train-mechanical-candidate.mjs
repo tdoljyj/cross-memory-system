@@ -10,6 +10,7 @@ import path from 'node:path';
 import { POLICY, parseMechanicalPolicy, isMechanicalPath, isMarkerPath, markerPatterns, markerOnlyDiff }
   from './component-version-integration-policy.mjs';
 import { POLICY_PATH as ADMISSION, loadPolicy, layerOf } from './merge-admission-policy.mjs';
+import { mechanicalNotice } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
 
 const MANIFEST = 'config/whimwren-components.json';
 const SHA = /^[0-9a-f]{40}$/;
@@ -337,10 +338,17 @@ export function buildCandidate(root, { previous, head, main, python = 'python3' 
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
+// --main is never defaulted: with --previous in its place, an earlier batch member's release scripts would run as main's.
+function usage() {
+  console.error('usage: train-mechanical-candidate.mjs build|verify --previous SHA --head SHA --main SHA [--root DIR] [--out FILE] [--candidate FILE] [--pr N]');
+  process.exit(2);
+}
+
 if (import.meta.main) {
   const [mode, ...rest] = process.argv.slice(2);
   const arg = name => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
   const root = arg('root') ?? '.', input = { previous: arg('previous'), head: arg('head'), main: arg('main'), ...(arg('python') ? { python: arg('python') } : {}) };
+  if (!input.main) usage();
   let out;
   if (mode === 'build') out = buildCandidate(root, input);
   else if (mode === 'verify') {
@@ -350,10 +358,8 @@ if (import.meta.main) {
     } catch { /* unreadable is refused below */ }
     out = candidate?.ok ? verifyCandidate(root, { ...input, entries: candidate.entries })
       : { ok: false, reason: String(candidate?.reason ?? 'result_invalid'), files: [] };
-  } else {
-    console.error('usage: train-mechanical-candidate.mjs build|verify --previous SHA --head SHA [--main SHA] [--root DIR] [--out FILE] [--candidate FILE]');
-    process.exit(2);
-  }
+  } else usage();
+  if (mode === 'verify' && arg('pr')) console.log(mechanicalNotice({ pr: Number(arg('pr')), headSha: input.head, previousSha: input.previous, outcome: out }));
   if (arg('out')) fs.writeFileSync(arg('out'), JSON.stringify(out));
   else process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
 }

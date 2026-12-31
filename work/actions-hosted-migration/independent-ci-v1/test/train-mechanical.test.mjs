@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseMechanicalTrainConfig, planMechanical, mechanicalNotice, MECHANICAL_CONFIG }
+import { parseMechanicalTrainConfig, planMechanical, mechanicalNotice, MECHANICAL_CONFIG,
+  MECHANICAL_WORKFLOW, mechanicalCandidates, mechanicalDispatches, mechanicalRunName }
   from '../src/independent-control-checks-v2/train-mechanical.mjs';
 
 const root = new URL('../../../../', import.meta.url);
@@ -34,4 +35,40 @@ test('the recorded line says what would have happened', () => {
     outcome: { ok: true, files: ['x'], pluginVersion: '1.0.14' } });
   const value = JSON.parse(line.slice(line.indexOf('{')));
   assert.deepEqual([value.pr, value.would, value.version], [2172, 'auto', '1.0.14']);
+});
+
+const head = 'a'.repeat(40), main = 'b'.repeat(40), step = 'c'.repeat(40);
+const cleanup = (over = {}) => ({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', base: main, files: [], blocked: null,
+  batch: { members: [{ pr: 2172, headSha: head }] }, ...over });
+
+test('candidates: a conflict or a failed landing check of one member; a later member is built on the step before it', () => {
+  assert.deepEqual(mechanicalCandidates([cleanup()]), [{ pr: 2172, head, main, previous: main, trigger: 'conflict' }]);
+  assert.deepEqual(mechanicalCandidates([cleanup({ reason: 'TRAIN_LANDING_CHECK_FAILED' })]).map(c => c.trigger), ['version_collision']);
+  assert.equal(mechanicalCandidates([cleanup()], new Map([[head, step]]))[0].previous, step);
+});
+
+test('candidates: protected files, other reasons, several members and missing commits stay with a person', () => {
+  const two = { members: [{ pr: 1, headSha: head }, { pr: 2, headSha: step }] };
+  for (const event of [cleanup({ files: ['.github/workflows/x.yml'] }), cleanup({ reason: 'OWNER_REVIEW_REQUIRED' }),
+    cleanup({ batch: two }), cleanup({ base: null }), { kind: 'bisected' }])
+    assert.deepEqual(mechanicalCandidates([event]), [], JSON.stringify(event));
+});
+
+test('dispatches: a run already named is not sent again, the limit counts runs, unreadable runs send nothing', () => {
+  const candidates = mechanicalCandidates([cleanup()]);
+  const run = titles => mechanicalDispatches({ config: config('log'), candidates, titles }).map(c => [c.run, c.reason]);
+  assert.deepEqual(run([]), [[true, 'conflict']]);
+  assert.deepEqual(run([mechanicalRunName(candidates[0])]), [[false, 'already_dispatched']]);
+  assert.deepEqual(run([1, 2, 3].map(n => `train-mechanical #2172 ${n}`)), [[false, 'attempt_limit']]);
+  assert.deepEqual(run(null), [[false, 'attempts_unknown']]);
+});
+
+test('the trial workflow runs pull request scripts with no secret and no write permission, and names its runs for the count', () => {
+  const text = fs.readFileSync(new URL(`.github/workflows/${MECHANICAL_WORKFLOW}`, root), 'utf8');
+  assert.doesNotMatch(text, /secrets\.|: write\b|pull_request/);
+  assert.match(text, /persist-credentials: false/);
+  assert.match(text, /if: github\.ref == 'refs\/heads\/main'/);
+  const name = /^run-name: '(.*)'$/m.exec(text)[1].replace(/\$\{\{ inputs\.(\w+) \}\}/g, (_, key) => key);
+  assert.equal(name, mechanicalRunName({ pr: 'pr', head: 'head', previous: 'previous' }));
+  assert.equal(text.match(/GH_TOKEN:/g).length, 1, 'the token is in the fetch step only');
 });

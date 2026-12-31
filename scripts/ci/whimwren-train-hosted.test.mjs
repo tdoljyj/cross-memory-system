@@ -633,3 +633,45 @@ test('上车门的准入检查只认 whimwren-admission-verified；触发名单�
   assert.match(verdict([admission(1, 'other-admission-verified')]).lines[0], /缺失/);
   assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes('whimwren-work-admission'));
 });
+
+// 任务 12758e2a（ComponentVersioning v0.5 §2）：撞车退回时另派一次只记录的试算；退回本身不变。
+async function mechanicalBeat({ mechanical, titles = [] }) {
+  const [a] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a] });
+  const read = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => ({ ...await read(pr), ...(pr === a.pr ? { mergeable: false } : {}) });
+  const posts = [], lines = [];
+  const actions = {
+    ...w.flakyActions,
+    async getJson(route) {
+      if (route.startsWith('/actions/workflows/whimwren-train-mechanical.yml/runs'))
+        return { workflow_runs: titles.map(display_title => ({ display_title })) };
+      return w.flakyActions.getJson(route);
+    },
+    async post(route, body) { posts.push({ route, body }); return { status: 204 }; },
+  };
+  const rpc = async (name, input) => (input.action === 'ci_flaky_pending' ? { status: 'ok', pending: [] } : w.server(input.command));
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  await hostedEntry.hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
+    clock, executorAppId: EXECUTOR, actions, rpc, repository: REPO, log: line => lines.push(String(line)), env: {}, mechanical });
+  return { w, a, lines, dispatches: posts.filter(p => p.route.endsWith('/dispatches')) };
+}
+
+test('撞车退回（log 档）：照旧退回，另派一次试算，输入是该 PR、它的 head 和当时的 base', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, a, lines, dispatches } = await mechanicalBeat({ mechanical: { mode: 'log', maxAttemptsPerPr: 3 } });
+  assert.ok(w.effects.returned.includes(a.pr), JSON.stringify(w.effects));
+  assert.equal(dispatches.length, 1, lines.join('\n'));
+  assert.equal(dispatches[0].body.ref, 'main');
+  const { inputs } = dispatches[0].body;
+  assert.deepEqual([inputs.pr, inputs.head, inputs.previous], [String(a.pr), a.headSha, inputs.main]);
+  assert.match(inputs.main, /^[0-9a-f]{40}$/);
+});
+
+test('撞车退回：开关关、没配置、次数到上限都不派', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const full = ['1', '2', '3'].map(n => `train-mechanical #${MEMBERS[0].pr} ${n}`);
+  for (const input of [{ mechanical: null }, { mechanical: { mode: 'off', maxAttemptsPerPr: 3 } },
+    { mechanical: { mode: 'log', maxAttemptsPerPr: 3 }, titles: full }])
+    assert.equal((await mechanicalBeat(input)).dispatches.length, 0, JSON.stringify(input));
+});
