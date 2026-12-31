@@ -65,6 +65,8 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
       // E: 原值就是 S 时只差代次那一条更新，照常发；否则 S 已在暂存上就不重发暂存。
       && (result.refs.stagingSha !== batch.testSha || original.stagingBeforeOid === batch.testSha)) {
       const sent = await call('staging_send', handle(batch));
+      // 674630b7：成员认领失效时服务端拒发送；交给调用方整批作废，不能无声返回。
+      if (sent.status === 'rejected' && sent.error_code === 'ci_work_lease_stale') return { membersStale: true };
       if (sent.stagingState === 'sent') {
         result = await publishTrainStaging({ intent, port: landing, readRefs, send: true, clock });
         // F: 发出后读回未生效：抛 TRAIN_STAGING_UNCONFIRMED:<GitHub 首条错误类型或 ref_mismatch>。
@@ -146,8 +148,9 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
         const successorRefOid = await marker(batch, refs.generationRefOid, effectId, 'stage');
         batch = await call('staging_prepare', { ...handle(batch), generationRefOid: refs.generationRefOid,
           stagingBeforeOid: refs.stagingSha, successorRefOid, stagingRef });
+        if (batch.status === 'rejected' && batch.error_code === 'ci_work_lease_stale') return { membersStale: true };
       }
-      await settleStage(batch);
+      return settleStage(batch);
     },
     async reconcileBatch(batch) {
       if (!landing) return;
