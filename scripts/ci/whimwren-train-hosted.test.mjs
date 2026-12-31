@@ -666,11 +666,12 @@ test('撞车退回（log 档）：照旧退回，另派一次试算，输入是�
   const { inputs } = dispatches[0].body;
   assert.deepEqual([inputs.pr, inputs.head, inputs.previous], [String(a.pr), a.headSha, inputs.main]);
   assert.match(inputs.main, /^[0-9a-f]{40}$/);
+  assert.equal(inputs.trigger, 'conflict');
 });
 
 test('撞车退回：开关关、没配置、次数到上限都不派', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const full = ['1', '2', '3'].map(n => `train-mechanical #${MEMBERS[0].pr} ${n}`);
+  const full = ['1', '2', '3'].map(n => `train-mechanical #${MEMBERS[0].pr} ${n} conflict`);
   for (const input of [{ mechanical: null }, { mechanical: { mode: 'off', maxAttemptsPerPr: 3 } },
     { mechanical: { mode: 'log', maxAttemptsPerPr: 3 }, titles: full }])
     assert.equal((await mechanicalBeat(input)).dispatches.length, 0, JSON.stringify(input));

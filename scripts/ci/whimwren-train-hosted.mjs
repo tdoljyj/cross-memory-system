@@ -622,10 +622,10 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   } finally {
     // 任务 889bc340：各步那一行拍末合成恰好一条 notice（经 API 的 check-run annotations 读得到）。辅助：出错只跳过。
     try { const notice = beatNotice(beatLines); if (notice) log(notice); } catch { /* 只是显示 */ }
-    await dispatchMechanical({ actions, config: mechanical, events: [...observed.events, ...returnEvents(observed, mechanicalReturns)],
-      conflictBases, log });
     await hostedRequeue({ actions, rpc, repository, log });
     await hostedGateRerun({ actions, log, clock });
+    await dispatchMechanical({ actions, config: mechanical, events: [...observed.events, ...returnEvents(observed, mechanicalReturns)],
+      conflictBases, log });
     if (event === 'schedule' && progressed.length)
       log(JSON.stringify({ schedule_progress: '本该触发的事件缺了', actions: [...new Set(progressed)] }));
   }
@@ -662,11 +662,12 @@ async function dispatchMechanical({ actions, config, events, conflictBases, log 
     const candidates = mechanicalCandidates(events, conflictBases);
     if (!candidates.length) return;
     const route = `/actions/workflows/${MECHANICAL_WORKFLOW}`;
-    const read = await actions.getJson(`${route}/runs?per_page=100`);
+    const limit = () => ({ signal: AbortSignal.timeout(10_000) });
+    const read = await actions.getJson(`${route}/runs?per_page=100`, limit());
     const titles = Array.isArray(read?.workflow_runs) ? read.workflow_runs.map(run => run?.display_title) : null;
     for (const c of mechanicalDispatches({ config, candidates, titles })) {
       const response = c.run ? await actions.post(`${route}/dispatches`,
-        { ref: 'main', inputs: { pr: String(c.pr), head: c.head, previous: c.previous, main: c.main } }) : null;
+        { ref: 'main', inputs: { pr: String(c.pr), head: c.head, previous: c.previous, main: c.main, trigger: c.trigger } }, limit()) : null;
       log(JSON.stringify({ train_mechanical: { pr: c.pr, head: c.head, previous: c.previous, reason: c.reason,
         dispatched: response ? response.status : null } }));
     }
@@ -1107,12 +1108,12 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
     return response;
   };
   return Object.freeze({
-    async getJson(route) { return (await request(route)).json(); },
+    async getJson(route, { signal } = {}) { return (await request(route, signal ? { signal } : {})).json(); },
     async download(route) { return Buffer.from(await (await request(route, { redirect: 'follow' })).arrayBuffer()); },
-    async post(route, body) {
+    async post(route, body, { signal } = {}) {
       if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
       const response = await fetchImpl(`${root}${route}`, { method: 'POST', headers,
-        ...(body ? { body: JSON.stringify(body) } : {}) });
+        ...(body ? { body: JSON.stringify(body) } : {}), ...(signal ? { signal } : {}) });
       return response;
     },
   });

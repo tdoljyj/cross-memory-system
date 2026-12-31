@@ -236,6 +236,32 @@ test('a plugin copy that is not its source is refused', t => {
   assert.deepEqual([result.reason, result.files], ['copy_differs', [copy]]);
 });
 
+test('a failed landing check that is no number collision is not built', t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2'), head = repo.commit(main, { 'src/code.txt': 'mine\n' });
+  const result = buildCandidate(repo.root, { previous: main, head, python: node, trigger: 'version_collision' });
+  assert.deepEqual([result.ok, result.reason], [false, 'not_a_collision']);
+});
+
+test('a symlink or submodule entry the pull request brings is refused before anything is checked out', t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2');
+  const outside = path.join(repo.root, '..', `${path.basename(repo.root)}-escaped`);
+  t.after(() => fs.rmSync(outside, { force: true }));
+  for (const [mode, file] of [['120000', 'gen/versions.txt'], ['160000', 'plugin/sub']]) {
+    repo.git('checkout', '-q', '-f', '--detach', repo.pr('two', '1.0.2'));
+    const oid = mode === '160000' ? repo.base
+      : execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo.root, input: outside, encoding: 'utf8' }).trim();
+    repo.git('update-index', '--add', '--cacheinfo', `${mode},${oid},${file}`);
+    repo.git('commit', '-q', '-m', 'link');
+    const head = repo.git('rev-parse', 'HEAD');
+    const built = buildCandidate(repo.root, { previous: main, head, python: node });
+    assert.deepEqual([built.reason, built.files], ['link_in_tree', [file]]);
+    assert.equal(verifyCandidate(repo.root, { previous: main, head, entries: [] }).reason, 'link_in_tree');
+  }
+  assert.equal(fs.existsSync(outside), false);
+});
+
 test('versions compare by number', () => {
   assert.equal(compareVersions('1.0.10', '1.0.9'), 1);
   assert.equal(compareVersions('80', '80.0'), 0);

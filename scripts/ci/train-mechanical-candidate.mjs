@@ -15,6 +15,7 @@ import { mechanicalNotice } from '../../work/actions-hosted-migration/independen
 const MANIFEST = 'config/whimwren-components.json';
 const SHA = /^[0-9a-f]{40}$/;
 const MODES = ['100644', '100755'];
+const LINKS = ['120000', '160000'];
 const MAX_ENTRIES = 3000, MAX_BYTES = 8 * 1024 * 1024, MAX_TOTAL = 32 * 1024 * 1024;
 
 class Refused extends Error {
@@ -152,13 +153,18 @@ function inspect(root, dir, { previous, head, main = previous }) {
   const patterns = file => markerPatterns(manifest, file);
   const merged = plainMerge(root, previous, head);
   maps.plain = treeMap(root, merged.tree);
+  // A symlink or submodule entry that is not main's own would let main's release scripts write wherever it points.
+  const trusted = treeMap(root, main);
+  const links = [...new Set([maps.previous, maps.head, maps.plain].flatMap(map => [...map]
+    .filter(([p, e]) => LINKS.includes(e.mode) && !same(trusted.get(p), e)).map(([p]) => p)))].sort();
+  if (links.length) refuse('link_in_tree', links);
   const outside = merged.conflicted.filter(p => !isMechanicalPath(policy, p) && !isMarkerPath(policy, p));
   if (outside.length) refuse('code_conflict', outside);
   // A marker file is clean once the generated lines are ignored, on all three sides.
   const expected = new Map();
   const commands = released(components(root, maps.previous)).map(c => c.main_release_command);
   // Scripts changed by this pull request, or by an earlier batch member that is not on `main` yet, are not main's.
-  const changed = [...differing(maps.base, maps.head), ...differing(treeMap(root, main), maps.previous)];
+  const changed = [...differing(maps.base, maps.head), ...differing(trusted, maps.previous)];
   const chain = [...new Set(changed.filter(p => commands.some(c => releaseChain(c, p))))].sort();
   if (chain.length) refuse('release_chain_changed', chain);
   for (const file of merged.conflicted.filter(p => isMarkerPath(policy, p))) {
@@ -281,7 +287,10 @@ function run(cwd, command, env) {
 }
 
 // Commands of the previous step commit's manifest; `python` overrides the interpreter name (Windows has no python3).
-export function buildCandidate(root, { previous, head, main, python = 'python3' }) {
+export function buildCandidate(root, { previous, head, main, python = 'python3', trigger }) {
+  // A failed landing check can be any required check: only a number collision is something the release command mends.
+  if (trigger === 'version_collision' && !needsNumber(root, { previous, head }))
+    return { ok: false, previous, head, reason: 'not_a_collision', files: [] };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'train-mech-build-'));
   const tree = path.join(dir, 'candidate');
   try {
@@ -290,7 +299,7 @@ export function buildCandidate(root, { previous, head, main, python = 'python3' 
     // Python reads and writes compiled files here, never the `__pycache__` directories of the tree.
     const env = { ...cleanEnv(dir), PYTHONPYCACHEPREFIX: path.join(dir, 'pycache'), GIT_AUTHOR_NAME: 'train-mechanical', GIT_AUTHOR_EMAIL: 'train-mechanical@invalid',
       GIT_COMMITTER_NAME: 'train-mechanical', GIT_COMMITTER_EMAIL: 'train-mechanical@invalid' };
-    git(tree, ['config', 'core.autocrlf', 'false']);
+    git(tree, ['config', 'core.autocrlf', 'false']); git(tree, ['config', 'core.symlinks', 'false']);
     git(tree, ['checkout', '--quiet', '--detach', head]);
     // `git fetch origin main` of the release command must see exactly the previous step, and nothing newer.
     git(tree, ['update-ref', 'refs/heads/main', previous]);
@@ -340,14 +349,15 @@ export function buildCandidate(root, { previous, head, main, python = 'python3' 
 
 // --main is never defaulted: with --previous in its place, an earlier batch member's release scripts would run as main's.
 function usage() {
-  console.error('usage: train-mechanical-candidate.mjs build|verify --previous SHA --head SHA --main SHA [--root DIR] [--out FILE] [--candidate FILE] [--pr N]');
+  console.error('usage: train-mechanical-candidate.mjs build|verify --previous SHA --head SHA --main SHA [--trigger conflict|version_collision] [--root DIR] [--out FILE] [--candidate FILE] [--pr N]');
   process.exit(2);
 }
 
 if (import.meta.main) {
   const [mode, ...rest] = process.argv.slice(2);
   const arg = name => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
-  const root = arg('root') ?? '.', input = { previous: arg('previous'), head: arg('head'), main: arg('main'), ...(arg('python') ? { python: arg('python') } : {}) };
+  const root = arg('root') ?? '.', input = { previous: arg('previous'), head: arg('head'), main: arg('main'), ...(arg('python') ? { python: arg('python') } : {}),
+    ...(arg('trigger') ? { trigger: arg('trigger') } : {}) };
   if (!input.main) usage();
   let out;
   if (mode === 'build') out = buildCandidate(root, input);

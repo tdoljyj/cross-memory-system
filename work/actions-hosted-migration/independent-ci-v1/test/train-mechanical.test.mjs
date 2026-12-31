@@ -59,7 +59,8 @@ test('dispatches: a run already named is not sent again, the limit counts runs, 
   const run = titles => mechanicalDispatches({ config: config('log'), candidates, titles }).map(c => [c.run, c.reason]);
   assert.deepEqual(run([]), [[true, 'conflict']]);
   assert.deepEqual(run([mechanicalRunName(candidates[0])]), [[false, 'already_dispatched']]);
-  assert.deepEqual(run([1, 2, 3].map(n => `train-mechanical #2172 ${n}`)), [[false, 'attempt_limit']]);
+  assert.deepEqual(run([1, 2, 3].map(n => `train-mechanical #2172 ${n} conflict`)), [[false, 'attempt_limit']]);
+  assert.deepEqual(run([1, 2, 3].map(n => `train-mechanical #2172 ${n} version_collision`)), [[true, 'conflict']]);
   assert.deepEqual(run(null), [[false, 'attempts_unknown']]);
 });
 
@@ -69,6 +70,6 @@ test('the trial workflow runs pull request scripts with no secret and no write p
   assert.match(text, /persist-credentials: false/);
   assert.match(text, /if: github\.ref == 'refs\/heads\/main'/);
   const name = /^run-name: '(.*)'$/m.exec(text)[1].replace(/\$\{\{ inputs\.(\w+) \}\}/g, (_, key) => key);
-  assert.equal(name, mechanicalRunName({ pr: 'pr', head: 'head', previous: 'previous' }));
-  assert.equal(text.match(/GH_TOKEN:/g).length, 1, 'the token is in the fetch step only');
+  assert.equal(name, mechanicalRunName({ pr: 'pr', head: 'head', previous: 'previous', trigger: 'trigger' }));
+  assert.equal(text.match(/github\.token/g).length, 1, 'the token is in the fetch step only');
 });

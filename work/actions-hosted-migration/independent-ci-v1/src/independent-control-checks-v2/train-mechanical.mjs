@@ -17,7 +17,7 @@ export function parseMechanicalTrainConfig(text) {
 }
 
 // trigger: 'conflict' (git cannot merge) or 'version_collision' (merges, but the plugin keeps main's number).
-// attempts: how many times the train already finished this pull request, over all its heads.
+// attempts: how many times the train already started on this pull request for this trigger, over all its heads.
 // run: whether to build the candidate. act: whether its result may replace the eviction (only mode 'on').
 export function planMechanical({ config, trigger, attempts }) {
   if (config.mode === 'off') return { run: false, act: false, reason: 'off' };
@@ -38,7 +38,7 @@ export function mechanicalNotice({ pr, headSha, previousSha, outcome }) {
 export const MECHANICAL_WORKFLOW = 'whimwren-train-mechanical.yml';
 const SHA40 = /^[0-9a-f]{40}$/;
 const TRIGGER_OF = Object.freeze({ FRONT_NEEDS_MAIN_MERGE: 'conflict', TRAIN_LANDING_CHECK_FAILED: 'version_collision' });
-export const mechanicalRunName = ({ pr, head, previous }) => `train-mechanical #${pr} ${head} ${previous}`;
+export const mechanicalRunName = ({ pr, head, previous, trigger }) => `train-mechanical #${pr} ${head} ${previous} ${trigger}`;
 
 // events: the beat's accepted batch_cleanup events. A protected-file return names its files and stays with a person.
 // conflictBases: head -> the step commit that head failed to merge into (absent: the member conflicts with the base itself).
@@ -56,10 +56,11 @@ export function mechanicalCandidates(events, conflictBases = new Map()) {
 }
 
 // titles: the run names of the workflow's recent runs, which are the attempt count; null (unreadable) dispatches nothing.
+// The two triggers count apart: a failed landing check that was no collision must not use up the conflict attempts.
 export function mechanicalDispatches({ config, candidates, titles }) {
   const seen = Array.isArray(titles) ? [...titles] : null;
   return candidates.map(c => {
-    const attempts = seen ? seen.filter(t => String(t).startsWith(`train-mechanical #${c.pr} `)).length : undefined;
+    const attempts = seen ? seen.filter(t => String(t).startsWith(`train-mechanical #${c.pr} `) && String(t).endsWith(` ${c.trigger}`)).length : undefined;
     const name = mechanicalRunName(c);
     const plan = seen?.includes(name) ? { run: false, reason: 'already_dispatched' }
       : planMechanical({ config, trigger: c.trigger, attempts });

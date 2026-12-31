@@ -41,10 +41,12 @@ plugin, or the limit.
 
 `config/whimwren-train-mechanical.json` holds `mode`: `off`, `log` or `on`. A missing or unreadable file is `off`.
 
-In `log` the train still evicts. For an evicted pull request with a textual conflict or a number collision the tick
-dispatches `.github/workflows/whimwren-train-mechanical.yml` once per head and previous step. That run has read access
-only; it builds and checks the candidate and writes what it would do to its own log. It creates no step commit and
-moves no ref.
+In `log` the train still evicts. For an evicted pull request with a textual conflict or a failed landing check the tick
+dispatches `.github/workflows/whimwren-train-mechanical.yml` once per head, previous step and trigger. A failed landing
+check that is not a number collision is recorded as `not_a_collision` and stays evicted. The attempt limit counts per
+pull request and trigger. That run has read access only; it builds and checks the candidate and writes what it would do
+to its own log. It creates no step commit and moves no ref. A candidate that brings a symlink or submodule entry unlike
+main's is refused (`link_in_tree`) before anything is checked out.
 
 `on` is not wired: the train behaves as in `log`. The step commit of §2 lands with its own pull request, after the
 recorded outcomes agree with what people did. That pull request runs `build` and `verify` in separate jobs, because in
