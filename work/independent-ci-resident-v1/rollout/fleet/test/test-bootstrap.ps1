@@ -1272,7 +1272,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
       function Invoke-FleetNodeRpc($Connection, $Rpc, $InputData) {
         $answer = $selfAnswers[[Math]::Min($seen.self, $selfAnswers.Count - 1)]; $seen.self++
         if ($answer -cne 'ok') { throw $answer }
-        @{ status = 'ok'; contract = 'clued.ci.connection-self/1'; binding_id = 'binding-' + $Connection.authHash.Substring(0, 1)
+        @{ status = 'ok'; contract = 'whimwren.ci.connection-self/1'; binding_id = 'binding-' + $Connection.authHash.Substring(0, 1)
            node = @{ node_id = 'node-fixture'; binding_generation = 2 } }
       }
       function Invoke-FleetConnectionExchange([string]$controller) { $seen.exchange++; $exchangeAnswer }

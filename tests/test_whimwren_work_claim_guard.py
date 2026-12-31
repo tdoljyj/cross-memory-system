@@ -23,6 +23,20 @@ CLAIM_ID = "1bd72d4d-d2f8-4459-b3a7-c0521258e405"
 TASK_ID = "178ff66c-1432-46e2-8b27-d8a7a1755be5"
 
 
+def setUpModule() -> None:
+    # No test may read or write this computer's real ~/.whimwren (project hook settings and records).
+    home = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(home.cleanup)
+    saved = {name: os.environ.get(name) for name in ("HOME", "USERPROFILE")}
+
+    def restore() -> None:
+        for name, value in saved.items():
+            os.environ.pop(name, None) if value is None else os.environ.__setitem__(name, value)
+
+    unittest.addModuleCleanup(restore)
+    os.environ.update(HOME=home.name, USERPROFILE=home.name)
+
+
 def load_guard():
     spec = importlib.util.spec_from_file_location("whimwren_work_claim_guard", HOOK)
     module = importlib.util.module_from_spec(spec)
@@ -1389,6 +1403,191 @@ class ExpiredClaimBlockTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("copied exactly at every compaction, and nowhere else", result.stderr)
         self.assertNotIn("only in session", result.stderr)
+
+
+class ProjectHooksTest(unittest.TestCase):
+    """Task 503ec706: registered repositories are recorded only; the Whimwren repository is unchanged."""
+
+    OTHER = "github.com/acme/widget"
+    PROJECT = "11111111-2222-4333-8444-555555555555"
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name).resolve()
+        self.home = base / "home"
+        self.home.mkdir()
+        plugin = base / "plugin"
+        shutil.copytree(HOOK.parent, plugin / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
+        (plugin / ".claude-plugin").mkdir()
+        (plugin / ".claude-plugin" / "plugin.json").write_text('{"version": "9.9.9"}', encoding="utf-8")
+        self.hook = plugin / "hooks" / HOOK.name
+        self.other = self.repository(base / "other", "https://GitHub.com/Acme/Widget.git")
+        self.whimwren = self.repository(base / "whimwren", "git@github.com:tdoljyj/cross-memory-system.git")
+        self.env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home),
+                    "TMPDIR": str(base), "TEMP": str(base), "TMP": str(base)}
+        for name in ("WHIMWREN_WORK_CLAIM_GUARD", "WHIMWREN_WORK_CLAIM", "WHIMWREN_CONTEXT_READ_TOKEN",
+                     "WHIMWREN_SUPABASE_URL", "WHIMWREN_SUPABASE_PUBLISHABLE_KEY", "CLAUDE_PROJECT_DIR"):
+            self.env.pop(name, None)
+
+    def repository(self, path: Path, url: str) -> Path:
+        path.mkdir(parents=True)
+        for args in (["init", "-q"], ["remote", "add", "origin", url]):
+            subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True)
+        return path
+
+    def run_hook(self, project: Path, payload: dict, session: str = "s1") -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(self.hook)], input=json.dumps({"session_id": session, **payload}),
+                              text=True, capture_output=True,
+                              env={**self.env, "CLAUDE_PROJECT_DIR": str(project)})
+
+    def pre(self, project: Path, name: str, tool_input: dict, session: str = "s1"):
+        return self.run_hook(project, {"hook_event_name": "PreToolUse", "tool_name": name,
+                                       "tool_input": tool_input}, session)
+
+    def resume(self, project: Path, body: dict, session: str = "s1"):
+        return self.run_hook(project, {"hook_event_name": "PostToolUse", "tool_name": "mcp__w__whimwren_session_resume",
+                                       "tool_input": {}, "tool_response": body}, session)
+
+    def settings(self, mode: str = "record", repository: str | None = None, version: int = 1) -> dict:
+        return {"status": "ok", "project_hooks": [{"project_id": self.PROJECT, "repository": repository or self.OTHER,
+                                                   "mode": mode, "version": version, "updated_at": "x"}]}
+
+    def cache(self) -> Path:
+        return self.home / ".whimwren" / "project-hooks.json"
+
+    def records(self, name: str = "github.com_acme_widget") -> list[dict]:
+        path = self.home / ".whimwren" / "hook-observe" / f"{name}.jsonl"
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def assertSilent(self, result) -> None:
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_without_settings_another_repository_gets_nothing_and_no_files(self):
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))
+        self.assertSilent(self.pre(self.other, "Write", {"file_path": str(self.other / "a.txt")}))
+        self.assertSilent(self.pre(self.other, "Write", {"file_path": str(self.whimwren / "a.txt")}))
+        self.assertSilent(self.resume(self.other, {"status": "ok", "project_hooks": []}))
+        self.assertSilent(self.resume(self.other, {"status": "ok"}))
+        self.assertEqual(self.pre(self.whimwren, "Bash", {"command": "git push"}).returncode, 2)
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertFalse((self.other / ".whimwren").exists())
+
+    def test_resume_writes_and_updates_the_cache_and_a_missing_field_keeps_it(self):
+        self.assertSilent(self.resume(self.other, self.settings()))
+        first = self.cache().read_text(encoding="utf-8")
+        entry = json.loads(first)["projects"][self.PROJECT]
+        self.assertEqual(entry["repositories"][self.OTHER]["mode"], "record")
+        self.assertTrue(entry["cached_at"].endswith("+08:00"))
+        for body in ({"status": "ok"}, {"status": "ok", "project_hooks": []}, {"error": "x", "project_hooks": []}):
+            self.resume(self.other, body)
+            self.assertEqual(self.cache().read_text(encoding="utf-8"), first)
+        wrapped = {"content": [{"type": "text", "text": json.dumps(self.settings("off", version=2))}]}
+        self.resume(self.other, wrapped)
+        stored = json.loads(self.cache().read_text(encoding="utf-8"))["projects"][self.PROJECT]["repositories"]
+        self.assertEqual((stored[self.OTHER]["mode"], stored[self.OTHER]["version"]), ("off", 2))
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))
+        self.assertEqual(self.records(), [])
+
+    def test_recording_never_blocks_and_writes_codes_only(self):
+        self.resume(self.other, self.settings())
+        secret = "s3cret-token"
+        self.assertSilent(self.pre(self.other, "Bash", {"command": f"git push https://{secret}@example.com/x"}))
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))  # once per session, as enforced
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "npm ci"}))
+        self.assertSilent(self.pre(self.other, "Write", {"file_path": str(self.other / "src" / "a.py"),
+                                                          "content": secret}))
+        rows = self.records()
+        self.assertEqual([(row["check"], row["tool"]) for row in rows],
+                         [("publish", "Bash"), ("dispatch_spend", "Bash"), ("no_claim", "Write")])
+        self.assertEqual(rows[-1]["paths"], ["src/a.py"])
+        self.assertEqual((rows[-1]["project"], rows[-1]["plugin_version"]), (self.PROJECT, "9.9.9"))
+        self.assertNotIn(secret, json.dumps(rows))
+        self.assertFalse((self.other / ".whimwren").exists())
+
+    def test_an_unknown_mode_records(self):
+        self.resume(self.other, self.settings("enforce_later"))
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))
+        self.assertEqual([row["check"] for row in self.records()], ["publish"])
+
+    def test_claims_of_a_recording_repository_stay_on_this_computer(self):
+        self.resume(self.other, self.settings())
+        value = {**claim(), "context_key": f"project:{self.PROJECT}", "write_set": ["src/a.py"],
+                 "holder_session_ref": "x"}
+        result = self.run_hook(self.other, {"hook_event_name": "PostToolUse",
+                                            "tool_name": "mcp__w__whimwren_work_claim",
+                                            "tool_input": {}, "tool_response": committed(value)})
+        self.assertSilent(result)
+        self.assertFalse((self.other / ".whimwren").exists())
+        self.assertIn(CLAIM_ID, (self.home / ".whimwren" / "observe-claims.json").read_text(encoding="utf-8"))
+        self.assertSilent(self.pre(self.other, "Write", {"file_path": str(self.other / "src" / "a.py")}))
+        self.assertEqual(self.records(), [])
+        self.assertSilent(self.pre(self.other, "Write", {"file_path": str(self.other / "src" / "b.py")}))
+        row, = self.records()
+        self.assertEqual((row["check"], row["claim"], row["claim_project_matches"]),
+                         ("write_set", CLAIM_ID[:8], True))
+
+    def test_recording_does_not_consume_an_enforced_reminder(self):
+        self.resume(self.other, self.settings())
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))
+        self.assertEqual(self.pre(self.whimwren, "Bash", {"command": "git push"}).returncode, 2)
+        self.assertEqual([row["check"] for row in self.records("github.com_tdoljyj_cross-memory-system")],
+                         ["enforced"])
+
+    def test_whimwren_block_and_message_do_not_depend_on_the_settings(self):
+        calls = (("Bash", {"command": "git push"}), ("Bash", {"command": "npm ci"}),
+                 ("Write", {"file_path": str(self.whimwren / "a.txt")}))
+
+        def answers(session: str) -> list:
+            return [(r.returncode, r.stdout, r.stderr)
+                    for r in (self.pre(self.whimwren, name, value, session) for name, value in calls)]
+
+        plain = answers("a")
+        self.assertEqual([item[0] for item in plain], [2, 2, 2])
+        self.assertTrue(all("Whimwren work-claim guard" in item[2] for item in plain))
+        self.resume(self.whimwren, self.settings("off", "github.com/tdoljyj/cross-memory-system"))
+        self.assertEqual(answers("b"), plain)
+        self.cache().write_text("{broken", encoding="utf-8")
+        self.assertEqual(answers("c"), plain)
+        self.cache().write_text('{"projects": []}', encoding="utf-8")
+        self.assertEqual(answers("d"), plain)
+
+    def test_a_record_that_cannot_be_written_changes_nothing(self):
+        self.resume(self.other, self.settings())
+        (self.home / ".whimwren" / "hook-observe").write_text("not a folder", encoding="utf-8")
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))
+        self.assertEqual(self.pre(self.whimwren, "Bash", {"command": "git push"}).returncode, 2)
+
+    def test_editing_another_tree_is_only_recorded(self):
+        self.resume(self.other, self.settings())
+        self.assertSilent(self.pre(self.other, "Write", {"file_path": str(self.whimwren / "docs" / "n.md")}))
+        row, = self.records("github.com_tdoljyj_cross-memory-system")
+        self.assertEqual((row["check"], row["paths"]), ("other_tree", ["docs/n.md"]))
+        result = self.pre(self.whimwren, "Edit", {"file_path": str(self.other / "b.py")})
+        self.assertSilent(result)
+        self.assertEqual([(r["check"], r["paths"]) for r in self.records()], [("other_tree", ["b.py"])])
+
+    def test_records_rotate_and_the_report_counts_them(self):
+        self.resume(self.other, self.settings())
+        log = self.home / ".whimwren" / "hook-observe" / "github.com_acme_widget.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text(json.dumps({"check": "publish", "time": "a"}) + "\n" + " " * 1_000_000 + "\n", encoding="utf-8")
+        self.pre(self.other, "Bash", {"command": "git push"})
+        self.assertEqual(len(self.records()), 1)
+        self.assertTrue(log.with_name(log.name + ".1").is_file())
+        report = subprocess.run([sys.executable, str(self.hook), "--observe-report"], capture_output=True,
+                                text=True, encoding="utf-8", env=self.env)
+        self.assertEqual(report.returncode, 0)
+        self.assertIn("publish: 2", report.stdout)
+
+    def test_repository_names_match_the_service(self):
+        for url in ("https://github.com/Acme/Widget", "https://u:p@github.com:443/acme/widget.git/",
+                    "git@github.com:acme/widget.git", "ssh://git@github.com/acme/widget", "github.com/acme/widget"):
+            with self.subTest(url=url):
+                self.assertEqual(GUARD.repository_key(url), self.OTHER)
+        for url in ("acme/widget", "C:/work/widget", "/srv/git/widget.git", "github.com/a/b/c", "github.com/../b"):
+            with self.subTest(url=url):
+                self.assertIsNone(GUARD.repository_key(url))
 
 
 if __name__ == "__main__":
