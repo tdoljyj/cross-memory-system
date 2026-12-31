@@ -1,0 +1,51 @@
+{
+  "allowed_operations": [
+    "M2_REFERENCE_BASELINE_QUALIFICATION_INFERENCE",
+    "M2_REFERENCE_BASELINE_QUALIFICATION_SCORING",
+    "M2_REFERENCE_BASELINE_QUALIFICATION_REPORTING"
+  ],
+  "authority_and_sources": {
+    "adopted_decision_id": "d256f10a-c5f7-4957-b1bf-9bd7462c1222",
+    "adopted_decision_receipt": "c762b6d9-8d4e-46cd-b974-0c75f36294ec",
+    "candidate_package_sha256": "0ceb6352ce110a19932b6c1279d4a3ba549053c92bff77cc28942ee38b7f62e3"
+  },
+  "authority_effect": "M2_REFERENCE_BASELINE_QUALIFICATION_ONLY",
+  "candidate_role": "M2_REFERENCE_BASELINE",
+  "effectful_authority_issued": true,
+  "expiry_utc": "2027-01-30T16:34:29.072381Z",
+  "fixed_candidate_binding": {
+    "calibrator_revision": "m2-ref-baseline-fixed-calibrator-v1",
+    "candidate_revision_sha256": "0ceb6352ce110a19932b6c1279d4a3ba549053c92bff77cc28942ee38b7f62e3",
+    "prompt_revision": "m1-structured-generate-json-v1",
+    "schema_revision": "DatasetSplit.v0.1",
+    "scorer_revision": "m2-ref-baseline-fixed-scorer-v1",
+    "threshold_policy_revision": "m2-ref-baseline-fixed-threshold-policy-v1",
+    "workflow_revision": "m2-ref-baseline-qualification-workflow-v1"
+  },
+  "issued_at_utc": "2026-12-31T16:34:29.072381Z",
+  "objective": "M2 qualification of the fixed deterministic reference baseline. No weight learning, training, model selection or tuning, final holdout, protected48, promotion, activation, production deployment or semantic recall is authorized.",
+  "owner_authorization": {
+    "holder": "OWNER",
+    "instructions": [
+      "\u8981\u2014\u2014\u6388\u6743\u5efa M2 \u57df\u6743\u5a01\u56de\u6267\u4e0e\u8d44\u683c Profile \u7b7e\u53d1\u5668\uff0c\u5e76\u7b7e\u53d1\u56fa\u5b9a\u786e\u5b9a\u6027\u57fa\u7ebf\u7684 M2 \u8d44\u683c\u57df\u6743\u5a01\uff08\u4ec5 qualification\uff0c\u4e0d\u53d1\u8bad\u7ec3/\u9009\u578b/holdout/\u751f\u4ea7\uff09"
+    ],
+    "scope": "Issue the M2 qualification experiment profile, domain authority receipt and data permission grant for the fixed deterministic reference baseline.",
+    "source": "CURRENT_CONVERSATION"
+  },
+  "profile_id": "M2-QUALIFICATION-REFERENCE-BASELINE-0ceb6352ce11",
+  "prohibited_operations": [
+    "WEIGHT_LEARNING",
+    "TRAINING",
+    "MODEL_SELECTION_OR_TUNING",
+    "FINAL_HOLDOUT",
+    "PROTECTED48",
+    "PROMOTION",
+    "ACTIVATION",
+    "PRODUCTION_DEPLOYMENT",
+    "SEMANTIC_RECALL_RELEASE"
+  ],
+  "purpose_id": "qualification",
+  "schema_version": "clued.model-experiment-authorization-profile/2",
+  "stage_id": "MODEL-PROGRAM-M2",
+  "status": "ISSUED"
+}
