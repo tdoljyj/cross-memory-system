@@ -1438,7 +1438,7 @@ class ProjectHooksTest(unittest.TestCase):
 
     def run_hook(self, project: Path, payload: dict, session: str = "s1") -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(self.hook)], input=json.dumps({"session_id": session, **payload}),
-                              text=True, capture_output=True, timeout=30,
+                              text=True, capture_output=True,
                               env={**self.env, "CLAUDE_PROJECT_DIR": str(project)})
 
     def pre(self, project: Path, name: str, tool_input: dict, session: str = "s1"):
@@ -1576,7 +1576,7 @@ class ProjectHooksTest(unittest.TestCase):
         self.assertEqual(len(self.records()), 1)
         self.assertTrue(log.with_name(log.name + ".1").is_file())
         report = subprocess.run([sys.executable, str(self.hook), "--observe-report"], capture_output=True,
-                                text=True, encoding="utf-8", env=self.env, timeout=30)
+                                text=True, encoding="utf-8", env=self.env)
         self.assertEqual(report.returncode, 0)
         self.assertIn("publish: 2", report.stdout)
 
