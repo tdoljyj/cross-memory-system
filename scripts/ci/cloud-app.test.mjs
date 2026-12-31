@@ -12,15 +12,12 @@ test('the application has one directory, and every helper answers with it', () =
   assert.equal(cloudPackageJson(), path.join(REPO_ROOT, CLOUD_APP, 'package.json'));
 });
 
-test('a path written before the move is read as its new spelling, everything else as is', () => {
-  const before = 'apps/clued-cloud';
-  assert.equal(canonicalCloudPath(`${before}/tests/a.test.mjs`), `${CLOUD_APP}/tests/a.test.mjs`);
-  assert.equal(canonicalCloudPath(before), CLOUD_APP);
+test('an application path keeps its spelling, with POSIX separators', () => {
   assert.equal(canonicalCloudPath('apps\\whimwren-cloud\\x.ts'), `${CLOUD_APP}/x.ts`);
-  for (const file of [`${before}y/x`, 'apps/whimwren-connect/x.ts', 'docs/a']) assert.equal(canonicalCloudPath(file), file);
+  assert.equal(canonicalCloudPath('docs/a'), 'docs/a');
   assert.deepEqual(cloudPathAliases(`${CLOUD_APP}/a`), [`${CLOUD_APP}/a`]);
-  assert.deepEqual(withCloudAliases(['a', `${before}/x/**`, `${CLOUD_APP}/x/**`, 'b']), ['a', `${CLOUD_APP}/x/**`, 'b']);
-  assert.equal(cloudPathIn('/r', `${before}/evals`), `${CLOUD_APP}/evals`);
+  assert.deepEqual(withCloudAliases(['a', `${CLOUD_APP}/x/**`, `${CLOUD_APP}/x/**`, 'b']), ['a', `${CLOUD_APP}/x/**`, 'b']);
+  assert.equal(cloudPathIn('/r', `${CLOUD_APP}/evals`), `${CLOUD_APP}/evals`);
 });
 
 test('every suite glob names the new directory, and an application file selects something', () => {

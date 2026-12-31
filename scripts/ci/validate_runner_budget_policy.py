@@ -507,8 +507,7 @@ LOCAL_CALL_JOBS = {
 # Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 1.4, 2.2, 丁′): single-pool placement. The two required-test
 # workflows run on pushes to main and the train's staging refs only; their first job, place, answers, from
 # scripts/ci/allocation.mjs on main, where every other job runs: hosted for a public repository, the node runners for a
-# private one, hosted on clued-train/staging-hosted or whimwren-train/staging-hosted (the train beat's "no node runner
-# online" ref; Whimwren rename B7-1c-a reads both names, the write side still pushes the old one). place itself runs
+# private one, hosted on whimwren-train/staging-hosted (the train beat's "no node runner online" ref). place itself runs
 # on exactly SINGLE_POOL_PLACE_RUNS_ON (PLAN-s6v3-ding-followup-20261130 第 2 条): the hosted slim machine for a public
 # repository or that ref, the node Linux pool otherwise, so a private repository spends no hosted minute on it. The
 # place job is also pinned by its bytes like the tables above; every other job of these files may take its runs-on from
@@ -524,12 +523,11 @@ SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
 SINGLE_POOL_VERDICT_CONDITION = "always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')"
 SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
 SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
-                             "'refs/heads/clued-train/staging-hosted' || github.ref == "
                              "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
-    "whimwren-required-tests.yml": "2fc7076698db649900ed93444e2e8662bc323ad6cbb0f27be35aac92fd26695b",
-    "whimwren-required-tests-windows.yml": "d8ef378344938f2b2f4979a0ffc0da7b9f0bc5d57b4d9e2cfff39b8c7b59fa40",
+    "whimwren-required-tests.yml": "54f4a1b29fed9076be82cb0cb4258dcf28cdcf3da3c5f2f4a8a19a211b4b3fb1",
+    "whimwren-required-tests-windows.yml": "7184b81697cc76025fbde83711bd88620f0eaec3a33ad7d0fe66320b10ff5b3e",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,

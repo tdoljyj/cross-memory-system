@@ -20,7 +20,7 @@ import { spawnHiddenPowerShell, spawnOwnerWindow } from './owner-window.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CF = 'https://api.cloudflare.com/client/v4';
-const WORKER = 'clued-ci-runner-jit';
+const WORKER = 'whimwren-ci-runner-jit';
 const WORKFLOW = 'whimwren-ci-runner-jit-deploy.yml';
 const ENVIRONMENT = 'whimwren-ci-jit';
 const TOKEN_SECRET = 'WHIMWREN_CI_JIT_CLOUDFLARE_TOKEN';
