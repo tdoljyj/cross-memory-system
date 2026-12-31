@@ -467,6 +467,8 @@ export function hostedTickFailure(result) {
   if (hostedStandby(result)) return typeof result.reason === 'string' ? result.reason : null;
   if (!HOSTED_TICK_WORKING.includes(result?.stage10)) return String(result?.stage10 ?? 'hosted_tick_without_conclusion');
   if (result.stage8 === 'SETTLED') return null;
+  // 批内必需检查全绿超时限仍没落地：停在可等待的原因上也要判红叫醒（674630b7）。本拍落成的已在上一行放过。
+  if (result?.facts?.greenStale) return result.facts.greenStale;
   if (result.stage8 === null || result.stage8 === undefined)
     // 没有“无声停住”（PLAN 第 285 行）：这一拍没能前进又不属于等待时 facts 带着 reason（如
     // TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING），照旧报绿就是“列车拍照报绿”（12-02 #1469）。
