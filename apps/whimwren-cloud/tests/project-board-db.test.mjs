@@ -330,3 +330,16 @@ test('board table is not directly readable', async () => {
   assert.equal((await admin.query(`select relrowsecurity from pg_class
     where oid='whimwren_private.project_boards_v1'::regclass`)).rows[0].relrowsecurity, true);
 });
+
+test('a paused task shows why, and after unpausing shows the words that did it', async () => {
+  const set = fields => admin.query(`update public.whimwren_memories
+    set type_fields=(type_fields-'board_pause'-'board_unpause')||$2::jsonb where id=$1`, [task.next, JSON.stringify(fields)]);
+  const row = async () => column(await board(ids.main), 'next').tasks.find(entry => entry.id === task.next);
+  await set({ board_pause: { note: '等决定' }, board_unpause: { words: '上一次的话' } });
+  assert.equal((await row()).pause_note, '等决定');
+  assert.equal('unpause_words' in await row(), false);
+  await set({ board_unpause: { words: '解除吧' } });
+  assert.equal((await row()).unpause_words, '解除吧');
+  assert.equal('pause_note' in await row(), false);
+  await set({});
+});
