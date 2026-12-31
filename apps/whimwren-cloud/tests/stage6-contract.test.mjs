@@ -306,11 +306,11 @@ test("the Worker serves the contract and discovery at the whimwren_ paths and no
   assert.equal(JSON.stringify(bootstrapBody).includes("/clued-agent.md"), false, "the bootstrap advertises the whimwren_ path only");
 });
 
-// 489152fa B6 PR-2 (R2): contract v68 and later name only whimwren_ tools; the only
-// clued_ word left is the clued_lk_ credential prefix, and every whimwren_ name
+// 489152fa B6 PR-2 (R2): contract v68 and later name only whimwren_ tools; v85 drops
+// the last clued_ word (the retired lease-key spelling), and every whimwren_ name
 // the contract uses is a tool the Worker publishes. B8-W: v71 names the service
 // Whimwren only; the lease-key prefix whimwren_lk_ is a credential, not a tool.
-test("the served contract is version 84 and names only published whimwren_ tools", async () => {
+test("the served contract is version 85 and names only published whimwren_ tools", async () => {
   const worker = await loadWorker();
   const flags = { ...baseEnv, WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: "https://db.example.invalid",
     SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", PROJECT_VIEWS_V2: "true", P5_TENANT_WRITES: "true",
@@ -324,12 +324,12 @@ test("the served contract is version 84 and names only published whimwren_ tools
       headers: { authorization: `Bearer whimwren_bnd_${"s".repeat(40)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags, ctx).then((r) => r.json()),
   ]);
-  assert.equal(contractVersionOf(contract), 84);
-  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 84");
+  assert.equal(contractVersionOf(contract), 85);
+  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 85");
   assert.equal(contract.split("\n")[0], "# Whimwren Agent Contract");
   assert.doesNotMatch(contract, /BeamingFace/);
   const legacyTokens = [...new Set(contract.match(/\bclued_[a-z_]+/g) ?? [])].sort();
-  assert.deepEqual(legacyTokens, ["clued_lk_"], "only the clued_lk_ credential prefix keeps its name");
+  assert.deepEqual(legacyTokens, [], "no old name is left in the contract");
   const toolNames = new Set(listed.result.tools.map((tool) => tool.name));
   assert.ok(toolNames.size > 20);
   const used = [...new Set(contract.replace(/whimwren_storage_\*/g, "").replace(/`whimwren_lk_…`/g, "").match(/\bwhimwren_[a-z0-9_]*[a-z0-9]\b/g) ?? [])].sort();
