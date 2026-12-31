@@ -28,11 +28,11 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
   const { admin } = f;
   const one = async (text, values) => (await admin.query(text, values)).rows[0];
 
-  await t.test('no old schema, no old view and no old function', async () => {
+  await t.test('no old schema, no old view, and one old function: the Grant door', async () => {
     assert.deepEqual((await admin.query(`select nspname from pg_namespace
       where nspname in ('clued_private', 'clued_watchdog', 'clued_storage_source')`)).rows, []);
     assert.deepEqual((await admin.query(`select oid::regprocedure::text f from pg_proc where proname like 'clued\\_%'`)).rows
-      .map((r) => r.f), []);
+      .map((r) => r.f), ['clued_owner_grant_door_consume_v1(text,jsonb)']);
     assert.equal((await one(`select count(*)::int n from pg_class where relkind in ('v', 'm') and relname like 'clued\\_%'`)).n, 0);
   });
 
@@ -106,7 +106,7 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
       confirmOrigin: 'https://confirm.example.invalid', fetchImpl, readToken: async () => token });
     const answer = await client.consume({ opId: uuid(), resource: `ci-resident:${agent}/${'d'.repeat(64)}` });
     assert.equal(answer.kind, 'consumed', JSON.stringify(answer));
-    assert.deepEqual(called, ['whimwren_owner_grant_door_consume_v1']);
+    assert.deepEqual(called, ['clued_owner_grant_door_consume_v1']);
   });
 
   // The server answers this read only with no token hash (20261011131755): the way the admission script asks

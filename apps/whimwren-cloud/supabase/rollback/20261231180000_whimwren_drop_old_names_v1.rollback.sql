@@ -2,7 +2,7 @@
 -- transaction, only if that migration has to be undone, and before any later migration changes the same functions.
 --
 -- It executes every function definition the migration saved (whimwren_private.b8_fn14_backup_v1, kind
--- drop_old_name_function; this also brings back the dropped alias), restores the earlier checks and the node profile
+-- drop_old_name_function), then restores the earlier checks and the node profile
 -- schema names. The backup rows are kept, so the migration can be applied again afterwards.
 begin;
 set local lock_timeout = '5s';
@@ -18,11 +18,9 @@ begin
     execute r.def;
     n := n + 1;
   end loop;
-  if n <> 23 then
-    raise exception 'whimwren_drop_old_names_rollback_backup: % saved function definitions (expected 23)', n;
+  if n <> 22 then
+    raise exception 'whimwren_drop_old_names_rollback_backup: % saved function definitions (expected 22)', n;
   end if;
-  revoke all on function public.clued_owner_grant_door_consume_v1(text, jsonb) from public, anon, authenticated, service_role;
-  grant execute on function public.clued_owner_grant_door_consume_v1(text, jsonb) to anon;
 
   alter table whimwren_private.integration_revocations_v1 drop constraint integration_revocations_v1_revoked_by_check,
     add constraint integration_revocations_v1_revoked_by_check

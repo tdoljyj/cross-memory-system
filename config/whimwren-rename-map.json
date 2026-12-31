@@ -237,14 +237,15 @@
    "reason": "节点侧历史回执夹具和“无需发布迁移”的历史登记：记的是当时的名字"
   },
   {
-   "id": "keep-b8-grant-door-shell-rollback",
+   "id": "keep-b8-grant-door-shell",
    "action": "keep",
    "batch": null,
    "files": [
-    "apps/whimwren-cloud/supabase/rollback/20261231180000_whimwren_drop_old_names_v1.rollback.sql"
+    "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs",
+    "work/independent-ci-resident-v1/upgrader/test/units.test.mjs"
    ],
-   "token": "public\\.clued_owner_grant_door_consume_v1",
-   "reason": "回滚脚本要把删掉的旧名壳原样建回来"
+   "token": "(?:.*/)?(?:rpc/)?clued_owner_grant_door_consume_v1",
+   "reason": "B8 唯一保留的旧名壳 public.clued_owner_grant_door_consume_v1 的节点调用方和它的单测：改 upgrader/src 一个字节就要全部节点重装。退役条件：下次本来就要重装的 upgrader 改动把 DOOR_RPC 换成新名，全部登记节点换装后用新迁移删壳，并删本行"
   },
   {
    "id": "keep-b8-dual-release-gate",

@@ -8,7 +8,8 @@
 --
 -- Kept on purpose: functions that translate or re-read stored history; the stored previous-interface evidence
 -- (fleet_require_previous_interface_v1); hosted identity resources already granted (ci_hosted_resource_ok_v1); the merge
--- train key and the scan-start grant names; the earlier gateway login, which is checked until that role itself is
+-- train key and the scan-start grant names; the Grant door alias, which the frozen upgrader copy still calls until the
+-- node upgrader is next reinstalled; the earlier gateway login, which is checked until that role itself is
 -- removed; lease keys and the public contract values that wait for a new contract version.
 --
 -- Bodies are patched in place: each anchor must occur exactly the given number of times, or the file stops; a body that
@@ -67,8 +68,7 @@ begin
     'whimwren_private.integration_revoke_core_v1(jsonb,uuid,jsonb,text,text,uuid[],timestamp with time zone,timestamp with time zone)',
     'public.whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)',
     'public.whimwren_oauth_call(text,jsonb)',
-    'public.whimwren_script_identity_rpc_v1(uuid,text,text,jsonb)',
-    'public.clued_owner_grant_door_consume_v1(text,jsonb)'
+    'public.whimwren_script_identity_rpc_v1(uuid,text,text,jsonb)'
   ]) s(sig) join pg_catalog.pg_proc p on p.oid = to_regprocedure(s.sig)
   on conflict do nothing;
 
@@ -192,7 +192,4 @@ begin
       check (raised_by = any (array['WHIMWREN','POLICY','SECURITY','SERVER']));
   alter table whimwren_private.ci_hosted_identity_v1 drop constraint ci_hosted_identity_v1_environment_check,
     add constraint ci_hosted_identity_v1_environment_check check (environment = 'whimwren-admission');
-
-  -- The last function that still carried the earlier name: an alias nothing calls (Task 13a59d8d).
-  drop function if exists public.clued_owner_grant_door_consume_v1(text, jsonb);
 end $do$;
