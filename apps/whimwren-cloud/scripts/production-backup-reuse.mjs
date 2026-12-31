@@ -23,7 +23,7 @@ const MIGRATION=/^[0-9]{14}_[a-z0-9_]+\.sql$/;
 // line is exactly the declaration below. Returns null when the text does not close.
 export function statements(sql) {
   const out=[];let text='',bodies=[],i=0;
-  const flush=()=>{const t=text.replace(/\s+/g,' ').trim().toLowerCase();if(t)out.push({text:t,bodies});text='';bodies=[];};
+  const flush=()=>{const t=text.replace(/\s+/g,' ').trim().toLowerCase().replace(/ ?\. ?/g,'.').replace(/u&"q"/g,'"q"');if(t)out.push({text:t,bodies});text='';bodies=[];};
   while(i<sql.length) {
     const c=sql[i],two=sql.slice(i,i+2);
     if(two==='--') {
@@ -49,6 +49,8 @@ export function statements(sql) {
         j++;
       }
       if(!closed)return null;
+      // A later piece of an E string keeps its backslash escapes, which this scan would read as a plain string.
+      if(escapes&&sql.slice(j+1).replace(/^(?:\s|--[^\n\r]*|\/\*[\s\S]*?\*\/)*/,'').startsWith("'"))return null;
       text+=c==="'"?"'S'":'"Q"';i=j+1;continue;
     }
     if(c==='$'&&!/[a-z0-9_]$/i.test(text)) {
@@ -60,6 +62,8 @@ export function statements(sql) {
       }
     }
     if(c===';') {flush();i++;continue;}
+    // Postgres accepts non-ASCII letters in dollar tags and names; outside comments and quotes this scan does not guess.
+    if(c.charCodeAt(0)>127)return null;
     text+=c;i++;
   }
   flush();
@@ -108,7 +112,7 @@ export const DECLARATION=/^-- backup-reuse: keeps-existing-data[ \t]*$/;
 const NEVER=[
   /\bdelete from\b/,/\btruncate\b(?! on\b| or\b| ?,)/,/\bmerge into\b/,/\bdo update set\b/,
   new RegExp(`\\bupdate (?:only )?${NAME}(?: \\*)?(?: (?:as )?(?!set\\b)[a-z_"][a-z0-9_$"]*)? set\\b`),
-  /\bdrop (table|column|schema|type|sequence|owned|database|materialized view|attribute)\b/,/\bdrop\b.*\bcascade\b/,
+  /\bdrop (table|column|schema|type|sequence|owned|database|materialized view|attribute|extension)\b/,/\bdetach partition\b/,/\bdrop\b.*\bcascade\b/,
   /\balter table\b.*\b(drop (?!constraint|default|not null)|rename|type)\b/,/\balter sequence\b.*\brestart\b/,/\bsetval ?\(/,
 ];
 function destroysWithin({text,bodies}) {

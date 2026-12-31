@@ -70,6 +70,21 @@ test('a declaration never covers a hidden change of existing data',()=>{
   ])assert.equal(destructiveStatement(`-- backup-reuse: keeps-existing-data\r\n${sql}`),null,sql);
 });
 
+test('text this scan cannot read the way Postgres does takes a fresh backup',()=>{
+  for(const sql of [
+    'comment on table public.t is $\u00e9$ -- $\u00e9$; drop table public.t;',
+    'comment on table public.t is $\u00e9$ /* $\u00e9$; delete from public.t; -- */',
+    'create table \u00e9$a$(i int); delete from public.t; create table b$a$(i int);',
+    "comment on table public.t is E''\n'\\'';delete from public.t; --'",
+  ]) {
+    assert.notEqual(destructiveStatement(sql),null,sql);
+    assert.notEqual(destructiveStatement(`-- backup-reuse: keeps-existing-data\n${sql}`),null,sql);
+  }
+  for(const sql of ['update public . t set c=1;','update U&"t" set c=1;','alter table t detach partition p;','drop extension x;'])
+    assert.notEqual(destructiveStatement(`-- backup-reuse: keeps-existing-data\n${sql}`),null,sql);
+  assert.equal(destructiveStatement("-- \u8bf4\u660e\ncomment on table public.t is E'\u4e2d\u6587';"),null);
+});
+
 test('only a whole top-level comment line declares',()=>{
   const line='-- backup-reuse: keeps-existing-data';
   for(const sql of [
