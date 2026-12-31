@@ -125,7 +125,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
 
       let databases = 0, scripts = 0;
       // One database and one checkout per case: migrations under
-      // apps/clued-cloud/supabase/migrations, the grant script under scripts/ci.
+      // apps/whimwren-cloud/supabase/migrations, the grant script under scripts/ci.
       async function fresh({ door = false, autoApprove = true } = {}) {
         const name = `flow_${++databases}`;
         await admin.query(`create database ${name}`);
@@ -138,7 +138,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
           await db.query('update whimwren_private.release_door_fixture_settings set auto_approve = $1', [autoApprove]);
         }
         const checkout = path.join(directory, name);
-        const migrations = path.join(checkout, 'apps/clued-cloud/supabase/migrations');
+        const migrations = path.join(checkout, 'apps/whimwren-cloud/supabase/migrations');
         await fs.mkdir(migrations, { recursive: true });
         await fs.mkdir(path.join(checkout, 'scripts/ci'), { recursive: true });
         await fs.copyFile(path.join(repoRoot, 'scripts/ci/whimwren-release-door.mjs'), path.join(checkout, 'scripts/ci/whimwren-release-door.mjs'));
@@ -156,17 +156,17 @@ test('release door v1: the release workflow consumes, probes and boots the door 
             GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: checkout.split(path.sep).join('/'), ...env } });
           return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
         };
-        const migrate = (files) => run('Apply the named migrations', path.join(checkout, 'apps/clued-cloud'), { MIGRATIONS: files.join(',') });
+        const migrate = (files) => run('Apply the named migrations', path.join(checkout, 'apps/whimwren-cloud'), { MIGRATIONS: files.join(',') });
         const deploy = () => run('Consume the Owner Grant for this commit', checkout, {});
         const value = async (sql, params = []) => Object.values((await db.query(sql, params)).rows[0] ?? {})[0];
         const ledger = () => value('select count(*)::int from supabase_migrations.schema_migrations');
         const doorExists = () => value("select to_regprocedure('whimwren_private.release_door_v1(jsonb)') is not null");
         const receipts = () => value('select count(*)::int from whimwren_private.release_door_fixture_receipts');
-        const halt = () => fs.readFile(path.join(checkout, 'apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json'), 'utf8')
+        const halt = () => fs.readFile(path.join(checkout, 'apps/whimwren-cloud/.sites-runtime/release-evidence/migrate-halt.json'), 'utf8')
           .then(JSON.parse, () => null);
         return { db, write, migrate, deploy, value, ledger, doorExists, receipts, summary, halt };
       }
-      const resource = (file) => `repo:${REPOSITORY}/${SHA}/apps/clued-cloud/supabase/migrations/${file}`;
+      const resource = (file) => `repo:${REPOSITORY}/${SHA}/apps/whimwren-cloud/supabase/migrations/${file}`;
 
       // PR-C (FABLE-release-identity-autonomous-20261119 §3): the bootstrap is done, the install branch is gone.
       await t.test('8: without the door no migration runs, not even one that would bring the door', async () => {

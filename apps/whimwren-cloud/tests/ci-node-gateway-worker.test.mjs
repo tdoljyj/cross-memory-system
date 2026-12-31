@@ -27,9 +27,9 @@ const node = { node_id: ids[3], ...principal, version: 2, key_version: 1, identi
   state: 'active', qualification_verified: false, publisher_approved: true, binding_expires_at_ms: Date.now() + 3600000, qualification_expires_at_ms: 0 };
 const trustDoc = (changes = {}) => ({ status: 'ok', principal, node: { ...node, ...changes }, qualification: { status: 'unverified' },
   node_list: { version: 1, sha256: 'b'.repeat(64) }, gateway_open: true });
-const payload = { schema: 'clued.ci-node-qualification/1', note: 'fixture' };
+const payload = { schema: 'whimwren.ci-node-qualification/1', note: 'fixture' };
 async function signed(changes = {}) {
-  const c = { protocol: 'clued.ci-node-command/1', operation: 'qualification_report', ...principal, node_id: ids[3], node_version: 2, key_version: 1,
+  const c = { protocol: 'whimwren.ci-node-command/1', operation: 'qualification_report', ...principal, node_id: ids[3], node_version: 2, key_version: 1,
     key_fingerprint: fingerprint, payload_sha256: hex(m.ciCanonicalJson(payload)), nonce: crypto.randomBytes(32).toString('base64url'),
     job_id: null, execution_generation: 0, train_generation: 0, issued_at_ms: Date.now() - 1000, expires_at_ms: Date.now() + 60000,
     signature: Buffer.alloc(64).toString('base64url'), ...changes };
@@ -156,7 +156,7 @@ test('the router sends both node gateway paths to the gateway and nothing else',
 test('a payload may carry a full 64 KiB sealed-drop ciphertext as base64; the command itself stays bounded', async () => {
   const big = { ciphertext_base64: Buffer.alloc(65536, 7).toString('base64') };
   const c = await (async () => {
-    const x = { protocol: 'clued.ci-node-command/1', operation: 'sealed_drop_send', ...principal, node_id: ids[3], node_version: 2, key_version: 1,
+    const x = { protocol: 'whimwren.ci-node-command/1', operation: 'sealed_drop_send', ...principal, node_id: ids[3], node_version: 2, key_version: 1,
       key_fingerprint: fingerprint, payload_sha256: hex(m.ciCanonicalJson(big, m.CI_MAX_PAYLOAD_BYTES)), nonce: crypto.randomBytes(32).toString('base64url'),
       job_id: ids[0], execution_generation: 1, train_generation: 0, issued_at_ms: Date.now() - 1000, expires_at_ms: Date.now() + 60000,
       signature: Buffer.alloc(64).toString('base64url') };
