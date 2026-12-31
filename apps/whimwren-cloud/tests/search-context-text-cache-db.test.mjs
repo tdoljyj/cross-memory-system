@@ -116,7 +116,7 @@ test('search_context on stored lower-cased texts answers as before and stays in 
     }
     await admin.query(`set session_replication_role = origin`);
 
-    const searchSession = (await session('global')).session_token;
+    let searchSession = (await session('global')).session_token;
     const QUERIES = [
       { query: '合并执行器' }, { query: '执行器 认领' }, { query: '合并' }, { query: 'hook' }, { query: 'HOOK refuses' },
       { query: 'alpha-beta_gamma.delta' }, { query: 'fieldmarker' }, { query: 'eventmarker', include_history: true },
@@ -167,6 +167,8 @@ test('search_context on stored lower-cased texts answers as before and stays in 
     }
     await apply(RECALL_MIGRATIONS);
     await apply(names.filter((name) => name >= DROP_OLD_NAMES_MIGRATION));
+    // Sessions issued before the rename carry the old prefix, which is no longer accepted (they lapse within an hour).
+    searchSession = (await session('global')).session_token;
 
     // Triggers: a new record, an updated record and a new event are searchable at once.
     const fresh = await create('global', 'Fresh record', 'FRESHMARKER after the migration');

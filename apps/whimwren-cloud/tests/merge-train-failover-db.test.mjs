@@ -335,7 +335,7 @@ test('托管身份：授权已过期、清扫还没跑时调用被拒且到期�
     from whimwren_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, anchor]);
   await setWorkerGatewayCaller(gateway);
   const hosted = async () => (await gateway.query('select public.whimwren_ci_hosted_rpc_v1($1::jsonb,$2::text,$3::jsonb) v', [
-    JSON.stringify({ repository_id: String(d.repositoryId), repository: d.repository, environment: 'clued-admission',
+    JSON.stringify({ repository_id: String(d.repositoryId), repository: d.repository, environment: 'whimwren-admission',
       job_workflow_ref: `${d.repository}/.github/workflows/whimwren-train-hosted.yml@refs/heads/main`, ref: 'refs/heads/main',
       run_id: '1', run_attempt: '1' }), 'whimwren_work_verify_v1',
     JSON.stringify({ action: 'hosted_train_command', repository_id: d.repositoryId, repository: d.repository,

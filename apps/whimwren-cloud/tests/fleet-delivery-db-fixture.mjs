@@ -331,7 +331,7 @@ export function testDelivery(node, source, version, at) {
 
 export async function fixtureInterfaceEvidence(admin, { candidate, acceptanceSha256 }, previous) {
   const migrationsSha256 = sha('fixture migration tree');
-  return { migrationsSha256, previousInterfaceEvidence: { contract: 'clued.fleet-previous-interface.v1', status: 'PASS',
+  return { migrationsSha256, previousInterfaceEvidence: { contract: 'whimwren.fleet-previous-interface.v1', status: 'PASS',
     candidate, previous, acceptanceSha256, migrationsSha256, workflowCommit: 'a'.repeat(40), runId: '1234',
     checkedAt: (await dbValue(admin, 'select clock_timestamp() v')).getTime() } };
 }
