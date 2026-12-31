@@ -401,6 +401,23 @@ export function withGithubReadRetry(fetchImpl, env = {}, { sleep = sleepMs, budg
 // The files endpoint stops at 3000 entries. Callers compare file_count with
 // the PR's changed_files and fail closed when the list came back short.
 const PULL_FILES_LIMIT = 3000;
+
+// Task 0d0abf47: the large-PR size gate that used to live in a machine-local
+// push hook, judged by admission instead so it covers every user and host.
+// Same thresholds the local gate had: over 500 changed files or over 200
+// renames needs an Owner Grant on the exact head (the owner-review door
+// below), so a legitimate bulk rename or archive migration is approved once
+// per head, never by a standing exemption list.
+export const PR_SIZE_LIMITS = Object.freeze({ files: 500, renames: 200 });
+export function prSizeFinding(files, changedFiles) {
+  const list = Array.isArray(files) ? files : [];
+  const fileCount = Number.isInteger(changedFiles) ? changedFiles : list.length;
+  const renames = list.filter((file) => file && file.status === "renamed").length;
+  const over = [];
+  if (fileCount > PR_SIZE_LIMITS.files) over.push(`files=${fileCount}>${PR_SIZE_LIMITS.files}`);
+  if (renames > PR_SIZE_LIMITS.renames) over.push(`renames=${renames}>${PR_SIZE_LIMITS.renames}`);
+  return over.length ? `pr_too_large:${over.join(",")}` : null;
+}
 export async function changedPathsOfPullRequest(fetchImpl, env, repository, number) {
   const files = await githubPaged(fetchImpl, env, `/repos/${repository}/pulls/${number}/files`);
   const paths = new Set();
@@ -2176,7 +2193,8 @@ export async function prepush(argv) {
     // What CI sees: the files endpoint's first PULL_FILES_LIMIT entries of the pull request's changed_files.
     const result = await prFileFindings({ readAt: gitReadAt(gitDir), repository, files: all.slice(0, PULL_FILES_LIMIT),
       headSha, baseSha, changedFiles: all.length });
-    const findings = [...result.gate, ...(result.truncated ? [`changed_files_truncated:${all.length}`] : [])];
+    const size = prSizeFinding(all, all.length);
+    const findings = [...result.gate, ...(size ? [size] : []), ...(result.truncated ? [`changed_files_truncated:${all.length}`] : [])];
     for (const finding of findings) console.log(`准入预判红：${finding}`);
     if (findings.length) return 1;
     console.log(`准入预判：无发现（${all.length} 个改动文件，main ${baseSha.slice(0, 12)} 的准入代码）`);
@@ -2438,7 +2456,7 @@ async function summarizeWorkflows(fetchImpl, env, repository, headSha, changedPa
 // Path names come from the pull request: only plain characters reach the
 // summary, the Owner's note and the check (re-review 10 MINOR-1, re-review 11 NIT).
 export function plainFinding(finding) {
-  return String(finding).replace(/[^A-Za-z0-9._/*:() -]/g, "?").slice(0, 160);
+  return String(finding).replace(/[^A-Za-z0-9._/*:()=,> -]/g, "?").slice(0, 160);
 }
 
 // Merge Admission v0.1: asked whenever the rules say owner_grant: required. In
@@ -2491,9 +2509,12 @@ async function ownerReview(fetchImpl, env, repository, pr, workspace, findings, 
     .map((finding) => finding.replace(/^protected_path:/, "").replace(/[^A-Za-z0-9._/*-]/g, "?").slice(0, 120)).join(", ");
   // Re-review 11, NIT: compared with the tip the pull request must contain.
   const compare = `https://github.com/${repository}/compare/${baseTip ?? pr.base.sha}...${headSha}`;
+  const sizeOnly = findings.length > 0 && findings.every((finding) => finding.startsWith("pr_too_large"));
   const note = (frozenLayer
     ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: merge admission is frozen, so this ${frozenLayer}-layer change of ${outcome.changed_paths.length} path(s) needs an Owner Grant too, see ${compare}`
-    : `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: ${findings.length} protected path(s) changed, see ${compare} (${listed}${findings.length > 10 ? `, and ${findings.length - 10} more` : ""})`).slice(0, 2000);
+    : sizeOnly
+      ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: large pull request (${summary}), see ${compare}; approve this exact head as the size exception, or it must be split`
+      : `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: ${findings.length} protected path(s) changed, see ${compare} (${listed}${findings.length > 10 ? `, and ${findings.length - 10} more` : ""})`).slice(0, 2000);
   let door;
   try {
     door = await ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note);
@@ -2778,6 +2799,8 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
     files: changed.files, headSha: pr.head.sha, baseSha: pr.base.sha, changedFiles: pr.changed_files });
   const truncated = fileFindings.truncated;
   const gateFindingsOfPr = fileFindings.gate;
+  const sizeFinding = prSizeFinding(changed.files, pr.changed_files);
+  if (sizeFinding) outcome.pr_size_finding = sizeFinding;
   if (gateFindingsOfPr.length) outcome.workflow_gate_findings = gateFindingsOfPr;
   const tipCompare = await baseTipCompare(fetchImpl, env, repository, pr);
   const allPaths = [...new Set([...changed.paths, ...tipCompare.paths])].sort();
@@ -2964,13 +2987,20 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   // protected head need not contain main's tip; the train, composing S, sends
   // a member back when a protected file it changed is in S otherwise than in
   // the head its Grant approved (K/ train-maintenance.mjs).
-  const reviewFindings = ownerFindings.length ? ownerFindings : [`state_frozen:${layer}`];
+  const reviewFindings = [...ownerFindings, ...(sizeFinding ? [sizeFinding] : [])];
   // Review MINOR-1: in frozen every head needs its own grant (§4.2), the
-  // protected layer's too, so no approval is carried over.
+  // protected layer's too, so no approval is carried over. A size exception
+  // is bound to the exact head the same way (task 0d0abf47): a head that only
+  // merged main in still needs its own grant, because its size is its own.
   const frozen = mode.state === "frozen";
-  if (rules.owner_grant === "required" && outcome.verdict === "ADMITTED") {
-    await ownerReview(fetchImpl, env, repository, pr, workspace, reviewFindings, outcome, tipCompare,
-      { protectedPaths, carryOver: !frozen, frozenLayer: frozen && layer !== "protected" ? layer : null });
+  if ((rules.owner_grant === "required" || sizeFinding) && outcome.verdict === "ADMITTED") {
+    await ownerReview(fetchImpl, env, repository, pr, workspace,
+      reviewFindings.length ? reviewFindings : [`state_frozen:${layer}`], outcome, tipCompare,
+      { protectedPaths, carryOver: !frozen && !sizeFinding, frozenLayer: frozen && layer !== "protected" ? layer : null });
+  } else if (sizeFinding && outcome.verdict !== "ADMITTED") {
+    // Already rejected: do not ask the Owner, but name the size too so the
+    // agent splits (or seeks the exception) in the same round.
+    outcome.reasons.push(sizeFinding);
   }
   // Re-review 7, m2: the file list was read after the head, so a push in
   // between would pair this head's verdict with another head's files.
@@ -4396,6 +4426,7 @@ export const ADMISSION_REASON_GUIDANCE = [
   ["claim_expired", "the claim's lease has expired; renew or re-claim the Task, authorize this head, then re-run this check"],
   ["no_live_claim", "there is no live claim for this work; claim the Task, authorize this head, then re-run this check"],
   ["train_not_queued", "this head is not in the merge train queue; join the queue as the contract says, then re-run this check"],
+  ["pr_too_large", "this PR is over the size limit (500 changed files / 200 renames); split it into smaller PRs, or ask the Owner to approve the pending request named above as the exact-head size exception, then re-run this check"],
   ["changed_files_truncated", "the PR changes too many files for admission to list them all; split the PR, or ask the Owner"],
   ["admission_run_missing", "no admission run was found for this head; re-run the whimwren-work-admission workflow"],
   ["admission_run_not_found", "the named admission run does not exist; re-run the whimwren-work-admission workflow"],
