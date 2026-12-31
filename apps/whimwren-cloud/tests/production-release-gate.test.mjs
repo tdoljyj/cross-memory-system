@@ -167,6 +167,25 @@ test('release refuses changed historical migrations and the old frontier selecto
   ]);
 });
 
+test('release accepts a moved application directory and still refuses changed history', () => {
+  const file = '20260101000000_bootstrap.sql';
+  const current = 'apps/whimwren-cloud/supabase/migrations/';
+  const earlier = 'apps/earlier-cloud/supabase/migrations/';
+  const state = healthy();
+  state.changedPaths = [{ status: 'R100', from: earlier + file, path: current + file }];
+  assert.deepEqual(verifyReleaseState(state), []);
+  for (const change of [
+    { status: 'R099', from: earlier + file, path: current + file },
+    { status: 'R100', from: earlier + file, path: current + '20260101000000_renamed.sql' },
+    { status: 'R100', from: current + file, path: earlier + file },
+    { status: 'D', path: earlier + file },
+    { status: 'A', path: earlier + '20270101000000_elsewhere.sql' },
+  ]) {
+    state.changedPaths = [change];
+    assert.deepEqual(verifyReleaseState(state), [`historical_migration_changed:${change.path}`], change.status);
+  }
+});
+
 test('release CLI checks projection state before and after deployment', async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'release-gate-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
@@ -193,12 +212,17 @@ test('release CLI checks projection state before and after deployment', async (t
   };
   const version = '20260101000000', name = 'bootstrap', sql = 'select 1;\n';
   const filename = `${version}_${name}.sql`;
-  await writeFile(path.join(migrations, filename), sql);
+  // The baseline commit holds the migration in an earlier application directory, moved afterwards.
+  const earlier = path.join(root, 'apps/earlier-cloud/supabase/migrations');
+  await mkdir(earlier, { recursive: true });
+  await writeFile(path.join(earlier, filename), sql);
   git('init', '-b', 'main');
   git('add', '--force', '.');
   git('commit', '-qm', 'Create migration fixture');
+  const sourceCommit = git('rev-parse', 'HEAD');
+  git('mv', path.join(earlier, filename), path.join(migrations, filename));
   await json(path.join(scripts, 'production-release-baseline.json'), {
-    contract: baseline.contract, source_commit: git('rev-parse', 'HEAD'), source_migration: filename,
+    contract: baseline.contract, source_commit: sourceCommit, source_migration: filename,
     source_sha256: createHash('sha256').update(sql).digest('hex'), required_predecessors: [],
     production_history_version: version, production_history_name: name, production_statement_suffix: '',
   });
@@ -834,7 +858,7 @@ test('预检运行回放上一封存包并按同次运行落表，确认只带�
   assert.deepEqual(replayed, ['g000025']);
   assert.deepEqual(result.candidate, { repository, commit: candidateCommit });
   assert.deepEqual([result.contract, result.status, result.workflowCommit, result.runId, result.migrationsSha256],
-    ['clued.fleet-previous-interface.v1', 'PASS', candidateCommit, '4', migrationsSha256]);
+    ['whimwren.fleet-previous-interface.v1', 'PASS', candidateCommit, '4', migrationsSha256]);
   assert.equal(result.previous.commit, 'a'.repeat(40));
   assert.equal(result.previous.acceptanceSha256, acceptanceSha256);
   await assert.rejects(replayPreviousInterfaces(env, { ...deps, replay: async () => ({ status: 'FAIL' }) }), /INTERFACE_RUN_REFUSED/);

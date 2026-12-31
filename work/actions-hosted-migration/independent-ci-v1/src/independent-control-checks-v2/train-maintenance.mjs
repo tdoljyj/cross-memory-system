@@ -633,9 +633,11 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
     for (const job of observed.jobs.filter(observedJob)) {
       if (prior.some(run => run.checkName === job.name)) continue;
       // B4 批三 PR-α（双认）：登记观测到的 workflow 路径（新名下的运行就写新名），不写平台常量。
-      await write('required_run_register', { ...handle, run: { testSha, policyVersion, platform, workflow: observed.path ?? workflow, runId, attempt: 1,
+      const registered = await write('required_run_register', { ...handle, run: { testSha, policyVersion, platform, workflow: observed.path ?? workflow, runId, attempt: 1,
         actorId: observed.actorId, event: 'push', ref: stagingRef,
         checkName: job.name, checkRunId: job.checkRunId, appId: ACTIONS_APP_ID } });
+      // 674630b7 缺陷 2：服务端按批成员判，认领失效的批一条运行都登记不上。忽略这条回复，批就无声空等。
+      if (registered?.status === 'rejected' && registered.error_code === 'ci_work_lease_stale') return { ...batch, membersStale: true };
     }
   }
   const current = view => view?.batchId === batch.batchId && view.generation === batch.generation && view.testSha === testSha;
@@ -977,6 +979,15 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       if (batch.stagingState !== 'settled' || typeof train.inspectBatch !== 'function') return false;
       fx.n++;
       const observed = typeof train.observeRequiredRuns === 'function' ? await train.observeRequiredRuns(batch) : batch;
+      // 成员认领失效（同 landing_prepare 那处 C11 的处理）：当拍作废、成员留队，下一拍重组。批租约本身失效时作废也会被拒，判红。
+      if (observed.membersStale) {
+        // 批自己的租约过期也答同一个码：那不是成员的事，留给下一拍接手。
+        if (!alive()) return false;
+        notice(`::warning::TRAIN_MEMBERS_STALE batch=${batch.batchId} pr=${members.map(m => m.pr).join(',')}`);
+        const cleaned = await cleanup('PR_NOT_OPEN_OR_CHANGED');
+        if (cleaned?.status === 'rejected') fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
+        return true;
+      }
       const result = inspection(await train.inspectBatch(observed));
       const checkStarted = Date.parse(observed.checksStartedAt ?? '');
       // 裁决读出这批的记录与批对不上（登记的运行坏了、S 读不成 S）：带原因作废，成员留队，下一拍按原次序重组。

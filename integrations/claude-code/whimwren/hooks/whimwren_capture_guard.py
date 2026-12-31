@@ -21,6 +21,8 @@ the stop once, with a reason, when it finds:
 * an answered question (AskUserQuestion) with no committed Whimwren write after
   it: Owner decisions are asked as such questions, so every answer counts as
   a decision, whatever its wording;
+* an Owner decision recorded only as a Task (record_type=task) with no
+  decision record after it: a one-shot reminder, never a block;
 * an unsettled standing rule kept by whimwren_rules.py, or fetched rules that
   never reached the context (docs/engineering/shared-rules-memory/README.md
   §4.1, §4.2); each one blocks once.
@@ -55,7 +57,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.0.9"
+__version__ = "1.0.10"
 
 WRITE_TOOLS = (
     "whimwren_record_mutate",
@@ -73,6 +75,9 @@ RECORD_WRITE_TOOLS = (
     "whimwren_project_mutate",
 )
 CHECKPOINT_TOOL = "whimwren_session_checkpoint"
+TASK_ONLY_HINT = ("A Task does not record the decision itself: also write a decision record "
+                   "with whimwren_record_mutate (record_type=decision) or whimwren_decision_supersede "
+                   "(§3, §4.1).")
 EVENT_ONLY_HINT = ("An Event (whimwren_append_event or whimwren_event_append) does not record it: write the "
                    "decision with whimwren_record_mutate (a decision record) or whimwren_decision_supersede "
                    "(§3, §4.1).")
@@ -117,6 +122,7 @@ class Write:
     pos: int
     text: str  # the string values of the call's input, for subject matching
     record: bool = False  # a record write (RECORD_WRITE_TOOLS), not an Event or Evidence
+    record_type: str | None = None  # record_mutate's record_type; decision_supersede counts as decision
     committed: bool = False
     detail: str = "no result"  # why it did not commit
 
@@ -415,8 +421,9 @@ def settle(writes: list[Write], after: int, subject: Subject | None,
     Returns ("settled", ""), ("none", ""), ("failed", detail) when writes were
     tried but none committed, or ("unrelated", "") when writes committed but
     none names the subject. With records_only (an Owner decision), only a
-    record write settles it, and ("event_only", "") means that only Events or
-    Evidence committed after it.
+    record write settles it, ("event_only", "") means that only Events or
+    Evidence committed after it, and ("task_only", "") means only Task
+    records committed after it.
     """
     def names(write: Write) -> bool:
         return subject is None or any(p.search(write.text) for p in subject.patterns)
@@ -424,7 +431,12 @@ def settle(writes: list[Write], after: int, subject: Subject | None,
     later = [write for write in writes if write.pos > after]
     if records_only:
         records = [write for write in later if write.record]
-        if any(write.committed for write in records):
+        committed_records = [write for write in records if write.committed]
+        if committed_records:
+            # Only Tasks followed: the decision itself is still unrecorded.
+            # Any other record type (or an unknown one) settles as before.
+            if all(write.record_type == "task" for write in committed_records):
+                return ("task_only", "")
             return ("settled", "")
         if records:
             return ("failed", records[-1].detail)
@@ -462,8 +474,14 @@ def analyse(entries: list[dict]) -> list[Finding]:
                     tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
                     calls[use_id] = (pos, name, tool_input)
                     if tool_suffix(name) in WRITE_TOOLS:
-                        writes[use_id] = Write(pos, input_text(tool_input),
-                                               record=tool_suffix(name) in RECORD_WRITE_TOOLS)
+                        suffix = tool_suffix(name)
+                        record_type = tool_input.get("record_type")
+                        if suffix == "whimwren_decision_supersede":
+                            record_type = "decision"
+                        writes[use_id] = Write(
+                            pos, input_text(tool_input),
+                            record=suffix in RECORD_WRITE_TOOLS,
+                            record_type=record_type if isinstance(record_type, str) else None)
             continue
         if entry.get("type") != "user":
             continue
@@ -592,6 +610,14 @@ def analyse(entries: list[dict]) -> list[Finding]:
                 "the Host refuses it, tell the Owner which write is still owed (§4). If it needs no "
                 "record, say why.",
             ))
+        elif state == "task_only":
+            # Reminder only, like a decision prompt: the decision: prefix
+            # keeps it out of the blocking set in run().
+            findings.append(Finding(
+                f"decision:answer:{use_id}:task_only",
+                f"- The Owner answered a question (“{chosen}”) and only a Task record followed. "
+                f"{TASK_ONLY_HINT} If it needs no decision record, say why.",
+            ))
         elif state == "event_only":
             findings.append(Finding(
                 f"answer:{use_id}:event_only",
@@ -619,6 +645,13 @@ def analyse(entries: list[dict]) -> list[Finding]:
                 f"- An Owner message may be a decision (matched “{match.group(0)}” in “{quote}”) and "
                 f"the Whimwren write after it did not commit ({detail}). Fix and retry it; if Whimwren or "
                 "the Host refuses it, tell the Owner which write is still owed (§4).",
+            ))
+        elif state == "task_only":
+            findings.append(Finding(
+                f"decision:{key}:task_only",
+                f"- An Owner message may be a decision (matched “{match.group(0)}” in “{quote}”) and "
+                f"only a Task record followed. {TASK_ONLY_HINT} If it is not a material decision, no "
+                "decision record is needed.",
             ))
         elif state == "event_only":
             findings.append(Finding(

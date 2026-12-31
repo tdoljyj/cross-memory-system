@@ -132,6 +132,7 @@ import {
   readWorkflowTriggers,
   renderSummary,
   admissionReasonGuidance,
+  prSizeFinding,
   admissionReasonsWithGuidance,
   authorizationOnlyRejection,
   resolvePublicSupabaseConfig,
@@ -3098,6 +3099,43 @@ test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with 
   assert.ok(!rejected.calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC)));
 });
 
+test("pr size gate (task 0d0abf47): boundaries, Owner exception on the exact head, within limits untouched", async () => {
+  const many = (n, status = "modified") => Array.from({ length: n }, (_, i) => ({ filename: `docs/${i}.md`, status,
+    ...(status === "renamed" ? { previous_filename: `old/${i}.md` } : {}) }));
+  assert.equal(prSizeFinding(many(500), 500), null);
+  assert.equal(prSizeFinding(many(501), 501), "pr_too_large:files=501>500");
+  assert.equal(prSizeFinding(many(200, "renamed"), 200), null);
+  assert.equal(prSizeFinding(many(201, "renamed"), 201), "pr_too_large:renames=201>200");
+  assert.equal(prSizeFinding(many(501, "renamed"), 501), "pr_too_large:files=501>500,renames=501>200");
+  assert.match(admissionReasonGuidance("pr_too_large:files=501>500"), /split it into smaller PRs/);
+
+  const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
+  const pending = { body: { status: "ok", admitted: false, owner_request: { request_id: "r1", status: "pending", confirm_path: "/confirm/r1" } } };
+  const run = async (prFiles, door) => {
+    const { fetchImpl, calls } = fakeFetch({ [FILES]: { body: prFiles }, [COMPARE]: { body: { status: "ahead" } },
+      [VERIFY]: { body: admittedPayload }, ...(door ? { [DOOR]: door } : {}) });
+    const ev = { pull_request: { ...withClaim().pull_request, changed_files: prFiles.length } };
+    const outcome = await evaluateIn({ env: env(), event: ev, eventName: "pull_request", fetchImpl });
+    return { outcome, calls };
+  };
+  // Over the limit and no grant yet: rejected, the Owner is asked about this
+  // exact head, and the reason names the size.
+  let { outcome, calls } = await run(many(501), pending);
+  assert.deepEqual([outcome.admitted, outcome.verdict], [false, "REJECTED"]);
+  assert.match(outcome.reasons[0], /^owner_review_required \(pr_too_large:files=501>500\); ask the Owner to approve /);
+  const asked = calls.find((c) => c.url.endsWith(OWNER_REVIEW_RPC));
+  assert.deepEqual(asked.body.p_input.resources, [`repo:o/r/${HEAD}`]);
+  assert.match(asked.body.p_input.note, /large pull request \(pr_too_large:files=501>500\)/);
+  // The Owner grants the exception for this head: admitted.
+  ({ outcome } = await run(many(501), { body: { status: "ok", admitted: true, grant: { grant_id: "g-size", replayed: false } } }));
+  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
+  assert.ok(outcome.notices.some((n) => n.startsWith("owner_review_granted:g-size")));
+  // At the limit: admitted as before, the Owner is never asked.
+  ({ outcome, calls } = await run(many(500), pending));
+  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
+  assert.ok(!calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC)));
+});
+
 test("evaluate (re-review 7, m2): a head that moves during admission is an error, not a verdict", async () => {
   const { fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload },
     [PULL]: { body: { number: 452, head: { sha: "f".repeat(40) }, base: { sha: BASE, ref: "main" } } } });
@@ -4546,6 +4584,21 @@ const denials=[
  ['unsupported retry actor',f=>{f.run.triggering_actor={id:456,login:'other',type:'User'};f.env.GITHUB_TRIGGERING_ACTOR='other';}],
 ];
 for(const [label,change]of denials)test(`Native automation refuses ${label}`,async()=>{const f=fixture();change(f);assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,false);});
+// Task 674630b7（原单 8ff4027f）：准入类工作流的自动重跑由本仓库工作流的 GITHUB_TOKEN 触发，
+// triggering_actor 是 github-actions[bot]。只认这一个钉死的身份，且只在重跑时认。
+const actionsBot={id:41898282,login:'github-actions[bot]',type:'Bot'};
+const rerunBy=(who,attempt)=>{const f=fixture();f.run.run_attempt=attempt;f.env.GITHUB_RUN_ATTEMPT=String(attempt);f.run.triggering_actor={...who};f.env.GITHUB_TRIGGERING_ACTOR=who.login;return f;};
+test('a github-actions[bot] rerun of the automation head qualifies (#2160 runs 52723001567 / 52704271327)',async()=>{
+ const r=await qualifyTrustedAutomationRoute(rerunBy(actionsBot,2));assert.equal(r.qualified,true,JSON.stringify(r));
+});
+for(const [label,who,attempt]of[
+ ['on a first attempt',actionsBot,1],
+ ['with another id',{...actionsBot,id:1},2],
+ ['as a user account',{...actionsBot,type:'User'},2],
+ ['for any other bot',{id:41898283,login:'other[bot]',type:'Bot'},2],
+])test(`github-actions[bot] identity is not accepted ${label}`,async()=>{
+ assert.deepEqual(await qualifyTrustedAutomationRoute(rerunBy(who,attempt)),{qualified:false,reason:'triggering_actor_identity'});
+});
 test('independent gate wires the exact event through route and rechecks execution epoch',async()=>{
  const f=fixture();const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.automation_self_hosted],[true,true]);assert.equal(f.epochReads,2);
  const stale=fixture();stale.staleSecondEpoch=true;const refused=await gate({...stale,eventName:'pull_request'});assert.equal(refused.admitted,false);assert.equal(refused.automation_self_hosted,false);assert.deepEqual(refused.reasons,['work_claim_execution_epoch_stale']);
