@@ -23,6 +23,17 @@ as the string `{"mode": "deploy"}` (or `"preflight"`, `"backup"`,
   of the schemas affected by Whimwren migrations, validates the dump and encrypted
   round-trip, destroys runner plaintext, and uploads only the encrypted dump
   plus a checksum manifest.
+- `migrate` reuses the last such dump instead of taking a new one when it is
+  under 24 hours old, verifies (both checksums and decryption) and none of the
+  migrations applied since it, or about to be applied, changes or removes
+  existing data. A migration shows that either by being purely additive (the
+  script can prove it) or by carrying its own comment line
+  `-- backup-reuse: keeps-existing-data`, which the independent review of its
+  pull request must confirm; adding or replacing functions is allowed, plainly
+  destructive statements are refused even with the line. Anything unclear takes
+  a fresh dump. Restoring from a reused dump loses what was written after it.
+  SQL run by hand outside a recorded migration is invisible to this check: run
+  `backup` after it.
 - `source-capture` captures one reviewed nonsecret storage client source and
   requires `source_request_id` and `source_request_digest`.
 - `deploy` builds, gates, deploys `whimwren-cloud` and runs the post-deploy checks.
