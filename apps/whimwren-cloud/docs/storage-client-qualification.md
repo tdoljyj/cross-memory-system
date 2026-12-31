@@ -19,7 +19,7 @@ There is no provider list, write, retry, or automatic qualification.
 The existing deployment workflow maps two dedicated read-only secrets to the
 collector's runtime variables. `WHIMWREN_STORAGE_SOURCE_DATABASE_URL` belongs to a
 LOGIN role whose only capability is membership in the NOLOGIN
-`clued_storage_source_reader_v2` role. That role can execute only
+`whimwren_storage_source_reader_v2` role. That role can execute only
 `whimwren_storage_source.authorization_request_snapshot_v2(uuid)` and has no
 backing-table privileges. `WHIMWREN_STORAGE_SOURCE_CLOUDFLARE_TOKEN` has only the
 minimum Cloudflare KV read permission used for the committed OAuth namespace.

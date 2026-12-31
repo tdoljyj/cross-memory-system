@@ -93,7 +93,7 @@ test('runtime reference repair preserves frozen layout and creates independently
   const rollback=async fn=>{await db.query('begin');try{await fn();}finally{await db.query('rollback');}};
   const denied=e=>e.code==='42501'&&e.message==='storage_runtime_authority_denied';
   await t.test('ordinary callers cannot invoke the temporary deployment operation',async()=>{
-   for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+   for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
     assert.equal((await db.query('select has_function_privilege($1,$2,\'execute\') v',[role,sig])).rows[0].v,false);
     const client=server.getPgClient();clients.push(client);await client.connect();await client.query('set role '+role);
     await assert.rejects(repair({actor:client}),e=>e.code==='42501');

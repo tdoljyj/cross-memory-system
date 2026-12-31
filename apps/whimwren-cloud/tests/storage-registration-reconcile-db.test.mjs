@@ -370,7 +370,7 @@ test('registration reconciliation: actual program authority, independent of the 
    });
    await t.test('forged GUC is not an external credential and helper is owner-only',async()=>{
     const identity=await scalar("select id v from whimwren_private.issuer_identities_v1 where kind='storage' and legacy_key=$1",[issuer]);
-    for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+    for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
      assert.equal(await scalar("select has_function_privilege($1,'whimwren_private.storage_registration_program_authority_v1(text,uuid,uuid,uuid)','execute') v",[role]),false);
      for(const signature of ['whimwren_private.storage_current_registration_reconcile_v1(text,jsonb)',
       'whimwren_private.storage_current_registration_plan_v1(text,uuid,uuid)',

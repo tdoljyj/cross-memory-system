@@ -103,7 +103,7 @@ test('three-state master control: actual PostgreSQL migrations and Native author
       const s=await status(legacy.connection);assert.equal(s.state,'partial');assert.equal(s.master_generation,0);assert.equal(s.reconsent_required,true);
       await assert.rejects(set(legacy.connection,true),e=>e.code==='42501'&&e.message==='storage_master_reconsent_required');
       await login(native,other,otherSession);await assert.rejects(status(legacy.connection),e=>e.code==='42501');await login(native);
-      for(const role of ['anon','service_role','clued_worker_gateway']){
+      for(const role of ['anon','service_role','whimwren_worker_gateway']){
         const actor=server.getPgClient();clients.push(actor);await actor.connect();await actor.query('set role '+role);await login(actor);
         await assert.rejects(rpc('whimwren_storage_owner_manage_v2',{action:'master_status',connection_id:legacy.connection},actor),e=>e.code==='42501');
       }

@@ -154,9 +154,9 @@ test('the rules brief is resume read without writing', async (t) => {
 
     await t.test('only the Worker gateway role runs it', async () => {
       const door = 'public.whimwren_rules_brief_v1(text)';
-      const granted = (await admin.query(`select r.rolname from unnest(array['anon','authenticated','service_role','authenticator','clued_worker_gateway','whimwren_worker_gateway']) r(rolname)
+      const granted = (await admin.query(`select r.rolname from unnest(array['anon','authenticated','service_role','authenticator','whimwren_worker_gateway']) r(rolname)
         where has_function_privilege(r.rolname,$1,'execute')`, [door])).rows.map((row) => row.rolname);
-      assert.deepEqual(granted, ['clued_worker_gateway', 'whimwren_worker_gateway'], door);
+      assert.deepEqual(granted, ['whimwren_worker_gateway'], door);
       // B8 dropped the old-name shell of this door.
       assert.equal((await admin.query(`select to_regprocedure('public.clued_rules_brief_v1(text)') is null as gone`)).rows[0].gone, true);
     });

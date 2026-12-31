@@ -707,7 +707,7 @@ test('connection renewal from serving Worker through the migrated database', {ti
       finally {await sql("update whimwren_private.ci_quota_counters_v1 set policy=jsonb_set(policy,'{phase}','1') where user_id=$1 and project_id=$2 and row_kind='pool_policy'",[f.user,f.project]);}
     });
     await t.test('H1 gateway-only yield revalidates signed fields and explicit revocation',async () => {
-      for (const role of ['anon','authenticated','service_role','clued_worker_gateway']) {
+      for (const role of ['anon','authenticated','service_role','whimwren_worker_gateway']) {
         const {safe}=await sql("select bool_and(not has_function_privilege($1,p.oid,'execute')) safe from pg_proc p where p.pronamespace='whimwren_private'::regnamespace and p.proname='ci_renewal_handover_v1'",[role]);
         assert.equal(safe,true);
       }

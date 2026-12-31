@@ -83,7 +83,7 @@ test('视图只授权 authenticated，节点列表里没有托管执行者那一
     has_function_privilege('authenticated','public.whimwren_merge_train_view_v1(jsonb)','execute') authenticated,
     has_function_privilege('anon','public.whimwren_merge_train_view_v1(jsonb)','execute') anon,
     has_function_privilege('service_role','public.whimwren_merge_train_view_v1(jsonb)','execute') service_role,
-    has_function_privilege('clued_worker_gateway','public.whimwren_merge_train_view_v1(jsonb)','execute') gateway`);
+    has_function_privilege('whimwren_worker_gateway','public.whimwren_merge_train_view_v1(jsonb)','execute') gateway`);
   assert.deepEqual(grants, { authenticated: true, anon: false, service_role: false, gateway: false });
   await assert.rejects(d.db.native('whimwren_merge_train_view_v1', { project_id: d.project }), /merge_train_view_input_invalid/);
 });

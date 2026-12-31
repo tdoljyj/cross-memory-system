@@ -247,7 +247,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
     ['whimwren-binding-expiry-sweep','3-59/10 * * * *','select whimwren_private.binding_expiry_sweep_v1()'],
     ['whimwren-storage-i9-conflict','4-59/10 * * * *','select whimwren_private.storage_conflict_sweep_v1()'],
    ],'DB scheduler registration is mandatory and exact');
-   for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+   for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
     for(const signature of ['storage_conflict_sweep_v1()','storage_conflict_close_v1(uuid)','storage_conflict_close_candidate_v1(uuid)','storage_conflict_supported_v1(uuid)','storage_conflict_assert_v1(uuid,uuid,jsonb,jsonb)','storage_automatic_reconcile_v1(text,jsonb)','storage_automatic_reconcile_candidate_v1(whimwren_private.storage_jobs_v1)','storage_conflict_load_before_automatic_v1(text,jsonb)'])
      assert.equal((await db.query('select has_function_privilege($1,$2,\'execute\') v',[role,'whimwren_private.'+signature])).rows[0].v,false);
     assert.equal((await db.query("select has_table_privilege($1,'whimwren_private.storage_conflict_isolations_v1','update') v",[role])).rows[0].v,false);

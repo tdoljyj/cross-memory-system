@@ -49,8 +49,8 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     // 旧环境名的声明被拒（20261231180000），不另开请求。
     assert.deepEqual((await hosted(claims({ environment: 'clued-admission' }))).reasons, ['environment_mismatch']);
     const acl = (await admin.query(`select r,has_function_privilege(r,'public.whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)','EXECUTE') ok
-      from unnest(array['anon','authenticated','service_role','clued_worker_gateway']) r`)).rows.map(x => [x.r, x.ok]);
-    assert.deepEqual(acl, [['anon', false], ['authenticated', false], ['service_role', false], ['clued_worker_gateway', true]]);
+      from unnest(array['anon','authenticated','service_role','whimwren_worker_gateway']) r`)).rows.map(x => [x.r, x.ok]);
+    assert.deepEqual(acl, [['anon', false], ['authenticated', false], ['service_role', false], ['whimwren_worker_gateway', true]]);
     const p = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: first.request_id, choice: 'once' });
     committed(await native('whimwren_owner_grant_v1', { confirmation_token: p.confirmation_token, view_digest: p.view_digest }));
     assert.deepEqual(await one('select anchor_binding_id,environment from whimwren_private.ci_hosted_identity_v1 where repository_id=$1',

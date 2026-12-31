@@ -88,7 +88,7 @@ test('列车 v2：未签名的 Binding 无法领用或绕过首次入队闸口',
     f.token, { action: 'merge_queue_join', scope: 'project:'+f.project, pr_ref: 'fixture/repository-12345#42', head_sha: sha('test head') },
   ]);
   assert.equal(result.error_code, 'ci_work_lease_stale');
-  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+  for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
     const { rows: [acl] } = await f.admin.query(`select
       has_table_privilege($1,'whimwren_private.ci_train_call_v2','INSERT') context_write,
       has_table_privilege($1,'whimwren_private.ci_train_work_v2','UPDATE') lease_write,

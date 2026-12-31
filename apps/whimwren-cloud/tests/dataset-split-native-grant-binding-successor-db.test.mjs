@@ -124,11 +124,11 @@ for (const scene of ['boundaries','consume-race']) test(`Native Binding successo
       values($1,'synthetic','Foreign successor fixture',$2,array['context:read','context:write'],array['*']) returning id`,
       [other,hash()])).rows[0].id;
     const targets=Object.values(plan.targets);
-    const ownClaim=await roleCall('clued_worker_gateway','select public.whimwren_work_claim_v1($1,$2) v',
+    const ownClaim=await roleCall('whimwren_worker_gateway','select public.whimwren_work_claim_v1($1,$2) v',
       [newToken,{scope,task_id:TASK,holder_label:'Self-reported synthetic successor holder',
         holder_client:'isolated Node test',holder_session_ref:'successor-fixture-'+uid(),
         write_set:targets.map(id=>'record:'+id),idempotency_key:'successor-claim-'+uid()}],
-      {...claims(),role:'clued_worker_gateway'});
+      {...claims(),role:'whimwren_worker_gateway'});
     assert.equal(ownClaim.status,'committed');
     const claimId=ownClaim.claim.claim_id;
     // Real v12 authorization rows, not mocked permission predicates.
@@ -182,7 +182,7 @@ for (const scene of ['boundaries','consume-race']) test(`Native Binding successo
         beforeCatalog.filter(x=>!changed.includes(x.signature)));
       await assertGatewayCloseoutBoundary(db);
       await assert.rejects(db.query(candidateSql),/dataset_split_binding_successor_source_changed/);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
         for(const sig of [signature,linkSignature,'whimwren_private.dataset_split_grant_correction_view_for_choices_v1(uuid,jsonb)']){
           assert.equal((await db.query("select has_function_privilege($1,$2,'EXECUTE') v",[role,sig])).rows[0].v,false);
         }

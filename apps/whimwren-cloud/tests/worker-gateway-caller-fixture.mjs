@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-export const GATEWAY_ROLE = 'clued_worker_gateway';
+export const GATEWAY_ROLE = 'whimwren_worker_gateway';
 export const CLOSEOUT_MIGRATION = '20261010161848_worker_gateway_closeout_v1.sql';
 export const AUTHORIZATION_SUCCESSOR_MIGRATIONS = [
   '20261014044323_all_contexts_authorization_v2.sql',
@@ -122,8 +122,12 @@ export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   return CLOSEOUT_MIGRATION;
 }
 export async function setWorkerGatewayCaller(client) {
-  await client.query('set role clued_worker_gateway');
-  await client.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({role:GATEWAY_ROLE})]);
+  // A chain stopped part way, or one that applies older migrations after the role successor, grants only the role
+  // from before the rename; 20261231233000 drops it, and then the new one is the only role there is.
+  await client.query('reset role');
+  const {rows:[{role}]} = await client.query("select coalesce(to_regrole('clued'||'_worker_gateway'),to_regrole('whimwren'||'_worker_gateway'))::text as role");
+  await client.query('set role '+role);
+  await client.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({role})]);
 }
 export async function workerGatewayRpc(client,name,proof,input) {
   assert.match(name,/^(clued|whimwren)_[a-z0-9_]+$/,'only fixed public RPC names');

@@ -59,13 +59,13 @@ async function applyQualifiedMigrations(admin, names) {
   assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   assert.equal(legacyDigest((await admin.query("select prosrc from pg_proc where oid='public.whimwren_project_mutate(text,jsonb)'::regprocedure")).rows[0].prosrc),
     '64503257b828c3dcf1405fc378a9d297faf559cec29a373e77e5013e2eb76262', 'retired alias keeps its sealed business body');
-  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+  for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
     assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
       false, role + ' cannot execute the retired alias');
   }
   for (const signature of ['whimwren_private.authorization_writer_guard_v2(uuid)',
     'whimwren_private.authorization_writer_require_v2(uuid)', 'whimwren_private.authorization_sources_view_v2(uuid)']) {
-    for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+    for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
       assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed,
         false, `${role} cannot directly call private successor helper ${signature}`);
     }
