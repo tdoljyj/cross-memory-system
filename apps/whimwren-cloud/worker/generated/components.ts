@@ -30,7 +30,7 @@ export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.publisher-pr-qualification-source": "1.0.0",
   "script.independent-native-publication": "1.1.80",
   "script.resource-maintenance": "1.0.1",
-  "script.non-pr-control-source": "1.0.7",
+  "script.non-pr-control-source": "1.0.8",
   "script.source-only-workflow": "1.0.2",
   "script.control-workflow-source": "1.0.28",
   "script.required-applicability": "1.0.16",
