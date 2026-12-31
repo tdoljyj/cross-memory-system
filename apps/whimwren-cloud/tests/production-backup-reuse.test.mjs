@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {backupProblem,changesSince,destructiveStatement,HISTORY_CONTRACT,MAX_AGE_MS,statements} from '../scripts/production-backup-reuse.mjs';
+import {backupProblem,changesSince,destructiveStatement,HISTORY_CONTRACT,MAX_AGE_MS,query,statements} from '../scripts/production-backup-reuse.mjs';
 
 test('statements that only add or replace logic keep the backup usable',()=>{
   for(const sql of [
@@ -49,6 +49,64 @@ test('a declared migration may patch functions but never obviously destroy data'
   assert.notEqual(destructiveStatement("select '-- backup-reuse: keeps-existing-data';"),null);
 });
 
+test('a declaration never covers a hidden change of existing data',()=>{
+  for(const sql of [
+    'insert into t values (1) on conflict (id) do update set c=2;',
+    'with x as (update t set c=1 returning *) select * from x;',
+    'merge into t using s on t.id=s.id when matched then update set c=1;',
+    'do $p$ begin if true then update t set c=1; end if; end $p$;',
+    'do $p$ begin for r in select 1 loop update public.t x set c=1; end loop; end $p$;',
+    'do $p$ begin begin update only t as x set c=1; end; end $p$;',
+    "do 'begin update t set c=1; delete from t; end';",
+    'do $p$ begin execute $q$ delete from t $q$; end $p$;',
+    'drop owned by r;','drop sequence s;',"select setval('s',1);",'alter sequence s restart with 1;',
+    'alter type ty drop attribute a;',
+  ])assert.notEqual(destructiveStatement(`-- backup-reuse: keeps-existing-data\n${sql}`),null,sql);
+  for(const sql of [
+    'create trigger g before update or delete or truncate on t execute function f(); select private.patch();',
+    'revoke insert, update, delete, truncate on t from r; select private.patch();',
+    'select 1 from t for update; select private.patch();',
+    'alter table t add constraint k foreign key (a) references u(id) on update set null on delete set null, owner to r; select private.patch();',
+  ])assert.equal(destructiveStatement(`-- backup-reuse: keeps-existing-data\r\n${sql}`),null,sql);
+});
+
+test('only a whole top-level comment line declares',()=>{
+  const line='-- backup-reuse: keeps-existing-data';
+  for(const sql of [
+    `/*\n${line}\n*/ select private.patch();`,
+    `create function f() returns void language sql as $$\n${line}\n$$; select private.patch();`,
+    `select private.patch('\n${line}\n');`,
+    `${line}? NO\nselect private.patch();`,
+    `select 1; ${line}\nselect private.patch();`,
+  ])assert.notEqual(destructiveStatement(sql),null,sql);
+  assert.notEqual(destructiveStatement('-- note\rdelete from t;'),null);
+});
+
+test('a column or constraint that calls a function takes a fresh backup',()=>{
+  assert.notEqual(destructiveStatement('alter table t add column c int default private.wipe();'),null);
+  assert.notEqual(destructiveStatement('alter table t add constraint k check (private.check_row(a));'),null);
+  assert.equal(destructiveStatement("alter table t add column c timestamptz not null default now(), "+
+    "add column d uuid references public.u(id), add constraint k check (char_length(a) between 1 and 9 and b in ('x'));"),null);
+});
+
+test('a failed database query never repeats the password',()=>{
+  const before=process.env.WHIMWREN_MIGRATION_DATABASE_URL;
+  process.env.WHIMWREN_MIGRATION_DATABASE_URL='postgresql://u:s3cret-pw@db.invalid:5432/postgres?sslmode=no-verify';
+  try {
+    let seen;
+    assert.throws(()=>query('select 1',(file,args,options)=>{
+      seen={args,env:options.env.WHIMWREN_PSQL_URL};
+      throw Object.assign(Error(`Command failed: ${file} ${args.join(' ')} ${options.env.WHIMWREN_PSQL_URL}`),{status:2});
+    }),error=>error.message==='the production database query failed (exit 2)'&&!error.cause);
+    assert.ok(!seen.args.join(' ').includes('s3cret-pw'));
+    assert.ok(seen.env.includes('s3cret-pw')&&seen.env.includes('sslmode=require'));
+    process.env.WHIMWREN_MIGRATION_DATABASE_URL='s3cret-pw is not a url';
+    assert.throws(()=>query('select 1'),error=>!JSON.stringify([error.message,{...error}]).includes('s3cret-pw'));
+  } finally {
+    if(before===undefined)delete process.env.WHIMWREN_MIGRATION_DATABASE_URL;else process.env.WHIMWREN_MIGRATION_DATABASE_URL=before;
+  }
+});
+
 test('dollar bodies and strings do not split statements',()=>{
   assert.equal(statements("create function f() returns text language sql as $$ select ';' $$; grant select on t to a;").length,2);
   assert.equal(statements('/* open'),null);
@@ -77,6 +135,8 @@ test('everything applied since the backup and everything pending is checked',()=
   assert.deepEqual(changesSince({history,current:rows({version:'20261231000000',statements:['create table b(i int);']}),pending}),
     {applied_since_backup:['20261231000000'],pending:['n.sql']});
   assert.throws(()=>changesSince({history,current:rows({version:'20261231000000',statements:['delete from b;']}),pending}),/may change data/);
+  assert.throws(()=>changesSince({history,current:rows({version:'20261231000000',
+    statements:['create table b(i int) -- note','delete from b']}),pending}),/may change data/);
   assert.throws(()=>changesSince({history,current:rows({version:'20261231000000'}),pending}),/no recorded SQL/);
   assert.throws(()=>changesSince({history,current:[],pending}),/gone from production/);
   assert.throws(()=>changesSince({history,current:rows(),pending:[{name:'n.sql',sql:'truncate a;'}]}),/n\.sql may change/);

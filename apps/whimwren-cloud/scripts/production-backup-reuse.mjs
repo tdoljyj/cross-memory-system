@@ -5,7 +5,6 @@ import {execFileSync,spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {appendFileSync,createReadStream,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
 
 export const HISTORY_CONTRACT='whimwren.production-backup-history.v1';
 export const REUSE_CONTRACT='whimwren.production-backup-reuse.v1';
@@ -20,13 +19,19 @@ const VERSION=/^[0-9]{14}$/;
 const MIGRATION=/^[0-9]{14}_[a-z0-9_]+\.sql$/;
 
 // Statements with comments removed, every string replaced by 'S', quoted identifiers by "Q" and dollar-quoted text by $B;
-// the dollar bodies are kept beside the statement that holds them. Returns null when the text does not close.
+// the dollar bodies are kept beside the statement that holds them. The result is marked declared when a top-level comment
+// line is exactly the declaration below. Returns null when the text does not close.
 export function statements(sql) {
   const out=[];let text='',bodies=[],i=0;
   const flush=()=>{const t=text.replace(/\s+/g,' ').trim().toLowerCase();if(t)out.push({text:t,bodies});text='';bodies=[];};
   while(i<sql.length) {
     const c=sql[i],two=sql.slice(i,i+2);
-    if(two==='--') {const end=sql.indexOf('\n',i);i=end<0?sql.length:end;text+=' ';continue;}
+    if(two==='--') {
+      let end=i;
+      while(end<sql.length&&sql[end]!=='\n'&&sql[end]!=='\r')end++;
+      if(DECLARATION.test(sql.slice(i,end))&&/(^|[\r\n])[ \t]*$/.test(sql.slice(0,i)))out.declared=true;
+      i=end;text+=' ';continue;
+    }
     if(two==='/*') {
       let depth=1;i+=2;
       while(i<sql.length&&depth) {
@@ -75,6 +80,14 @@ const ALTER_TABLE=new RegExp(`^alter table (?:if exists )?(?:only )?${NAME} (.+)
 const TABLE_ACTIONS=[/^add (column|constraint) /,/^add (check|unique|primary key|foreign key)\b/,/^drop constraint (?!.*\bcascade\b)/,
   /^(enable|force|no force|disable) row level security$/,/^(enable|disable) (always |replica )?trigger /,/^owner to /,
   /^alter (column )?(?:[a-z_][a-z0-9_$]*|"q") (set default |drop default$|set not null$|drop not null$)/,/^validate constraint /];
+// Adding a column or constraint evaluates its default or check on every existing row, so a function there may write.
+const SAFE_CALLS=new Set(('check in any all array and or not as identity unique key exclude varchar char numeric decimal '+
+  'references timestamp timestamptz now clock_timestamp statement_timestamp transaction_timestamp gen_random_uuid coalesce nullif '+
+  'char_length length octet_length lower upper btrim trim cardinality array_length jsonb_typeof json_typeof').split(' '));
+function addsOnly(action) {
+  const rest=action.replace(/\breferences [^ (]+ ?\(/g,'references (');
+  return [...rest.matchAll(/([a-z_"][a-z0-9_$."]*) ?\(/g)].every(([,name])=>SAFE_CALLS.has(name.replace(/^pg_catalog\./,'')));
+}
 const ALLOWED=[
   /^create (unlogged )?table (?!.*(\)|"q"|[a-z0-9_]) as\b)/,
   /^create (unique )?index /,/^create (or replace )?(function|procedure|view|(constraint )?trigger) /,
@@ -84,26 +97,37 @@ const ALLOWED=[
 ];
 function additive({text}) {
   const table=ALTER_TABLE.exec(text);
-  if(table)return topLevelParts(table[1]).every(action=>TABLE_ACTIONS.some(pattern=>pattern.test(action)));
+  if(table)return topLevelParts(table[1]).every(action=>
+    TABLE_ACTIONS.some(pattern=>pattern.test(action))&&(!/^add\b/.test(action)||addsOnly(action)));
   return ALLOWED.some(pattern=>pattern.test(text));
 }
 // A migration the scan cannot prove (most patch a function through a DO block) may declare, on its own comment line, that
-// it changes no existing data; the independent review of its pull request checks that. These stay refused anyway.
-export const DECLARATION=/^-- backup-reuse: keeps-existing-data\b/m;
-const NEVER=/^(update|delete|truncate)\b|\b(delete from|truncate table|drop (table|column|schema|type))\b|^alter table .*\b(drop (?!constraint|default|not null)|rename|type)\b|\bcascade;?$/;
-function plainlyDestructive({text,bodies}) {
-  if(NEVER.test(text))return true;
-  if(!/^do\b/.test(text))return false;
+// it changes no existing data; the independent review of its pull request checks that. These stay refused anyway, wherever
+// they stand in a statement, a DO block or any dollar text inside one. SQL assembled from quoted strings is left to review.
+export const DECLARATION=/^-- backup-reuse: keeps-existing-data[ \t]*$/;
+const NEVER=[
+  /\bdelete from\b/,/\btruncate\b(?! on\b| or\b| ?,)/,/\bmerge into\b/,/\bdo update set\b/,
+  new RegExp(`\\bupdate (?:only )?${NAME}(?: \\*)?(?: (?:as )?(?!set\\b)[a-z_"][a-z0-9_$"]*)? set\\b`),
+  /\bdrop (table|column|schema|type|sequence|owned|database|materialized view|attribute)\b/,/\bdrop\b.*\bcascade\b/,
+  /\balter table\b.*\b(drop (?!constraint|default|not null)|rename|type)\b/,/\balter sequence\b.*\brestart\b/,/\bsetval ?\(/,
+];
+function destroysWithin({text,bodies}) {
+  if(NEVER.some(pattern=>pattern.test(text)))return true;
   return bodies.some(body=>{
     const parts=statements(body);
-    return !parts||parts.some(part=>/\b(delete from|truncate|drop (table|column|schema|type))\b|^(begin )?(update|delete) /.test(part.text));
+    return !parts||parts.some(destroysWithin);
   });
+}
+function plainlyDestructive({text,bodies}) {
+  // Only what runs while the migration applies: the statement itself and a DO block. A function body is stored, not run.
+  if(!/^do\b/.test(text))return NEVER.some(pattern=>pattern.test(text));
+  return !bodies.length||destroysWithin({text,bodies});
 }
 // null when the migration leaves existing rows and columns alone, else the first statement that may not.
 export function destructiveStatement(sql) {
   const parts=statements(sql);
   if(!parts)return 'unreadable SQL';
-  const found=DECLARATION.test(sql)?parts.find(plainlyDestructive):parts.find(part=>!additive(part));
+  const found=parts.declared?parts.find(plainlyDestructive):parts.find(part=>!additive(part));
   return found?found.text.slice(0,120):null;
 }
 
@@ -128,7 +152,7 @@ export function changesSince({history,current,pending}) {
   const applied=current.filter(row=>!before.has(row.version));
   for(const row of applied) {
     if(!Array.isArray(row.statements)||!row.statements.length)throw Error(`migration ${row.version} has no recorded SQL`);
-    const found=destructiveStatement(row.statements.join(';\n'));
+    const found=destructiveStatement(row.statements.join('\n;\n'));
     if(found)throw Error(`migration ${row.version} applied since the backup may change data: ${found}`);
   }
   for(const {name,sql} of pending) {
@@ -138,12 +162,21 @@ export function changesSince({history,current,pending}) {
   return {applied_since_backup:applied.map(row=>row.version),pending:pending.map(file=>file.name)};
 }
 
-function query(sql) {
-  const url=new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL);
-  url.searchParams.delete('uselibpqcompat');
-  if(url.searchParams.get('sslmode')==='no-verify')url.searchParams.set('sslmode','require');
-  return JSON.parse(execFileSync('docker',['run','--rm','-i','--user',`${process.getuid()}:${process.getgid()}`,'postgres:17-alpine',
-    'psql',url.toString(),'-v','ON_ERROR_STOP=1','-X','-tA','-c',sql],{encoding:'utf8',maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']}));
+// The connection string carries the password: it travels in the environment, never in an argument, and a failure reports
+// only the exit code, because a child process error repeats the whole command.
+export function query(sql,run=execFileSync) {
+  let answer;
+  try {
+    const url=new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL);
+    url.searchParams.delete('uselibpqcompat');
+    if(url.searchParams.get('sslmode')==='no-verify')url.searchParams.set('sslmode','require');
+    answer=run('docker',['run','--rm','-i','-e','WHIMWREN_PSQL_URL','--user',`${process.getuid?.()??0}:${process.getgid?.()??0}`,
+      'postgres:17-alpine','sh','-c','exec psql "$WHIMWREN_PSQL_URL" -v ON_ERROR_STOP=1 -X -tA -c "$1"','psql',sql],
+    {encoding:'utf8',maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe'],env:{...process.env,WHIMWREN_PSQL_URL:url.toString()}});
+  } catch(error) {
+    throw Error(`the production database query failed (exit ${Number.isInteger(error.status)?error.status:'unknown'})`);
+  }
+  return JSON.parse(answer);
 }
 const versionsSql="select coalesce(json_agg(version order by version),'[]') from supabase_migrations.schema_migrations";
 function currentRows(known) {
@@ -253,4 +286,4 @@ async function main(command) {
     console.log(`A fresh backup is needed: ${error.message}`);
   }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await main(process.argv[2]);
+if(import.meta.main)await main(process.argv[2]);

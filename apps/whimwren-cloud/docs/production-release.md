@@ -32,6 +32,8 @@ as the string `{"mode": "deploy"}` (or `"preflight"`, `"backup"`,
   pull request must confirm; adding or replacing functions is allowed, plainly
   destructive statements are refused even with the line. Anything unclear takes
   a fresh dump. Restoring from a reused dump loses what was written after it.
+  SQL run by hand outside a recorded migration is invisible to this check: run
+  `backup` after it.
 - `source-capture` captures one reviewed nonsecret storage client source and
   requires `source_request_id` and `source_request_digest`.
 - `deploy` builds, gates, deploys `whimwren-cloud` and runs the post-deploy checks.
