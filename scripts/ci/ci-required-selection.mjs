@@ -131,7 +131,8 @@ export const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-nati
   'apps/whimwren-cloud/tests/fleet-version-order-db.test.mjs',
   'apps/whimwren-cloud/tests/fleet-version-gates-db.test.mjs',
   'apps/whimwren-cloud/tests/fleet-evidence-window-db.test.mjs',
-  'apps/whimwren-cloud/tests/credential-prefix-db.test.mjs'];
+  'apps/whimwren-cloud/tests/credential-prefix-db.test.mjs',
+  'apps/whimwren-cloud/tests/train-capacity-retry-db.test.mjs'];
 // The database tests whimwren-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -155,7 +156,7 @@ const AUTHORIZATION_DB_TESTS = [
   'project-board-db', 'project-board-sections-db', 'project-invitations-db', 'project-owner-create-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
   'migration-size-gate-db', 'resume-constraint-index-db', 'rules-brief-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-recall-db', 'search-context-rereview-db', 'search-text-partition-parallel-db', 'session-context-from-token-db',
-  'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
+  'task-board-switch-db', 'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-occupancy-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
   'work-claims-resource-kinds-db', 'work-next-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
   // Database tests no required suite ran until ci-required-selection.test.mjs required each to run or be exempted
