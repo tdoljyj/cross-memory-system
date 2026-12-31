@@ -125,7 +125,7 @@ export async function setWorkerGatewayCaller(client) {
   // A chain stopped part way, or one that applies older migrations after the role successor, grants only the role
   // from before the rename; 20261231233000 drops it, and then the new one is the only role there is.
   await client.query('reset role');
-  const {rows:[{role}]} = await client.query("select coalesce(to_regrole('clued'||'_worker_gateway'),to_regrole('whimwren'||'_worker_gateway'))::text as role");
+  const {rows:[{role}]} = await client.query("select coalesce(to_regrole('clued_worker_gateway'),to_regrole('whimwren_worker_gateway'))::text as role");
   await client.query('set role '+role);
   await client.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({role})]);
 }
