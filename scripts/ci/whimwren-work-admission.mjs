@@ -3559,6 +3559,9 @@ export const ADMISSION_APP_ID = 5164952;
 // execution epoch and rerun checks; it adds bounded main-refresh provenance.
 export const AUTOMATION_BOT = Object.freeze({ id: 337003645, login: 'whimwren-admission[bot]', type: 'Bot' });
 const WEB_FLOW = Object.freeze({ id: 19864447, login: 'web-flow', type: 'User' });
+// The workflow GITHUB_TOKEN's identity: the train's automatic rerun of an admission-class run is triggered by it
+// (Task 674630b7). Accepted as triggering_actor of a rerun only; run.actor stays AUTOMATION_BOT.
+const ACTIONS_BOT = Object.freeze({ id: 41898282, login: 'github-actions[bot]', type: 'Bot' });
 const APP_ID = ADMISSION_APP_ID;
 const SHA = /^[a-f0-9]{40}$/;
 const positive = value => Number.isSafeInteger(value) && value > 0;
@@ -3658,7 +3661,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
     requireProof(samePR(pr, context), 'owner_pr_identity');
     requireProof(run.triggering_actor?.login === env.GITHUB_TRIGGERING_ACTOR &&
       (attempt === 1 ? identity(run.triggering_actor, AUTOMATION_BOT) :
-        identity(run.triggering_actor, AUTOMATION_BOT) || identity(run.triggering_actor, owner)), 'triggering_actor_identity');
+        [AUTOMATION_BOT, owner, ACTIONS_BOT].some(allowed => identity(run.triggering_actor, allowed))), 'triggering_actor_identity');
     if (await livePR(read, repository, context) === null) {
       const main = await read(`/repos/${repository}/branches/main`);
       requireProof(main?.name === 'main' && main.commit?.sha === pr.base.sha, 'main_tip_changed');

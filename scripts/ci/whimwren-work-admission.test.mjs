@@ -4546,6 +4546,21 @@ const denials=[
  ['unsupported retry actor',f=>{f.run.triggering_actor={id:456,login:'other',type:'User'};f.env.GITHUB_TRIGGERING_ACTOR='other';}],
 ];
 for(const [label,change]of denials)test(`Native automation refuses ${label}`,async()=>{const f=fixture();change(f);assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,false);});
+// Task 674630b7（原单 8ff4027f）：准入类工作流的自动重跑由本仓库工作流的 GITHUB_TOKEN 触发，
+// triggering_actor 是 github-actions[bot]。只认这一个钉死的身份，且只在重跑时认。
+const actionsBot={id:41898282,login:'github-actions[bot]',type:'Bot'};
+const rerunBy=(who,attempt)=>{const f=fixture();f.run.run_attempt=attempt;f.env.GITHUB_RUN_ATTEMPT=String(attempt);f.run.triggering_actor={...who};f.env.GITHUB_TRIGGERING_ACTOR=who.login;return f;};
+test('a github-actions[bot] rerun of the automation head qualifies (#2160 runs 52723001567 / 52704271327)',async()=>{
+ const r=await qualifyTrustedAutomationRoute(rerunBy(actionsBot,2));assert.equal(r.qualified,true,JSON.stringify(r));
+});
+for(const [label,who,attempt]of[
+ ['on a first attempt',actionsBot,1],
+ ['with another id',{...actionsBot,id:1},2],
+ ['as a user account',{...actionsBot,type:'User'},2],
+ ['for any other bot',{id:41898283,login:'other[bot]',type:'Bot'},2],
+])test(`github-actions[bot] identity is not accepted ${label}`,async()=>{
+ assert.deepEqual(await qualifyTrustedAutomationRoute(rerunBy(who,attempt)),{qualified:false,reason:'triggering_actor_identity'});
+});
 test('independent gate wires the exact event through route and rechecks execution epoch',async()=>{
  const f=fixture();const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.automation_self_hosted],[true,true]);assert.equal(f.epochReads,2);
  const stale=fixture();stale.staleSecondEpoch=true;const refused=await gate({...stale,eventName:'pull_request'});assert.equal(refused.admitted,false);assert.equal(refused.automation_self_hosted,false);assert.deepEqual(refused.reasons,['work_claim_execution_epoch_stale']);
