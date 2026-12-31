@@ -403,6 +403,7 @@
   "apps/whimwren-cloud/tests/whimwren-b8-credential-verifier-dual-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-b8-credential-verifier-write-v2-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-b8-drop-old-shells-db.test.mjs": 60,
+  "apps/whimwren-cloud/tests/whimwren-drop-old-roles-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-b8-old-name-callers-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs": 45,
   "apps/whimwren-cloud/tests/whimwren-b8-role-successors-db.test.mjs": 60,
