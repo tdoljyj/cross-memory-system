@@ -432,7 +432,7 @@ test('production backup mode encrypts and verifies the dump before removing plai
   const backup = productionWorkflow.split(/\n      - name: /)
     .find((step) => step.startsWith('Create and verify encrypted pre-migration backup\n'));
   const publisher = await readFile(new URL('../scripts/verify-production-backup-scope.mjs', import.meta.url), 'utf8');
-  assert.match(backup, /if: \$\{\{ inputs\.mode == 'backup' \|\| inputs\.mode == 'migrate' \}\}/);
+  assert.match(backup, /if: \$\{\{ \(inputs\.mode == 'backup' \|\| inputs\.mode == 'migrate'\) && steps\.backup_reuse\.outputs\.reuse != 'true' \}\}/);
   assert.match(backup, /secrets\.WHIMWREN_PRODUCTION_BACKUP_KEY/);
   assert.match(backup, /--user \"\$\(id -u\):\$\(id -g\)\"/);
   assert.match(backup, /searchParams\.delete\(\"uselibpqcompat\"\)/);
@@ -2125,7 +2125,13 @@ test('migration cannot consume a grant or apply without a successful verified en
   // The grant is consumed inside the apply step's transaction (release door v1).
   const apply=index('Apply the named migrations');
   assert.ok(encryption>=0&&encryption<target&&target<backup&&backup<gate&&gate<apply);
-  for(const i of [encryption,backup])assert.match(steps[i],/if: \$\{\{ inputs\.mode == 'backup' \|\| inputs\.mode == 'migrate' \}\}/);
+  assert.match(steps[encryption],/if: \$\{\{ inputs\.mode == 'backup' \|\| inputs\.mode == 'migrate' \}\}/);
+  assert.match(steps[backup],/if: \$\{\{ \(inputs\.mode == 'backup' \|\| inputs\.mode == 'migrate'\) && steps\.backup_reuse\.outputs\.reuse != 'true' \}\}/);
+  const reuse=index('Reuse a recent verified backup when no existing data changes');
+  assert.ok(target<reuse&&reuse<backup);
+  assert.match(steps[reuse],/id: backup_reuse/);
+  assert.match(steps[reuse],/if: \$\{\{ inputs\.mode == 'migrate' \}\}/);
+  assert.match(steps[gate],/BACKUP_REUSE: \$\{\{ steps\.backup_reuse\.outputs\.reuse \}\}/);
   assert.match(steps[backup],/id: pre_migration_backup/);
   assert.match(steps[gate],/BACKUP_OUTCOME: \$\{\{ steps\.pre_migration_backup\.outcome \}\}/);
   const script=/node -e '([^']+)'/.exec(steps[gate])?.[1]; assert.ok(script);
@@ -2145,6 +2151,14 @@ test('migration cannot consume a grant or apply without a successful verified en
     await save(manifest);await writeFile(path.join(root,'whimwren-production-pre-migration.dump.enc'),'tampered');
     assert.notEqual(run('success'),0);
     await rm(path.join(root,'production-backup-manifest.json'));assert.notEqual(run('success'),0);
+    const reused={contract:'whimwren.production-backup-reuse.v1',source_commit:manifest.source_commit,database_identity:manifest.database_identity,backup_run_id:7,encrypted_sha256:manifest.encrypted_sha256};
+    const keep=r=>writeFile(path.join(root,'production-backup-reuse.json'),JSON.stringify(r));
+    const gated=reuse=>spawnSync(process.execPath,['-e',script],{cwd:temp,encoding:'utf8',env:{...process.env,GITHUB_SHA:manifest.source_commit,BACKUP_OUTCOME:'skipped',BACKUP_REUSE:reuse,WHIMWREN_PRODUCTION_DATABASE_IDENTITY:manifest.database_identity}}).status;
+    assert.notEqual(gated('true'),0,'no reuse record');
+    await keep(reused);assert.equal(gated('true'),0);
+    for(const reuse of ['false',''])assert.notEqual(gated(reuse),0,reuse);
+    for(const changed of [{contract:'other'},{source_commit:'c'.repeat(40)},{database_identity:'supabase:other:postgres'},{backup_run_id:'7'},{encrypted_sha256:'x'}]){
+      await keep({...reused,...changed});assert.notEqual(gated('true'),0,JSON.stringify(changed));}
   }finally{
     assert.equal(path.dirname(temp),os.tmpdir());assert.ok(path.basename(temp).startsWith('whimwren-backup-gate-'));
     await rm(temp,{recursive:true,force:true});

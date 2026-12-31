@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {backupProblem,changesSince,destructiveStatement,HISTORY_CONTRACT,MAX_AGE_MS,statements} from '../scripts/production-backup-reuse.mjs';
+
+test('statements that only add or replace logic keep the backup usable',()=>{
+  for(const sql of [
+    'create table public.t(id uuid primary key);',
+    'create unique index if not exists i on public.t(id);',
+    'alter table public.t add column if not exists c text, add constraint k check (c in (\'a\',\'b\'));',
+    'alter table public.t drop constraint k, enable row level security;',
+    'create or replace function f() returns void language plpgsql as $f$ begin delete from t; end $f$;',
+    'drop trigger if exists x on public.t; drop function if exists f(integer);',
+    'revoke all on function f() from public; grant execute on function f() to authenticated;',
+    "comment on table public.t is 'drop table t; delete from t';",
+    '-- update public.t set c=1;\n/* truncate t; /* nested */ */ notify pgrst;',
+  ])assert.equal(destructiveStatement(sql),null,sql);
+});
+
+test('anything that can change existing data takes a fresh backup',()=>{
+  for(const sql of [
+    'update public.t set c=1;',
+    'delete from public.t;',
+    'truncate public.t;',
+    'insert into public.t values (1) on conflict (id) do update set c=2;',
+    'drop table public.t;',
+    'alter table public.t drop column c;',
+    'alter table public.t add column d text, drop c;',
+    'alter table public.t alter column c type integer using 0;',
+    'alter table public.t rename column c to d;',
+    'drop function f() cascade;',
+    'create table public.u as select * from public.t;',
+    'select private.patch();',
+    'do $p$ begin execute pg_get_functiondef(1); end $p$;',
+    'create table public.t(id int); \'unterminated',
+  ])assert.notEqual(destructiveStatement(sql),null,sql);
+});
+
+test('a declared migration may patch functions but never obviously destroy data',()=>{
+  const declared=sql=>destructiveStatement(`-- backup-reuse: keeps-existing-data\n${sql}`);
+  assert.equal(declared(`do $p$ declare v text; begin v:=pg_get_functiondef('f()'::regprocedure);
+    execute replace(v,'delete from t','x'); end $p$;`),null);
+  assert.equal(declared('select private.patch();'),null);
+  for(const sql of [
+    'update public.t set c=1;','delete from public.t;','truncate public.t;','drop table public.t;',
+    'alter table public.t drop column c;','alter table public.t drop c;','alter table public.t alter column c type text;',
+    'do $p$ begin delete from public.t; end $p$;','do $p$ begin update public.t set c=1; end $p$;',
+    'do $p$ begin if true then truncate public.t; end if; end $p$;',
+  ])assert.notEqual(declared(sql),null,sql);
+  assert.notEqual(destructiveStatement("select '-- backup-reuse: keeps-existing-data';"),null);
+});
+
+test('dollar bodies and strings do not split statements',()=>{
+  assert.equal(statements("create function f() returns text language sql as $$ select ';' $$; grant select on t to a;").length,2);
+  assert.equal(statements('/* open'),null);
+});
+
+const now=Date.parse('2026-12-31T12:00:00Z');
+const manifest={contract:'whimwren.production-pre-migration-backup.v1',database_project:'whimwren-prod',database_identity:'supabase:x:postgres',
+  scope_verification:{verified:true},created_at:'2026-12-31T00:00:00Z',dump_bytes:5,dump_sha256:'a'.repeat(64),
+  encrypted_sha256:'b'.repeat(64),source_commit:'c'.repeat(40)};
+const history={contract:HISTORY_CONTRACT,source_commit:manifest.source_commit,versions:['20261230000000']};
+const check=(m={},h={},at=now)=>backupProblem({manifest:{...manifest,...m},history:{...history,...h},identity:'supabase:x:postgres',now:at});
+
+test('only a recent, verified backup of this database with its history counts',()=>{
+  assert.equal(check(),null);
+  assert.ok(check({},{},Date.parse(manifest.created_at)+MAX_AGE_MS+1));
+  assert.ok(check({database_identity:undefined}));
+  assert.ok(check({scope_verification:{verified:false}}));
+  assert.ok(check({encrypted_sha256:'x'}));
+  assert.ok(check({},{versions:[]}));
+  assert.ok(check({},{source_commit:'d'.repeat(40)}));
+});
+
+test('everything applied since the backup and everything pending is checked',()=>{
+  const rows=(...extra)=>[{version:'20261230000000'},...extra];
+  const pending=[{name:'n.sql',sql:'create table a(i int);'}];
+  assert.deepEqual(changesSince({history,current:rows({version:'20261231000000',statements:['create table b(i int);']}),pending}),
+    {applied_since_backup:['20261231000000'],pending:['n.sql']});
+  assert.throws(()=>changesSince({history,current:rows({version:'20261231000000',statements:['delete from b;']}),pending}),/may change data/);
+  assert.throws(()=>changesSince({history,current:rows({version:'20261231000000'}),pending}),/no recorded SQL/);
+  assert.throws(()=>changesSince({history,current:[],pending}),/gone from production/);
+  assert.throws(()=>changesSince({history,current:rows(),pending:[{name:'n.sql',sql:'truncate a;'}]}),/n\.sql may change/);
+});
