@@ -29,3 +29,5 @@ main.board-page { max-width: 90rem; }
   .board-page .board-table td::before { content: attr(data-label); display: block; font-size: 0.8rem; opacity: 0.7; }
   .board-page .board-part, .board-page .board-card { padding: 0.75rem; }
 }
+.board-page .board-hook-state { margin: 0 0.75rem; }
+.board-page .board-hook-add input { width: min(32rem, 100%); margin: 0 0.5rem; }

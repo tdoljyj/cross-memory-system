@@ -184,6 +184,14 @@ const SWITCH_REFUSED: Record<string, string> = {
   project_not_found: "找不到这个项目。",
 };
 
+// Project hooks, record only (Task 503ec706): which repositories belong to this project.
+type HookRow = { repository: string; recording: boolean; updatedAt: string };
+const HOOK_REFUSED: Record<string, string> = {
+  repository_invalid: "认不出这个地址。请填类似 https://github.com/名字/仓库 的地址。",
+  repository_registered_elsewhere: "这个仓库正在另一个项目里记录。请先到那个项目停止记录，再回来添加。",
+  project_not_found: "找不到这个项目。",
+};
+
 const listOf = (value: unknown): Json[] => Array.isArray(value) ? value.filter(object) : [];
 const placed = (value: unknown): Placed => object(value)
   ? { state: textOf(value.state), level: textOf(value.level) } : { state: "", level: "" };
@@ -280,6 +288,9 @@ function ProjectBoard() {
   const [partError, setPartError] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [switchMessage, setSwitchMessage] = useState("");
+  const [hookRows, setHookRows] = useState<HookRow[] | null>(null);
+  const [hookDraft, setHookDraft] = useState("");
+  const [hookMessage, setHookMessage] = useState("");
   const current = useRef<Session | null>(null);
   // Changes with the account and with the project, so late answers are dropped.
   const epoch = useRef(0);
@@ -310,6 +321,7 @@ function ProjectBoard() {
     setDedicated(null); setOpen({}); setEdits({}); setHistories({}); setLink(null); setColumnsShown(false);
     setRevoking(""); setUnlocking(""); setPending(false); setPartError("");
     setReceipt(null); setSwitchMessage("");
+    setHookRows(null); setHookDraft(""); setHookMessage("");
   }
 
   async function load() {
@@ -557,6 +569,53 @@ function ProjectBoard() {
     </section>;
   }
 
+  // Reads the list, or with a change turns recording on or off for one repository.
+  async function projectHooks(change?: { repository: string; mode: "record" | "off" }) {
+    if (pending) return;
+    const generation = epoch.current;
+    setPending(true); setHookMessage("");
+    try {
+      const value = await call("whimwren_project_hooks_v1",
+        { project_id: project, action: change ? "set" : "read", ...change });
+      if (epoch.current !== generation) return;
+      if (value.status === "ok" && Array.isArray(value.repositories)) {
+        setHookRows(listOf(value.repositories).map(item => ({ repository: textOf(item.repository),
+          recording: item.mode !== "off", updatedAt: textOf(item.updated_at) })));
+        if (change?.mode === "record") setHookDraft("");
+      } else setHookMessage(value.status === "moved" ? "这个项目已合并到另一个项目，请刷新页面。"
+        : HOOK_REFUSED[textOf(value.error_code)] ?? "没有成功，请重试。");
+    } catch (failure) {
+      if (epoch.current === generation)
+        setHookMessage(failure instanceof RequestFailure && failure.message !== FAILED ? failure.message : "没有成功，请重试。");
+    } finally { if (epoch.current === generation) setPending(false); }
+  }
+
+  function hookCard() {
+    return <div className="board-card" role="region" aria-label="项目钩子">
+      <h2>项目钩子（只记录，不拦）</h2>
+      {hookRows === null
+        ? <button type="button" disabled={pending} onClick={() => void projectHooks()}>查看项目钩子</button>
+        : <>
+          <p>登记这个项目的代码仓库并开启记录后，装了 Whimwren 插件的电脑在这个仓库里干活时，会记下“哪些操作按规矩本来会被拦”，
+            但什么都不拦，也不提醒。记录只存在那台电脑上。开关在电脑下次读取 Whimwren 会话后生效。</p>
+          {hookRows.length === 0 && <p className="context-muted">还没有登记仓库。</p>}
+          <ul>{hookRows.map(row => <li key={row.repository}>
+            <code>{row.repository}</code>
+            <span className="context-muted board-hook-state">{row.recording ? "记录中" : "已停止"}
+              {when(row.updatedAt) && `（${when(row.updatedAt)}）`}</span>
+            <button type="button" disabled={pending}
+              onClick={() => void projectHooks({ repository: row.repository, mode: row.recording ? "off" : "record" })}>
+              {row.recording ? "停止记录" : "重新开启"}</button>
+          </li>)}</ul>
+          <label className="board-hook-add">仓库地址<input value={hookDraft} aria-label="仓库地址"
+            placeholder="https://github.com/名字/仓库" onChange={event => setHookDraft(event.target.value)} /></label>
+          <button type="button" disabled={pending || !hookDraft.trim()}
+            onClick={() => void projectHooks({ repository: hookDraft.trim(), mode: "record" })}>开启记录</button>
+        </>}
+      {hookMessage && <p role="alert">{hookMessage}</p>}
+    </div>;
+  }
+
   function actorName(actor: string) {
     if (actor === "owner") return "你（网页）";
     if (actor.startsWith("key:")) return actor.slice(4) || "未知";
@@ -724,6 +783,7 @@ function ProjectBoard() {
       {data.parts.map(item => part(item, writable))}
       {keyList(data.keys)}
       {switchCard(data.parts)}
+      {hookCard()}
       <button type="button" aria-expanded={columnsShown} onClick={() => setColumnsShown(!columnsShown)}>
         {columnsShown ? "收起任务栏目" : "显示任务栏目"}</button>
       {columnsShown && columns(value)}
@@ -746,6 +806,7 @@ function ProjectBoard() {
       {keyCard()}
       {dedicated ? keyList(dedicated.keys)
         : <p><button type="button" disabled={pending} onClick={() => void readParts([])}>查看能读写看板的设备</button></p>}
+      {hookCard()}
       {columns(board)}
     </>;
   }
