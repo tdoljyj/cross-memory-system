@@ -1,4 +1,5 @@
 import { projectRpcByTool, projectTools } from "./projects";
+import { retryOnceOnStatementTimeout } from "./statement-timeout-retry";
 // 489152fa B6 PR-3a: every Binding-token prefix check reads the shared rule
 // (`whimwren_bnd_` only since B8-J) from credential-prefix.ts.
 import { BINDING_TOKEN_PREFIXES, ISSUED_BINDING_TOKEN_PREFIX, hasBindingTokenPrefix, isBindingToken, looksLikeBindingToken } from "./credential-prefix";
@@ -2242,8 +2243,13 @@ async function callRpc(
       }
     : payload;
 
+  // Resume alone is run again after a statement timeout (Task 06f340c3).
+  const send = (path: string, init: RequestInit & { userToken?: string }) => name === "whimwren_session_resume"
+    ? retryOnceOnStatementTimeout(name, () => supabaseRequest(env, path, init))
+    : supabaseRequest(env, path, init);
+
   if (!hasBindingTokenPrefix(token)) {
-    return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
+    return await send("/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
       body: JSON.stringify({ p_tool: name, p_input: transportPayload }),
@@ -2251,7 +2257,7 @@ async function callRpc(
   }
 
   const tokenHash = await sha256(token);
-  return await supabaseRequest(env, `/rest/v1/rpc/${rpcByTool[name]}`, {
+  return await send(`/rest/v1/rpc/${rpcByTool[name]}`, {
     method: "POST",
     body: JSON.stringify({ p_token_hash: tokenHash, p_input: transportPayload }),
   });
