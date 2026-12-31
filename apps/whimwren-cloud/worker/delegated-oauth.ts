@@ -368,9 +368,9 @@ export async function handleDelegatedOAuth(request: Request, env: DelegatedOAuth
       apiHandler: { async fetch(req, boundEnv, context) { return scopedApi(req, boundEnv, context.props as AuthProps, ctx); } },
       defaultHandler: { async fetch(req, boundEnv) { return await consentRoute(req, boundEnv) || await fallback(req); } },
       authorizeEndpoint: '/oauth/authorize', tokenEndpoint: '/oauth/token', clientRegistrationEndpoint: '/oauth/register',
-      scopesSupported: SCOPES, clientIdMetadataDocumentEnabled: false, allowPlainPKCE: false, allowImplicitFlow: false,
+      scopesSupported: SCOPES, requiredScopes: SCOPES, clientIdMetadataDocumentEnabled: false,
       accessTokenTTL: 900, refreshTokenTTL: 365 * 86400,
-      resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: SCOPES, resource_name: 'Whimwren' },
+      resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], resource_name: 'Whimwren' },
       tokenExchangeCallback: async ({ grantType, props, scope, requestedScope }) => {
         await checkBinding(env, props);
         const narrowed = scope.some(item => !requestedScope.includes(item));

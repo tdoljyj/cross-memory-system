@@ -318,17 +318,19 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         where binding_id = $1`, [tokens.bindingId]);
       const expiredCall = await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id });
       assert.ok(expiredCall.status >= 400, String(expiredCall.status));
+      const [userId, grantId] = tokens.access_token.split(':');
+      const grantRows = async () => (await env.OAUTH_KV.list({ prefix: `grant:${userId}:${grantId}` })).keys.length
+        + (await env.OAUTH_KV.list({ prefix: `token:${userId}:${grantId}:` })).keys.length;
+      assert.ok(await grantRows() > 0, 'the grant and its tokens are stored before the expired refresh');
       const expiredRefresh = await run('/oauth/token', form({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId, resource }));
       assert.ok(expiredRefresh.status >= 400, String(expiredRefresh.status));
       const evaluation = await evaluate(id);
       assert.equal(evaluation.integration_state, 'REAUTH_REQUIRED');
-
-      // the provider's own expiry cleanup: past the token and grant lifetimes Workers KV evicts the grant
-      // and its tokens (the provider stores them with expiration / expirationTtl)
-      const [userId, grantId] = tokens.access_token.split(':');
-      const grantRows = async () => (await env.OAUTH_KV.list({ prefix: `grant:${userId}:${grantId}` })).keys.length
-        + (await env.OAUTH_KV.list({ prefix: `token:${userId}:${grantId}:` })).keys.length;
-      assert.ok(await grantRows() > 0, 'the grant and its tokens are stored before expiry');
+      // workers-oauth-provider 1.x: tokenExchangeCallback answering invalid_grant
+      // revokes the grant and its tokens in KV. That delete must not go through
+      // the revocation hook (it only arms on RFC 7009 requests), so revoke_issuer
+      // is still never called; the client simply authorizes again.
+      assert.equal(await grantRows(), 0, 'the expired refresh revoked the grant and its tokens');
       const deletes = env.OAUTH_KV.deletes.length;
       Date.now = () => previousNow() + 3 * 86_400_000;
       try {
@@ -337,7 +339,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         assert.ok((await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id })).status >= 400);
       } finally { Date.now = previousNow; }
       assert.deepEqual(env.OAUTH_KV.deletes.slice(deletes).filter((name) => name.includes(grantId)), [],
-        'the cleanup is eviction, not a delete through the revocation hook');
+        'no further deletes after the grant is gone');
 
       assert.equal(rpcLog.includes('whimwren_authorization_revoke_issuer_v12'), false, rpcLog.join());
       assert.equal(await issuerAudit(), audit, 'no revoke_issuer audit row');
