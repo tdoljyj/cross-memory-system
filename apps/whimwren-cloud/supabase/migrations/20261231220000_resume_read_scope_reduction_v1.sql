@@ -62,8 +62,14 @@ select pg_temp.resume_read_patch('whimwren_private.binding_read_scopes_v2(uuid,u
   $r$        and whimwren_private.binding_scope_readable_v1(b.id,e.resource_id);$r$);
 
 -- A: an uncorrelated scalar subquery is evaluated once, and only when a claimed Task needs it.
-select pg_temp.resume_read_patch('whimwren_private.decision_notice_live_v1(uuid,uuid,text,uuid,integer)',
-  $a$whimwren_private.decision_notice_open_v1(p_user,whimwren_private.binding_read_scopes_v2(p_user,p_binding),p_scope,$a$,
-  $r$whimwren_private.decision_notice_open_v1(p_user,(select whimwren_private.binding_read_scopes_v2(p_user,p_binding)),p_scope,$r$);
+-- decision_notices_v1 creates decision_notice_live_v1 and belongs to the scope-migration set some replays exclude,
+-- so patch it only when it is present; those chains still migrate, and the full chain always has it.
+do $$ begin
+  if to_regprocedure('whimwren_private.decision_notice_live_v1(uuid,uuid,text,uuid,integer)') is not null then
+    perform pg_temp.resume_read_patch('whimwren_private.decision_notice_live_v1(uuid,uuid,text,uuid,integer)',
+      $a$whimwren_private.decision_notice_open_v1(p_user,whimwren_private.binding_read_scopes_v2(p_user,p_binding),p_scope,$a$,
+      $r$whimwren_private.decision_notice_open_v1(p_user,(select whimwren_private.binding_read_scopes_v2(p_user,p_binding)),p_scope,$r$);
+  end if;
+end $$;
 
 drop function pg_temp.resume_read_patch(text,text,text);
