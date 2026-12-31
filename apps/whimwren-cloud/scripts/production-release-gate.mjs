@@ -25,6 +25,11 @@ const repositoryDirectory = join(appDirectory, '..', '..');
 const migrationsDirectory = join(appDirectory, 'supabase', 'migrations');
 const migrationPathPrefix = 'apps/whimwren-cloud/supabase/migrations/';
 const migrationName = (file) => file.slice(migrationPathPrefix.length);
+// The application directory has moved since the baseline commit, so history is compared across every
+// application's migrations: a file moved here unchanged under its own name is not a changed migration.
+const appMigrationPath = /^apps\/[^/]+\/supabase\/migrations\//;
+const movedUnchanged = ({ status, path, from }) => status === 'R100' && path.startsWith(migrationPathPrefix) &&
+  appMigrationPath.test(from ?? '') && from.replace(appMigrationPath, '') === migrationName(path);
 const requiredKeys = ['global.priority_frontier', 'global.__aggregate__'];
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -56,9 +61,11 @@ export function verifyReleaseState({ baseline, sourceSql, history, changedPaths,
   if (sha256(sourceSql) !== baseline.source_sha256) errors.push('baseline_source_hash_changed');
 
   const migrationVersion = baseline.source_migration.slice(0, 14);
-  const changedMigrationPaths = changedPaths.filter(({ path }) => path?.startsWith(migrationPathPrefix));
+  const changedMigrationPaths = changedPaths.filter((change) =>
+    appMigrationPath.test(change.path ?? '') && !movedUnchanged(change));
   for (const { status, path } of changedMigrationPaths) {
-    const version = /^(\d{12,14})_/.exec(migrationName(path))?.[1];
+    const version = path.startsWith(migrationPathPrefix)
+      ? /^(\d{12,14})_/.exec(migrationName(path))?.[1] : null;
     if (status !== 'A' || !version || version <= migrationVersion) {
       errors.push(`historical_migration_changed:${path}`);
     }
@@ -220,7 +227,7 @@ async function main() {
     }
   }
   const diff = git(['diff', '--name-status', '--find-renames', baseline.source_commit, commit, '--',
-    migrationPathPrefix]);
+    'apps/*/supabase/migrations/*']);
   const changedPaths = diff ? diff.split('\n').map((line) => {
     const fields = line.split('\t');
     return { status: fields[0], path: fields.at(-1), ...(fields.length > 2 ? { from: fields[1] } : {}) };
