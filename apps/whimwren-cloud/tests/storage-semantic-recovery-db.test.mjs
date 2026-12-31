@@ -102,7 +102,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
    }
   });
   await t.test("no public/API role can call helpers or touch semantic evidence directly", async () => {
-   for (const role of ["anon", "authenticated", "service_role", "clued_worker_gateway"]) {
+   for (const role of ["anon", "authenticated", "service_role", "whimwren_worker_gateway"]) {
     assert.equal(await scalar("select has_table_privilege($1,'whimwren_private.storage_semantic_attempts_v1','select,insert,update,delete') v", [role]), false);
     assert.equal(await scalar("select has_function_privilege($1,'whimwren_private.storage_semantic_record_attempt_v1(uuid,uuid,jsonb,jsonb)','execute') v", [role]), false);
    }

@@ -188,7 +188,7 @@ test('切换函数自带 60 秒语句超时：登录角色的 8 秒不够搬完�
 test('权限：只有登录的 Owner 调得动；agent 连接、匿名和网关都不行', async () => {
   const { id } = await scene();
   const signature = 'public.whimwren_task_board_switch_v1(jsonb)';
-  for (const role of ['anon', 'authenticated', 'service_role', 'authenticator', 'clued_worker_gateway']) {
+  for (const role of ['anon', 'authenticated', 'service_role', 'authenticator', 'whimwren_worker_gateway']) {
     const { allowed } = (await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0];
     assert.equal(allowed, role === 'authenticated', role);
   }
@@ -524,7 +524,7 @@ test('项目钩子：只有登录网页的 Owner 能读写，agent 连接和其�
   const id = await project();
   const signature = 'public.whimwren_project_hooks_v1(jsonb)';
   const roles = ['anon', 'authenticated', 'service_role', 'authenticator',
-    ...(await admin.query("select rolname from pg_roles where rolname='clued_worker_gateway'")).rows.map(x => x.rolname)];
+    ...(await admin.query("select rolname from pg_roles where rolname='whimwren_worker_gateway'")).rows.map(x => x.rolname)];
   for (const role of roles) {
     const allowed = (await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed;
     assert.equal(allowed, role === 'authenticated', role);

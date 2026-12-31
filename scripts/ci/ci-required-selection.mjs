@@ -218,6 +218,8 @@ const AUTHORIZATION_DB_TESTS = [
   'whimwren-internal-function-names-db',
   // 改名：库内函数里的旧品牌字样（锁名、令牌前缀、提示）换新名（20261227080000）。
   'whimwren-internal-strings-db',
+  // 改名：删掉三个旧名数据库角色（20261231233000）。
+  'whimwren-drop-old-roles-db',
   // 改名 B8：资料中心 artifact_role 新旧值都认，权限回显请求所带的值（20261226002000）。
   'whimwren-b8-resource-role-dual-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。
@@ -510,7 +512,9 @@ export const SUITE_COMMANDS = {
   'components': [
     { cwd: '.', argv: [PYTHON, 'scripts/whimwren_components.py', 'check', '--base', '{base}'] },
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'tests.test_whimwren_components', 'tests.test_whimwren_version_check',
-      'tests.test_whimwren_capture_guard', 'tests.test_whimwren_rules'] },
+      'tests.test_whimwren_capture_guard', 'tests.test_whimwren_rules',
+      // The M2 domain-authority issuer tests (Task 1502fd80): the coverage check names tests/ Python tests for this command.
+      'tests.test_issue_m2_domain_authority'] },
     // The repo-hosted hook projection's emit/check semantics (hooks/consumer is the source of truth).
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'tests.test_hook_projection'] },
     // The integration builder's own tests (they were in no suite before defect C).

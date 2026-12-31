@@ -239,7 +239,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     await fault('another Binding cannot borrow current Native grants',async()=>{},()=>verify(input,otherToken),/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
     const acl=(await admin.query(`select
       has_function_privilege('anon','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') verify,
-      has_function_privilege('clued_worker_gateway','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
+      has_function_privilege('whimwren_worker_gateway','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
       has_function_privilege('anon','whimwren_private.model_domain_normalize_row_successor(public.whimwren_agent_bindings,public.whimwren_memories)','EXECUTE') normal,
       has_function_privilege('authenticated','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') human,
       has_function_privilege('service_role','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') service`)).rows[0];

@@ -211,7 +211,7 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
     }
     await assert.rejects(() => native({ id: task }, { role: 'authenticated' }), /direct_human_session_required/);
     await assert.rejects(() => native({ id: task }, { ...fresh(owner), client_id: 'delegated-oauth-client' }), /direct_human_session_required/);
-    for (const role of ['anon', 'service_role', 'clued_worker_gateway']) {
+    for (const role of ['anon', 'service_role', 'whimwren_worker_gateway']) {
       const caller = server.getPgClient();
       clients.push(caller);
       await caller.connect();
@@ -243,7 +243,7 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
       'whimwren_private.task_owner_reference_ids_v1(uuid,public.whimwren_memories,text[],text[])',
       'whimwren_private.task_owner_currentness_v1(uuid,public.whimwren_memories,text[])'];
     for (const signature of signatures) {
-      for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway']) {
         const allowed = (await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') v", [role, signature])).rows[0].v;
         assert.equal(allowed, signature.startsWith('public.') && role === 'authenticated', `${role} ${signature}`);
       }

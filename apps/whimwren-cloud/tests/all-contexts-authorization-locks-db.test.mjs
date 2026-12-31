@@ -322,7 +322,7 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       const rows = (await admin.query(`select p.oid::regprocedure::text signature from pg_proc p where
         p.pronamespace='whimwren_private'::regnamespace and p.proname like 'authorization_writer%v2'
         and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute')
-          or has_function_privilege('clued_worker_gateway',p.oid,'execute'))`)).rows;
+          or has_function_privilege('whimwren_worker_gateway',p.oid,'execute'))`)).rows;
       assert.deepEqual(rows, []);
       assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
       const catalog = (await admin.query(`select p.oid::regprocedure::text signature,p.proacl::text acl,

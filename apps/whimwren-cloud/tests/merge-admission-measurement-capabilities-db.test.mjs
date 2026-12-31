@@ -117,10 +117,10 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
       assert.deepEqual(await catalog(admin),installedCatalog);
       assert.equal((await admin.query(`select count(*)::int n from pg_proc where pronamespace='public'::regnamespace
         and proname='whimwren_mcp_audit_receipts'`)).rows[0].n,1);
-      for(const role of ['anon','authenticated','service_role','authenticator','clued_worker_gateway'])
+      for(const role of ['anon','authenticated','service_role','authenticator','whimwren_worker_gateway'])
         assert.equal((await admin.query('select has_function_privilege($1,$2,\'EXECUTE\') v',[role,helperSignature])).rows[0].v,false);
       const denied=server.getPgClient();clients.push(denied);await denied.connect();
-      for(const role of ['anon','authenticated','service_role','authenticator','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','authenticator','whimwren_worker_gateway']){
         await denied.query(`set role ${role}`);
         try{await assert.rejects(denied.query('select whimwren_private.merge_measurement_capabilities_v1($1)',[fixture.user]),error=>error.code==='42501');}
         finally{await denied.query('reset role');}

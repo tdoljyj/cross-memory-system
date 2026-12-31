@@ -105,7 +105,7 @@ test('persistent auto-approval upgrades installed timed state without rewriting 
     }
     assert.deepEqual((await admin.query(`select
       has_function_privilege('authenticated','public.whimwren_owner_auto_approve_set_v1(jsonb)','EXECUTE') native,
-      has_function_privilege('clued_worker_gateway','public.whimwren_owner_auto_approve_set_v1(jsonb)','EXECUTE') worker,
+      has_function_privilege('whimwren_worker_gateway','public.whimwren_owner_auto_approve_set_v1(jsonb)','EXECUTE') worker,
       has_function_privilege('anon','public.whimwren_owner_auto_approve_set_v1(jsonb)','EXECUTE') anon,
       has_function_privilege('service_role','public.whimwren_owner_auto_approve_set_v1(jsonb)','EXECUTE') service`)).rows[0],
       { native: true, worker: false, anon: false, service: false }, 'only the Native transport can execute the setter');

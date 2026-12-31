@@ -313,7 +313,7 @@ test('legacy create: current registration, original unresolved history and no re
    });
    for(const signature of ['storage_legacy_create_registration_authority_v1(text,uuid,uuid)','storage_legacy_create_registration_plan_v1(text,uuid,uuid)',
     'storage_legacy_create_registration_observation_v1(jsonb,jsonb)','storage_legacy_create_registration_v1(text,jsonb)','storage_registration_before_create_v1(text,jsonb)'])
-    for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+    for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
      assert.equal(await scalar('select has_function_privilege($1,$2,\'execute\') v',[role,'whimwren_private.'+signature]),false);
    await assertGatewayCloseoutBoundary(db);
   }});

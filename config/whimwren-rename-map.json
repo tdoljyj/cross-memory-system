@@ -382,6 +382,7 @@
    "token": "clued_records_v2",
    "reason": "pgTAP 断言旧名视图 clued_records_v2 已不存在；名字带版本后缀，和旧 RPC 名同形"
   },
+  {"id": "keep-drop-old-roles-test", "action": "keep", "batch": null, "files": ["apps/whimwren-cloud/tests/whimwren-drop-old-roles-db.test.mjs"], "token": "clued_(?:release_turing|storage_source_reader_v2|storage_source_runtime_v2|worker_gateway)", "reason": "删旧库角色的测试：要先造旧角色，再核对已删掉"},
   {
    "id": "b8-db-old-schemas",
    "action": "rename",
@@ -1861,6 +1862,17 @@
    "switch": "可改",
    "cutover": "模型开发链路、治理投影、本地构建输入与 v17 erratum 的 SCHEMAS / inputSchemas 双 schema 读取：写侧已写 whimwren. 新名，读侧保留 clued. 旧名用于读改名前落盘的回执/checkpoint/请求文件（含 \"clued.\" + 拼接写法与说明注释）。B8 收尾确认不再消费改名前旧 schema 产物后，同 PR 删 fallback 字面量并更新对应测试；本片不改双 schema 元组。",
    "reason": "本地落盘产物旧 clued. schema 值的读侧双认兜底"
+  },
+  {
+   "id": "keep-m2-domain-authority-schema-names",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/model-program/issue_m2_domain_authority.py",
+    "scripts/model-program/validate_m2_domain_authority.py"
+   ],
+   "token": "(?:clued\\.model-program\\.m2-stage-binding-request/1|clued\\.model-experiment-authorization-profile/[0-9]+)",
+   "reason": "M2 域权威签发器与校验器：写入/校验的 schema 名沿用已签发 M1 ExperimentAuthorizationProfile 家族与 M2 阶段绑定请求读方的 clued. 旧名（签发工件按原字节保留旧名，读方按字符串比对），改名须与读方和已签发工件在协议版本窗口统一处理"
   },
   {
    "id": "b8-local-mirror-legacy-metadata",

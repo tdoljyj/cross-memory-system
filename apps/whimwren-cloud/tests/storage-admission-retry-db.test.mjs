@@ -162,7 +162,7 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
       language plpgsql security definer set search_path='' as $body$ begin
        if new.job_id=tg_argv[0]::uuid and new.intent_id is not null then perform pg_catalog.pg_sleep(1);end if;
        return new;end $body$;
-      revoke all on function whimwren_private.admission_retry_test_pause() from public,anon,authenticated,service_role,clued_worker_gateway;`);
+      revoke all on function whimwren_private.admission_retry_test_pause() from public,anon,authenticated,service_role,whimwren_worker_gateway;`);
      const engine=await f.worker(async input=>{
       if(input.action==='begin'&&++begins===1){
        assert.match(f.job.reference.job_id,/^[0-9a-f-]{36}$/);

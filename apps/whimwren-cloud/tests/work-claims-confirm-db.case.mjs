@@ -534,7 +534,7 @@ test('work claims: a claim or a move counts only once the key is confirmed',
         assert.equal(everything.includes(key), false);
         assert.equal(everything.includes(crypto.createHash('sha256').update(key).digest('hex')), false);
       }
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         const open = (await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
           where n.nspname='whimwren_private' and p.proname=any($2) and has_function_privilege($1,p.oid,'execute')`,
         [role, ['work_claim_confirm_on_v1', 'work_claim_hold_v1', 'work_claim_task_ended_v1', 'work_claim_confirm_view_v1', 'work_claim_move_start_v1',
