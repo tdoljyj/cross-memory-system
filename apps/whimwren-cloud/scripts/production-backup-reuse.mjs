@@ -41,7 +41,7 @@ export function statements(sql) {
       text+=' ';continue;
     }
     if(c==="'"||c==='"') {
-      const escapes=c==="'"&&/(^|[^a-z0-9_])e$/i.test(text);
+      const escapes=c==="'"&&/(^|[^a-z0-9_$])e$/i.test(text);
       let j=i+1,closed=false;
       while(j<sql.length) {
         if(escapes&&sql[j]==='\\') {j+=2;continue;}
@@ -53,7 +53,7 @@ export function statements(sql) {
       if(escapes&&sql.slice(j+1).replace(/^(?:\s|--[^\n\r]*|\/\*[\s\S]*?\*\/)*/,'').startsWith("'"))return null;
       text+=c==="'"?"'S'":'"Q"';i=j+1;continue;
     }
-    if(c==='$'&&!/[a-z0-9_]$/i.test(text)) {
+    if(c==='$'&&!/[a-z0-9_$]$/i.test(text)) {
       const tag=/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i))?.[0];
       if(tag) {
         const end=sql.indexOf(tag,i+tag.length);

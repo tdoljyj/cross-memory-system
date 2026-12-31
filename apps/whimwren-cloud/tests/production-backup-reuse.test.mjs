@@ -76,6 +76,7 @@ test('text this scan cannot read the way Postgres does takes a fresh backup',()=
     'comment on table public.t is $\u00e9$ /* $\u00e9$; delete from public.t; -- */',
     'create table \u00e9$a$(i int); delete from public.t; create table b$a$(i int);',
     "comment on table public.t is E''\n'\\'';delete from public.t; --'",
+    'create table x$$a$(i int); delete from public.t; create table y$$a$(i int);',
   ]) {
     assert.notEqual(destructiveStatement(sql),null,sql);
     assert.notEqual(destructiveStatement(`-- backup-reuse: keeps-existing-data\n${sql}`),null,sql);
