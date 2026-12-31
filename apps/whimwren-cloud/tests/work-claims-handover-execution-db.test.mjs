@@ -489,7 +489,7 @@ test('async storage handover uses the actual cloud executor and original recover
 const SUPERSEDE_MIGRATION='20261215170000_work_claim_revocation_supersede_v1.sql';
 const INSTANT_MIGRATION='20261216130000_work_claim_handover_instant_v1.sql';
 // B5b：expand 改名（20261217000000）之后库对象都叫 whimwren_*。重放改名前的迁移时（迁移文件字节不改）把其中的库对象旧名换成新名；
-// 角色名 clued_worker_gateway 不在改名范围内，保持原样。
+// 角色名 whimwren_worker_gateway 不在改名范围内，保持原样。
 const renamedSqlNames=sql=>sql.replace(/\bclued_(?!worker_gateway\b)/g,'whimwren_');
 async function supersedeFixture({skipSupersedeMigration=false,skipInstantMigration=false}={}){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-supersede-'));

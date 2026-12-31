@@ -522,7 +522,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
 
     // --- 任务 a1710ee1：匿名与网关角色能调、自己按令牌查 Binding 却不看到期的函数，只有写明理由的这几个。 ---
     const direct = (await admin.query(`select p.proname,p.prosrc from pg_proc p
-      where (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute'))
+      where (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('whimwren_worker_gateway',p.oid,'execute'))
         and p.prosrc ~* 'agent_bindings'
         and p.prosrc ~* 'token_hash\s*=\s*(any[(]whimwren_private[.]credential_verifiers_v2|whimwren_private\.credential_verifier_v1|p_token_hash)' order by 1`)).rows;
     assert.ok(direct.length >= 5, '枚举条件失效');

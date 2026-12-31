@@ -168,9 +168,9 @@ async function hold(who, projectId, taskId, extra = {}) {
 // ---- tests ----
 test('权限：新函数只给两个网关角色，新表开行级安全且谁都读不到', async () => {
   const signature = 'public.whimwren_work_next_v1(text,jsonb)';
-  for (const role of ['anon', 'authenticated', 'service_role', 'authenticator', 'clued_worker_gateway']) {
+  for (const role of ['anon', 'authenticated', 'service_role', 'authenticator', 'whimwren_worker_gateway']) {
     const { allowed } = (await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0];
-    assert.equal(allowed, role === 'clued_worker_gateway', role);
+    assert.equal(allowed, role === 'whimwren_worker_gateway', role);
   }
   for (const table of ['task_board_policy_v1', 'task_occupancies_v1']) {
     const { rls } = (await admin.query('select relrowsecurity rls from pg_class where oid=$1::regclass',

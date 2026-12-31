@@ -784,7 +784,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       if ((await admin.query("select to_regprocedure($1) oid", [semanticPrevious])).rows[0].oid) {
         assert.match(dispatcher, /whimwren_private\.storage_semantic_verified_previous_v1\(p_issuer_identity,p_input-'semantic_observation'\)/);
         assert.doesNotMatch(dispatcher, /j\.mutation->>'content'/, "the semantic wrapper derives no inline-content digest or size");
-        for (const role of ["anon", "authenticated", "service_role", "clued_worker_gateway"]) {
+        for (const role of ["anon", "authenticated", "service_role", "whimwren_worker_gateway"]) {
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') permitted", [role, semanticPrevious])).rows[0].permitted, false);
         }
         dispatcher = (await admin.query("select pg_get_functiondef($1::regprocedure) body", [semanticPrevious])).rows[0].body;

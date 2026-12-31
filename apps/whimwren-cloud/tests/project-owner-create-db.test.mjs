@@ -345,7 +345,7 @@ test('owner-declared project creation by an authorized connection', async (t) =>
 
     await t.test('12. no older entrance creates a Project for an API role', async () => {
       const entrances = (await admin.query(`select p.oid::regprocedure::text signature,
-          array(select r from unnest(array['anon','authenticated','service_role','clued_worker_gateway','whimwren_worker_gateway']) r
+          array(select r from unnest(array['anon','authenticated','service_role','whimwren_worker_gateway']) r
             where has_function_privilege(r,p.oid,'execute')) roles
         from pg_proc p
         where p.pronamespace in ('public'::regnamespace,'whimwren_private'::regnamespace)
@@ -368,7 +368,7 @@ test('owner-declared project creation by an authorized connection', async (t) =>
     await t.test('the new private functions are not callable by API roles', async () => {
       const rows = (await admin.query(`select p.proname,
           (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute')
-           or has_function_privilege('service_role',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute')
+           or has_function_privilege('service_role',p.oid,'execute') or has_function_privilege('whimwren_worker_gateway',p.oid,'execute')
            or has_function_privilege('whimwren_worker_gateway',p.oid,'execute')) exposed
         from pg_proc p where p.pronamespace='whimwren_private'::regnamespace and p.proname like 'project_owner_create%' order by 1`)).rows;
       assert.deepEqual(rows, [{ proname: 'project_owner_create_binding_v1', exposed: false },

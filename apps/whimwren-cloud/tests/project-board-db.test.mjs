@@ -197,7 +197,7 @@ test('other user, anon and delegated OAuth are refused', async () => {
     await assert.rejects(() => call(anon, name, inputs[index]), /permission denied/, name);
     const acl = (await admin.query(`select has_function_privilege('anon',$1,'EXECUTE') anon,
       has_function_privilege('service_role',$1,'EXECUTE') service,
-      has_function_privilege('clued_worker_gateway',$1,'EXECUTE') gateway,
+      has_function_privilege('whimwren_worker_gateway',$1,'EXECUTE') gateway,
       has_function_privilege('authenticated',$1,'EXECUTE') authenticated`, [`public.${name}(jsonb)`])).rows[0];
     assert.deepEqual(acl, { anon: false, service: false, gateway: false, authenticated: true }, name);
     // Owner resolution reads the account FOR SHARE, so the API must not run these read-only (stable).

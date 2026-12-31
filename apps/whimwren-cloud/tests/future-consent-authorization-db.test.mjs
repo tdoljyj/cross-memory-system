@@ -329,7 +329,7 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
     });
 
     await t.test('private helpers and Native-only issuer/Owner gates remain closed', async () => {
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         for (const signature of ['whimwren_private.authorization_future_owned_policy_v1(text,text,text)',
           'whimwren_private.authorization_future_owned_insert_v1(uuid,text,text,text)']) assert.equal((await admin.query(
           "select has_function_privilege($1,$2,'execute') allowed", [role, signature])).rows[0].allowed, false);

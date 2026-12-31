@@ -233,7 +233,7 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       await assert.rejects(call(absent, 'whimwren_imprint_read_v1', {}), /direct_human_session_required/);
       await assert.rejects(set({ ...(await metadata(task, ['work'], 3)), content: 'overwrite' }), /imprint_organization_input_invalid/);
       await assert.rejects(call(human, 'whimwren_imprint_organization_set_v1', await metadata(task, ['work'], 3), 'wrong'), /imprint_organization_input_invalid/);
-      for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway']) {
         for (const signature of ['public.whimwren_imprint_read_v1(jsonb)', 'public.whimwren_imprint_organization_set_v1(jsonb,text)',
           'public.whimwren_imprint_source_v1(jsonb)']) {
           assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') v", [role, signature])).rows[0].v,
@@ -404,7 +404,7 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       } finally { await human.query('rollback'); }
       assert.equal(await org(aborted), undefined);
       assert.equal((await admin.query('select count(*) n from public.whimwren_memories where id=$1', [aborted])).rows[0].n, '0');
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.imprint_auto_domains_v1(text)','execute') v", [role])).rows[0].v, false);
       }
     });
@@ -511,9 +511,9 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       assert.equal((await admin.query('select consumed_at is not null v from whimwren_private.candidate_confirmation_tokens where id=$1', [view.token_id])).rows[0].v, true);
       const stale = await actor({ ...claims(owner), amr: [{ method: 'password', timestamp: Math.floor(Date.now()/1000)-3600 }] });
       assert.equal((await issue(candidate, { execution_bucket: 'later' }, stale)).error_code, 'reauthentication_required');
-      for (const role of ['anon', 'service_role', 'clued_worker_gateway']) assert.equal((await admin.query(
+      for (const role of ['anon', 'service_role', 'whimwren_worker_gateway']) assert.equal((await admin.query(
         "select has_function_privilege($1,'public.whimwren_imprint_extraction_prepare_v1(jsonb,text)','execute') v", [role])).rows[0].v, false);
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_table_privilege($1,'whimwren_private.imprint_extractions_v1','select') v", [role])).rows[0].v, false);
         assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.imprint_extraction_source_v1(uuid,jsonb)','execute') v", [role])).rows[0].v, false);
       }

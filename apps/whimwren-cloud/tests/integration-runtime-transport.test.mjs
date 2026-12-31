@@ -105,13 +105,13 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
     await allowTestIssuerCredentials(admin);
     // The entire chain includes G6: current Binding RPCs are GW-only, while Native remains authenticated.
     for (const rpc of BINDING_RPCS) {
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway']) {
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway']) {
         const {rows}=await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') ok",[role,`public.${rpc}(text,jsonb)`]);
-        assert.equal(rows[0].ok,role==='clued_worker_gateway',role+': '+rpc);
+        assert.equal(rows[0].ok,role==='whimwren_worker_gateway',role+': '+rpc);
       }
     }
     for(const fn of ['whimwren_user_integration_v1','whimwren_admin_integration_v1']) {
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway']) {
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway']) {
         const {rows}=await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') ok",[role,`public.${fn}(jsonb)`]);
         assert.equal(rows[0].ok,role==='authenticated',role+': '+fn);
       }
@@ -137,8 +137,8 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
     await human.query('set role authenticated');
     await human.query("select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)",
       [OWNER, JSON.stringify({ sub: OWNER })]);
-    await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
-    await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
+    await gateway.query('set session authorization authenticator; set role whimwren_worker_gateway');
+    await gateway.query(`select set_config('request.jwt.claims','{"role":"whimwren_worker_gateway"}',false)`);
 
     const gatewayToken = 'synthetic-integration-runtime-worker-gateway';
     const env = { WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken, OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin,

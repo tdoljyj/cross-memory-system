@@ -187,7 +187,7 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     for (const fn of ['work_claim_merge_queue_v2', 'work_claim_merge_queue_current_v1', 'work_claim_merge_front_sync_v1',
       'work_claim_merge_front_start_v1', 'work_claim_merge_queue_keepalive_v1', 'merge_slot_admits_v1', 'merge_queue_rank_v1',
       'merge_queue_ordering_v1', 'merge_queue_recorded_v1', 'merge_queue_setting_view_v1']) {
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v from pg_proc p
           where p.pronamespace='whimwren_private'::regnamespace and p.proname=$2`, [role, fn])).rows[0].v;
         assert.equal(allowed, false, `${role} can execute ${fn}`);

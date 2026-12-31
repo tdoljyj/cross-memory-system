@@ -240,7 +240,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
       const route=new URL(url).pathname.replace('/clued_','/whimwren_'),body=JSON.parse(init.body);calls.push(route);
       if(route.endsWith('/whimwren_authorization_status_v12')&&statusFault!==null)return Response.json(statusFault,{status:200});
       try{
-        await db.query('set role clued_worker_gateway');await db.query("select set_config('request.jwt.claims','{\"role\":\"clued_worker_gateway\"}',false)");
+        await db.query('set role whimwren_worker_gateway');await db.query("select set_config('request.jwt.claims','{\"role\":\"whimwren_worker_gateway\"}',false)");
         if(route.endsWith('/whimwren_mcp_audit_receipts'))return Response.json((await db.query('select public.whimwren_mcp_audit_receipts($1,$2::jsonb) v',[body.p_token_hash,body.p_input])).rows[0].v);
         if(route.endsWith('/whimwren_authorization_status_v12'))return Response.json((await db.query('select public.whimwren_authorization_status_v12($1) v',[body.p_token_hash])).rows[0].v);
         throw Error('unexpected_mock_rpc');
@@ -260,7 +260,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     const {served_observed_at:laterObserved,...laterLegacyFields}=laterLegacy;
     assert.ok(Number.isFinite(Date.parse(priorObserved)));assert.ok(Number.isFinite(Date.parse(laterObserved)));
     assert.deepEqual(laterLegacyFields,priorLegacyFields,'only the existing per-request served observation is volatile');
-    for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])assert.equal((await db.query(
+    for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])assert.equal((await db.query(
       "select has_function_privilege($1,'whimwren_private.clock_audit_transport_candidate_v1(text,jsonb)','EXECUTE') v",[role])).rows[0].v,false);
   });
   await t.test('actual C1 open/seal/page authentication is separate from false core/source acceptance; no ordinary post-seal writes',async()=>{
