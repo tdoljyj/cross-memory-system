@@ -2849,7 +2849,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
 test('bors staging, Windows side: the train App push to whimwren-train/staging publishes ci-suites-windows', async () => {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
-  assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/whimwren-train\/'\) \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) && github\.sha/);
+  assert.match(text, /group:.*\(\(github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) && github\.sha/);
   assert.match(text, /\n  cancel-in-progress: false\n/);
   const job = text.slice(text.indexOf('\n  ci-suites-windows-verdict:\n') + 1);
   const field = (name) => job.match(new RegExp(`^    ${name}: (.*)$`, 'm'))[1].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
