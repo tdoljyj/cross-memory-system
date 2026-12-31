@@ -981,6 +981,8 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       const observed = typeof train.observeRequiredRuns === 'function' ? await train.observeRequiredRuns(batch) : batch;
       // 成员认领失效（同 landing_prepare 那处 C11 的处理）：当拍作废、成员留队，下一拍重组。批租约本身失效时作废也会被拒，判红。
       if (observed.membersStale) {
+        // 批自己的租约过期也答同一个码：那不是成员的事，留给下一拍接手。
+        if (!alive()) return false;
         notice(`::warning::TRAIN_MEMBERS_STALE batch=${batch.batchId} pr=${members.map(m => m.pr).join(',')}`);
         const cleaned = await cleanup('PR_NOT_OPEN_OR_CHANGED');
         if (cleaned?.status === 'rejected') fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
