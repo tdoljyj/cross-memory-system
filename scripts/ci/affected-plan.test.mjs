@@ -656,7 +656,23 @@ const PLAN_1660_WIN = [
 ];
 // 托管机 4 核（ubuntu-24.04、windows-2025），计划与分份作业同核数。
 const HOSTED_CORES = 4;
-const wallOptions = (seconds) => ({ seconds, root: ROOT, cores: HOSTED_CORES, platform: 'win32', env: { ...process.env, CI_BASE_SHA: 'base' } });
+// #1660 那次的测试文件清单：按表里的文件和这些套件命令点名的文件建一个只有空文件的目录当 root。不用仓库现状，
+// 否则整跑套件里每新增一个测试文件（按 30 秒计）都改变对照值，#1660 原计划的比值会掉到 1.25 以下。
+function inventory1660() {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'affected-plan-1660-'));
+  process.on('exit', () => rmSync(root, { recursive: true, force: true }));
+  const named = SUITES_1660_WIN.flatMap((suite) => SUITE_COMMANDS[suite])
+    .flatMap(({ cwd, argv }) => argv.filter((arg) => arg.endsWith('.mjs') && !arg.startsWith('-')).map((arg) => path.posix.join(cwd, arg)));
+  for (const file of new Set([...Object.keys(SECONDS_1660_WIN).filter((key) => !/\s/.test(key)), ...named])) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), '');
+  }
+  // 候选自己的选择器，不添套件（同 clockCheckout）。
+  writeFileSync(path.join(root, 'scripts/ci/ci-required-selection.mjs'), 'export const SUITE_COMMANDS = {};\n');
+  return root;
+}
+const ROOT_1660 = inventory1660();
+const wallOptions = (seconds) => ({ seconds, root: ROOT_1660, cores: HOSTED_CORES, platform: 'win32', env: { ...process.env, CI_BASE_SHA: 'base' } });
 const spread = (loads) => Math.max(...loads) / (loads.reduce((sum, load) => sum + load, 0) / loads.length);
 
 // 用例 3（块 B）：按墙钟装份，#1660 的输入下最慢份不超过平均份的 1.25 倍；#1660 实际的四份按墙钟算超过 1.25（用例分得出新旧模型）。
