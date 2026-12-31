@@ -164,7 +164,7 @@ test('owner request bundles: one link for several actions, each member granted a
     const bundle = (who, input) => agent(who, 'whimwren_owner_request_bundle_v1', input);
     const sha = 'a'.repeat(40);
     const commit = `repo:tdoljyj/cross-memory-system/${sha}`;
-    const file = (name) => `${commit}/apps/clued-cloud/supabase/migrations/${name}`;
+    const file = (name) => `${commit}/apps/whimwren-cloud/supabase/migrations/${name}`;
     const migrations = [file('20261004200000_a.sql'), file('20261004200001_b.sql')];
 
     // --- An Agent asks for the migration and the deploy of one commit in one call. ---
@@ -213,7 +213,7 @@ test('owner request bundles: one link for several actions, each member granted a
     // --- The release door opens its own request with the others the run names. ---
     const sha2 = 'b'.repeat(40);
     const commit2 = `repo:tdoljyj/cross-memory-system/${sha2}`;
-    const files2 = [`${commit2}/apps/clued-cloud/supabase/migrations/20261004200002_c.sql`];
+    const files2 = [`${commit2}/apps/whimwren-cloud/supabase/migrations/20261004200002_c.sql`];
     result = await door('release', { action: 'migration.production', resources: files2,
       with: [{ action: 'release.production', resources: [commit2] }] });
     assert.equal(result.consumed, false);
@@ -233,7 +233,7 @@ test('owner request bundles: one link for several actions, each member granted a
     // --- A `with` action a live grant already admits is not asked again. ---
     const sha3 = 'c'.repeat(40);
     const commit3 = `repo:tdoljyj/cross-memory-system/${sha3}`;
-    const files3 = [`${commit3}/apps/clued-cloud/supabase/migrations/20261004200003_d.sql`];
+    const files3 = [`${commit3}/apps/whimwren-cloud/supabase/migrations/20261004200003_d.sql`];
     const deployOnly = committed(await agent('claude', 'whimwren_owner_request_v1',
       { action: 'release.production', resources: [commit3], idempotency_key: 'deploy-only-3' }));
     committed(await grant(await confirm({ request_id: deployOnly.request.request_id, choice: 'once' })));

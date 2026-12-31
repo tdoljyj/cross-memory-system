@@ -142,7 +142,7 @@ function receiptRegistrationErrors(registry, { traceOperations, writes }) {
   return errors;
 }
 
-// A function under an old name that only forwards (B8 keeps one: the Grant door) is not scanned as a writer (it would
+// A function under an old name that only forwards (history replays may still hold one) is not scanned as a writer (it would
 // repeat a writer under its old name); a function under an old name that does more than forward is scanned like any other,
 // and the old-name test below fails on it.
 const OLD_SCHEMAS = "'clued_private', 'clued_storage_source', 'clued_watchdog'";
@@ -347,17 +347,10 @@ test('every table the migrations create declares its retention class', { timeout
       assert.deepEqual(retentionErrors(registry, replayed, '2026-12-30'), []);
     });
 
-    // B8 dropped the old-name shells (20261227020000). One is left: the Grant door, which registered nodes still call by
-    // its old name. It stays a thin forwarder with the new function's grants, and nothing else keeps an old name.
-    await t.test('the only old name left is the Grant door shell, a thin forwarder with the new function\'s grants', async () => {
-      const left = (await db.query(`select p.oid::regprocedure::text as shim, ${FORWARDER} as forwards, p.prosecdef as definer,
-          p.proacl::text = tg.proacl::text as same_acl, p.proowner = tg.proowner as same_owner
-        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        left join pg_proc tg on tg.pronamespace = p.pronamespace and tg.proname = 'whimwren_owner_grant_door_consume_v1'
-          and tg.proargtypes = p.proargtypes
-        where ${OLD_FUNCTIONS}`)).rows;
-      assert.deepEqual(left, [{ shim: 'clued_owner_grant_door_consume_v1(text,jsonb)', forwards: true, definer: false,
-        same_acl: true, same_owner: true }]);
+    // B8 dropped the old-name shells (20261227020000); the last one, the Grant door, went with 20261231180000.
+    await t.test('no function, schema or view keeps an old name', async () => {
+      assert.deepEqual((await db.query(`select p.oid::regprocedure::text as shim from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace where ${OLD_FUNCTIONS}`)).rows, []);
       assert.deepEqual((await db.query(`select nspname from pg_namespace where nspname in (${OLD_SCHEMAS})`)).rows, []);
       assert.deepEqual((await db.query(`select c.oid::regclass::text as name from pg_class c
         join pg_namespace n on n.oid = c.relnamespace

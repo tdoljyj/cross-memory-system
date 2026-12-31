@@ -688,7 +688,7 @@ if ($CompanionResume -or $StaleResume) {
           Assert-Test ($connection.nodeId -ceq $nodeId -and $connection.scope -ceq 'global') 'LIVE_READ_CONNECTION'
           if ($rpc -ceq 'whimwren_ci_connection_self_v1') {
             Assert-Test ($data.scope -ceq 'global' -and $data.Count -eq 1) 'LIVE_SELF_INPUT'
-            return $replyJson.DeserializeObject($replyJson.Serialize(@{status='ok'; contract='clued.ci.connection-self/1'
+            return $replyJson.DeserializeObject($replyJson.Serialize(@{status='ok'; contract='whimwren.ci.connection-self/1'
               binding_id=$view.bindingId; connection_expires_at=$view.expiresAt
               node=@{node_id=$view.nodeId; binding_generation=$view.bindingGeneration; state='active'}}))
           }

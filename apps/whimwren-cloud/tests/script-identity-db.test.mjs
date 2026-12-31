@@ -205,7 +205,7 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
           where has_function_privilege(r,$1,'EXECUTE')`, [sig]), 0, sig);
       // DESK 的连接器走委托 OAuth：whimwren_oauth_call 把同名工具交给同一个登记函数。
       assert.match((await one(`select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d`)).d,
-        /when 'whimwren_script_identity_register','clued_script_identity_register' then return public\.whimwren_script_identity_register_v1\(v_binding\.token_hash,v_input\);/);
+        /when 'whimwren_script_identity_register' then return public\.whimwren_script_identity_register_v1\(v_binding\.token_hash,v_input\);/);
     });
 
     // S11、S12 用一条只登记了 global 的锚定连接；它自身能到达 project:X（审查 REVIEW-7a226a65-AB 问题 1、3）。
@@ -247,15 +247,15 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
       }
     });
 
-    await t.test('S13 旧名仍认：旧名认领经门通过、旧名 verify 走 context:read、白名单外新旧名都拒', async () => {
-      // ① 旧名 clued_work_claim_v1 经门认领能通过（任务 3759e4ec）
+    await t.test('S13 认领经门通过、verify 走 context:read、白名单外和旧名都拒', async () => {
+      // ① work claim 经门认领能通过（任务 3759e4ec）
       const t13 = await newTask('script identity old name claim');
       const opened = await door(thumbprint(key3), 'whimwren_work_claim_v1',
         { scope, idempotency_key: uuid(), task_id: t13, write_set: ['work/script-identity-old-name/**'], holder_session_ref: 'script' });
       assert.equal(opened.anchor_binding_id, binding, JSON.stringify(opened));
       const claimed = committed(ok(opened)).claim;
       assert.ok(claimed.claim_id, JSON.stringify(claimed));
-      // ② 旧名 clued_work_verify_v1 仍走 context:read：窄钥匙只保留 read 授权仍能过门，verify 照常按 global 核
+      // ② work verify 走 context:read：窄钥匙只保留 read 授权仍能过门，verify 照常按 global 核
       await admin.query(`update whimwren_private.raw_binding_grants_v1 set actions=array['read'] where binding_id=$1`, [narrow]);
       const taskX = await newTask('script identity old name scope X');
       const repo = 'clued/script-identity-old-name-scope', pr = 4343;
@@ -267,7 +267,7 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
       const result = ok(reply);
       assert.deepEqual([result.scope, result.task_id, result.binding_status, result.reason],
         ['global', null, 'conflict', 'scope_not_served'], JSON.stringify(result));
-      // ③ 白名单外的名字新旧都不认：whimwren_record_mutate 与 clued_record_mutate 都是 rpc_not_listed
+      // ③ 白名单外的名字和旧名都不认：whimwren_record_mutate 与 clued_record_mutate 都是 rpc_not_listed
       for (const name of ['whimwren_record_mutate', 'clued_record_mutate']) {
         const refused = await door(thumbprint(key3), name, { scope });
         assert.deepEqual([refused.script_identity, refused.error_code, refused.reasons],

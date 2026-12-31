@@ -175,7 +175,7 @@ const RAW_EXEMPT_FILES = [
   "apps/whimwren-cloud/tests/work-claims-binding-roles-db.test.mjs",
   "apps/whimwren-cloud/tests/owner-grants-release-door-db.test.mjs",
   "scripts/ci/whimwren-release-door.test.mjs",
-  "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs", // frozen upgrader channel: still calls the door by its old name (the one shell B8 keeps) until the nodes reinstall
+  "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs", // frozen upgrader channel: its header comment names the old release grant script
 ];
 
 test("release door v1: no tracked file still names the retired token, switch, grant script or release-door role", () => {
