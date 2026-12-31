@@ -1,0 +1,19 @@
+{
+ "schema": "whimwren.agent-contract-task-unpause-successor/1",
+ "source_version": 83,
+ "target_version": 84,
+ "source_document_normalized_sha256": "b4b3710e9a068ce9d3ae462227013bf7bb6876979f87762a8002b82d0f927966",
+ "target_document_normalized_sha256": "9156141a82398a6465f69b46db409544098033e3bfd8a86cb6373e11ac962534",
+ "edits": [
+  {
+   "id": "version",
+   "before": "Contract version: 83",
+   "after": "Contract version: 84"
+  },
+  {
+   "id": "section-3-rule-11",
+   "before": "11. The Owner can switch a project from its text board to the task board, and back, on the board page; no Agent connection can. While a project is switched its text board stays read-only: do not reopen it or write progress into it. Take work with `whimwren_work_next` (send `task_id` for a task already chosen) before you claim it, and keep each Task's state in `board_level` (P0 to P3), `board_lane` (queue, later or tool), `board_pause`, `board_waiting` and `board_progress`; set or clear `board_pause` only on the Owner's words. `work_next_not_open` means the project has not switched: work from the board as before. A board level is not a priority: never copy it into `priority` (rule 10).",
+   "after": "11. The Owner can switch a project from its text board to the task board, and back, on the board page; no Agent connection can. While a project is switched its text board stays read-only: do not reopen it or write progress into it. Take work with `whimwren_work_next` (send `task_id` for a task already chosen) before you claim it, and keep each Task's state in `board_level` (P0 to P3), `board_lane` (queue, later or tool), `board_pause`, `board_waiting` and `board_progress`; set `board_pause` only on the Owner's words. Clear it only when the Owner explicitly tells you in this conversation to unpause that Task, never on your own judgment: with authority `user_explicit` and `user_confirmed` true, send `board_pause` null and `board_unpause` {\"words\": their exact words} in the same write. A paused Task cannot be claimed. `work_next_not_open` means the project has not switched: work from the board as before. A board level is not a priority: never copy it into `priority` (rule 10)."
+  }
+ ]
+}
