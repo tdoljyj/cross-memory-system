@@ -30,8 +30,6 @@ REPO = Path(__file__).resolve().parent.parent
 MEMORY = REPO / "memory"
 CURRENT_POINTER = REPO / "artifacts" / "clued-two-level-snapshots" / "current.json"
 ENDPOINT_TRUST_CONFIG = REPO / "config" / "whimwren-endpoint-trust.json"
-if not ENDPOINT_TRUST_CONFIG.is_file():  # checkouts made before the rename
-    ENDPOINT_TRUST_CONFIG = REPO / "config" / "clued-endpoint-trust.json"
 REQUIRED_GLOBAL = ("state.md", "task.md", "decision.md", "archive.md", "log.md")
 LEGACY_ROOT_NAMES = {
     "画像.md", "状态.md", "待办.md", "决策.md", "归档.md",
@@ -112,11 +110,7 @@ def validate_bundle(
 
 
 def _env(name: str, default: str | None = None) -> str | None:
-    # Whimwren rename B7: the old name is still read; removed in the final clean-up batch.
-    value = os.environ.get(f"WHIMWREN_{name}")
-    if value is None:
-        value = os.environ.get(f"CLUED_{name}", default)
-    return value
+    return os.environ.get(f"WHIMWREN_{name}", default)
 
 
 def _authorization_evidence() -> AuthorizationEvidence:
