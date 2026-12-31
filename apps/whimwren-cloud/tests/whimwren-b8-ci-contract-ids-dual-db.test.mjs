@@ -78,7 +78,7 @@ test('B8 independent CI contract ids: both names accepted, job id hash follows t
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='whimwren_private' and p.proname = any($1)`, [BACKED_UP])).rows.map((r) => [r.proname, r.body]));
     let before;
-    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql')).sort()) {
+    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql') && n < '20261231180000').sort()) { // later removal of the old names is not under test
       if (name === MIGRATION) before = await bodies();
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }

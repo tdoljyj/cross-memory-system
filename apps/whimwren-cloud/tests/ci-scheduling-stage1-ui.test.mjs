@@ -381,7 +381,7 @@ test('registration enforces the bounded public profile and four-field public JWK
     const document = publicRegistration(); Object.assign(document.identity_public_jwk, extra);
     f.change('ci-registration', JSON.stringify(document)); f.click('提交登记'); assert.equal(f.calls.length, 1, JSON.stringify(extra));
   }
-  const valid = publicRegistration(); valid.profile = { schema: 'clued.ci-node-profile/1', slot_count: 64,
+  const valid = publicRegistration(); valid.profile = { schema: 'whimwren.ci-node-profile/1', slot_count: 64,
     site_id: 'home-1', environment_kinds: ['E1-Linux'], memory_limit_mb: 1048576,
     identity_key_origin: 'software', capabilities: ['linux', 'scan'], exclusions: [] };
   f.change('ci-registration', JSON.stringify(valid)); f.click('提交登记');

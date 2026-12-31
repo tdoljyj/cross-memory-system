@@ -48,7 +48,7 @@ test('CI 连接自查使用完整迁移链和匿名 RPC', { timeout: 900000 }, a
     assert.deepEqual(Object.keys(result.node).sort(), nodeKeys);
     assert.deepEqual(Object.keys(sample).sort(), responseKeys);
     assert.deepEqual(Object.keys(sample.node).sort(), nodeKeys);
-    assert.equal(sample.contract, 'clued.ci.connection-self/1');
+    assert.equal(sample.contract, 'whimwren.ci.connection-self/1');
     assert.equal(sample.status, 'ok');
     assert.equal(sample.node.binding_generation, Number(before.binding_generation) + 1);
     assert.equal(sample.node.state, before.state);
