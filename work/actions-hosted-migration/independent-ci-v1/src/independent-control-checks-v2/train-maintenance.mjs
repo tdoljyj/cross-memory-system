@@ -627,11 +627,14 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
       if (observed?.triggeringActorId !== repair.actorId) continue;
       const jobs = observed.jobs.filter(job => observedJob(job) && old.some(row => row.checkName === job.name));
       if (jobs.length !== old.length) continue;
-      await write('required_run_recovery_observe', { ...handle, runId: repair.runId, attempt: repair.attempt, actorId: repair.actorId, testSha,
+      const reply = await write('required_run_recovery_observe', { ...handle, runId: repair.runId, attempt: repair.attempt, actorId: repair.actorId, testSha,
         jobs: jobs.map(job => ({ checkName: job.name, checkRunId: job.checkRunId })) });
+      // 回报被拒 stale 时重跑结果记不进去，往下裁决会读成无结论并记到全体成员头上：交给上层作废该批。
+      if (reply?.status === 'rejected' && reply.error_code === 'ci_work_lease_stale') return true;
     }
+    return false;
   };
-  await settle(batch);
+  if (await settle(batch)) return { ...batch, membersStale: true };
   let adopted = false;
   for (const [platform, workflow] of Object.entries(TRAIN_STAGING_WORKFLOWS)) {
     const prior = batch.requiredRuns.filter(run => run.platform === platform);
@@ -663,7 +666,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
   const current = view => view?.batchId === batch.batchId && view.generation === batch.generation && view.testSha === testSha;
   if (adopted) {
     const view = await write('batch_read', { batchId: batch.batchId });
-    if (current(view)) await settle(view);
+    if (current(view) && await settle(view)) return { ...view, membersStale: true };
   }
   const result = await write('batch_read', { batchId: batch.batchId });
   return current(result) ? result : batch;
@@ -964,11 +967,13 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
   // PR_NOT_OPEN_OR_CHANGED 整批作废、成员留队，下一拍重组。批自己的租约过期也答同一个码：那不是成员的事，留给下一拍接手；
   // 批代次失效时作废同样被拒，这一拍判红。
   const membersStale = reply => reply?.status === 'rejected' && reply.error_code === 'ci_work_lease_stale';
-  const dropStale = async () => {
+  // kickout：被拒的是踢出命令。同一个码也可能来自证据条件不符，踢不出去会反复重组，这一拍留红。
+  const dropStale = async ({ kickout = false } = {}) => {
     if (!alive()) return null;
     notice(`::warning::TRAIN_MEMBERS_STALE batch=${batch.batchId} pr=${members.map(m => m.pr).join(',')}`);
     const reply = await command('batch_cleanup', { ...handle, reason: 'PR_NOT_OPEN_OR_CHANGED', observedBaseSha: mainSha });
     if (reply?.status === 'rejected') fx.stall = `TRAIN_CLEANUP_REJECTED:${reply.error_code ?? reply.reason ?? 'unknown'}`;
+    else if (kickout) fx.stall = 'TRAIN_KICKOUT_STALE';
     return reply;
   };
   const cleanup = async (reason, member, extra = {}) => {
@@ -1074,7 +1079,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         } else {
           const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', observedBaseSha: batch.baseSha,
             testSha: batch.testSha, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
-          if (membersStale(cleaned)) await dropStale();
+          if (membersStale(cleaned)) await dropStale({ kickout: true });
           else if (cleaned?.status === 'rejected') fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
         }
         return true;
@@ -1124,7 +1129,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         } else {
           const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: batch.baseSha,
             testSha: batch.testSha, evidence_digest: result.evidenceDigest, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
-          if (membersStale(cleaned)) await dropStale();
+          if (membersStale(cleaned)) await dropStale({ kickout: true });
           else if (cleaned?.status !== 'rejected') await noteAffectedEscape(train, { member: members[0], testSha: batch.testSha, evidenceDigest: result.evidenceDigest });
           else fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
         }
@@ -1175,6 +1180,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       }
       if (!alive()) return false;
       sealed = await command('batch_seal', { ...handle, ...built, checksPolicyVersion: policyVersion });
+      if (membersStale(sealed)) { await dropStale(); return true; }
       if (sealed?.batchId !== batch.batchId || sealed.generation !== batch.generation || sealed.testSha !== built.testSha
         || sealed.treeSha !== built.treeSha || digest(sealed.steps) !== digest(built.steps)
         || digest(sealed.members) !== digest(members) || sealed.checksPolicyVersion !== policyVersion) {

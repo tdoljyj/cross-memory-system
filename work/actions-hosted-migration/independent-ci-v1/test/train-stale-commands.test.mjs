@@ -36,13 +36,14 @@ async function afterChecks(t, verdict, members, refused, opts) {
   return { ...run, result: await tick(run.w) };
 }
 
-function assertDropped({ w, result, lines, seen }, action) {
+function assertDropped({ w, result, lines, seen }, action, { red = null } = {}) {
   assert.ok(seen.includes(action), `服务端没收到 ${action}: ${seen}`);
   assert.deepEqual(w.effects.cleanups, [['PR_NOT_OPEN_OR_CHANGED', null]]);
   assert.deepEqual(w.effects.returned, []);
   assert.deepEqual(w.effects.kicked, []);
   assert.equal(lines.filter(line => line.startsWith('::warning::TRAIN_MEMBERS_STALE')).length, 1, JSON.stringify(lines));
-  assert.equal(hostedEntry.hostedTickFailure(result), null);
+  if (red) assert.match(String(hostedEntry.hostedTickFailure(result)), red);
+  else assert.equal(hostedEntry.hostedTickFailure(result), null);
 }
 
 test('二分被拒 stale：当拍作废、成员留队', async t => {
@@ -50,7 +51,9 @@ test('二分被拒 stale：当拍作废、成员留队', async t => {
 });
 
 test('单成员终结红的踢出被拒 stale：改按成员失效作废', async t => {
-  assertDropped(await afterChecks(t, 'red', [MEMBERS[0]], p => p.reason === 'TRAIN_LANDING_CHECK_FAILED'), 'batch_cleanup');
+  // 踢出被拒的同一个码也可能来自证据条件不符：照常作废，但这一拍留红，坏 PR 踢不出去时看得见。
+  assertDropped(await afterChecks(t, 'red', [MEMBERS[0]], p => p.reason === 'TRAIN_LANDING_CHECK_FAILED'), 'batch_cleanup',
+    { red: /TRAIN_KICKOUT_STALE/ });
 });
 
 for (const action of ['required_run_recovery_reserve', 'required_run_recovery_send']) {
@@ -60,6 +63,22 @@ for (const action of ['required_run_recovery_reserve', 'required_run_recovery_se
     assertDropped(await afterChecks(t, 'unsettled', two, refused), action);
   });
 }
+
+test('封批被拒 stale：按成员失效作废，不记成链对不上', async t => {
+  const run = refusing(t, { members: two }, p => p.action === 'batch_seal');
+  assertDropped({ ...run, result: await tick(run.w) }, 'batch_seal');
+});
+
+test('重跑结果回报被拒 stale：当拍作废，不记成无结论', async t => {
+  const run = refusing(t, { members: two }, p => p.action === 'required_run_recovery_observe');
+  await tick(run.w);
+  run.w.finish(run.w.refs.staging, 'unsettled');
+  t.mock.timers.tick(30_000);
+  await tick(run.w);
+  run.w.finish(run.w.refs.staging, 'green');
+  t.mock.timers.tick(30_000);
+  assertDropped({ ...run, result: await tick(run.w) }, 'required_run_recovery_observe');
+});
 
 for (const action of ['staging_prepare', 'staging_send']) {
   test(`${action} 被拒 stale：当拍作废`, async t => {
