@@ -15,16 +15,15 @@ import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
-const future = () => new Date(Date.now() + 3600000).toISOString();
 const MIGRATION_SUFFIX = '_resume_read_scope_reduction_v1.sql';
 const PATCHED = [
   'whimwren_private.binding_read_scopes_v2(uuid,uuid)',
   'whimwren_private.decision_notice_live_v1(uuid,uuid,text,uuid,integer)',
 ];
-const claims = (sub) => ({ sub, role: 'authenticated', session_id: 'resume-read-db', aal: 'aal1',
-  amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) - 30 }] });
+const claims = (sub, signedInAt) => ({ sub, role: 'authenticated', session_id: 'resume-read-db', aal: 'aal1',
+  amr: [{ method: 'password', timestamp: signedInAt }] });
 
-test('resume read reduction: every connection reads the same scopes as before', { timeout: 420000 }, async (t) => {
+test('resume read reduction: every connection reads the same scopes as before', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-resume-read-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(),
@@ -126,20 +125,24 @@ test('resume read reduction: every connection reads the same scopes as before', 
     await connection('Macro and special entries', [['contexts:*', ['read']], ['owned-project-contexts:future', ['read']], ['global', ['read']]]);
     const expired = await connection('Expired', every);
     const revoked = await connection('Revoked', every);
+    const lapsedBinding = await connection('Binding expired', every);
     await binding('Legacy', { scopes: ['context:read', 'audit:read'] });
     await binding('Legacy narrow keys', { scopes: ['context:read'], keys: ['global'] });
 
     // Connections made through the real consent flow use the source protocol, where an entry can stop being effective.
+    // Times come from the database clock: test code does not read the host clock.
+    const clock = (await admin.query(`select floor(extract(epoch from now()))::int - 30 signed_in,
+      to_jsonb(now()+interval '1 hour')#>>'{}' later`)).rows[0];
     const human = await connect();
     await human.query('set role authenticated');
     await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
-      [userId, JSON.stringify(claims(userId))]);
+      [userId, JSON.stringify(claims(userId, clock.signed_in))]);
     const consent = async (name, selected) => {
       const request = (await human.query('select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value', [issuer, JSON.stringify({
         request_digest: hash(), client_id: `resume-read-${bindings.size}`, client_name: 'Fixture',
         redirect_uri: 'https://client.example.invalid/cb', resource, requested_scopes: ALL_SCOPES })])).rows[0].value;
       const result = (await human.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value',
-        [issuer, request.request_id, request.version, JSON.stringify(selected), hash(), future()])).rows[0].value;
+        [issuer, request.request_id, request.version, JSON.stringify(selected), hash(), clock.later])).rows[0].value;
       assert.ok(result.binding_id, JSON.stringify(result));
       bindings.set(name, result.binding_id);
       return result.binding_id;
@@ -155,6 +158,8 @@ test('resume read reduction: every connection reads the same scopes as before', 
 
     await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [revoked]);
     await admin.query("update whimwren_private.authorizations_v12 set expires_at=now()-interval '1 minute' where binding_id=$1", [expired]);
+
+    await admin.query("update public.whimwren_agent_bindings set expires_at=now()-interval '1 minute' where id=$1", [lapsedBinding]);
 
     const outcome = async (sql, values) => {
       try { return { value: (await admin.query(sql, values)).rows[0].v }; }
@@ -183,6 +188,7 @@ test('resume read reduction: every connection reads the same scopes as before', 
     await t.test('the fixture distinguishes the connections', () => {
       assert.deepEqual(before['All projects'].value, ['global', p1, p2].sort(), JSON.stringify(before));
       assert.deepEqual(before['One project'].value, ['global', p1].sort());
+      assert.equal(before['Binding expired'].value?.length ?? 0, 0, JSON.stringify(before['Binding expired']));
       assert.deepEqual(before['Read is not granted everywhere'].value, ['global']);
       assert.ok(before['Consent exact'].value.includes(p1) && !before['Consent exact'].value.includes(p2), JSON.stringify(before));
       assert.ok(!before['Consent lapsed sources'].value?.includes(p2), JSON.stringify(before['Consent lapsed sources']));
@@ -192,7 +198,7 @@ test('resume read reduction: every connection reads the same scopes as before', 
       assert.deepEqual(await readScopes(), before);
     });
 
-    await t.test('the one-action check equals the read branch for every connection and scope', async () => {
+    const compareOneAction = async () => {
       const entries = (await admin.query("select distinct resource_id from whimwren_private.authorization_entries_v12 where resource_kind='scope'")).rows;
       const candidates = new Set(['global', p1, p2, 'profile', 'contexts:*', 'project:*', 'owned-project-records:future',
         'owned-project-contexts:future', `project:${uuid()}`, ...entries.map((row) => row.resource_id)]);
@@ -206,7 +212,25 @@ test('resume read reduction: every connection reads the same scopes as before', 
           if (now.value === true) readable += 1;
         }
       }
+      return readable;
+    };
+
+    await t.test('the one-action check equals the read branch for every connection and scope', async () => {
+      const readable = await compareOneAction();
       assert.ok(readable >= 8, `only ${readable} readable pairs`);
+    });
+
+    await t.test('it still equals the read branch once the account is banned', async () => {
+      await admin.query("update auth.users set banned_until=now()+interval '1 day' where id=$1", [userId]);
+      try { assert.equal(await compareOneAction(), 0); }
+      finally { await admin.query('update auth.users set banned_until=null where id=$1', [userId]); }
+    });
+
+    // A later migration that changes the read branch or the patched functions must keep these answers.
+    await t.test('later migrations keep the same answers', async () => {
+      for (const name of migrations) if (name > held[0]) await apply(name);
+      assert.deepEqual(await readScopes(), before);
+      await compareOneAction();
     });
 
     await t.test('owner, privileges and settings of the patched functions are unchanged; the helper is not callable', async () => {
