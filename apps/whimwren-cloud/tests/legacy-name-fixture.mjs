@@ -51,7 +51,7 @@ const noteNewValues = v => { if (typeof v === 'string') { for (const value of LE
 const legacyValues = v => typeof v === 'string' ? (sentNewValues.has(LEGACY_VALUES.get(v)) ? LEGACY_VALUES.get(v) : v) : Array.isArray(v) ? v.map(legacyValues)
   : v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, legacyValues(x)])) : v;
 // The four database roles are renamed apart from the schema: the whimwren_ ones arrive with the role successor
-// migrations, after the expand, and the clued_ ones are dropped by 20261231233000. A database stopped between the
+// migrations, after the expand; a later migration drops the clued_ ones. A database stopped between the
 // two only has clued_ roles, and a suite that replays an old migration on the full chain only has whimwren_ ones.
 // So a statement that fails only because one spelling does not exist is run again with the other.
 const ROLE_NAMES = 'worker_gateway|release_turing|storage_source_reader_v2|storage_source_runtime_v2';

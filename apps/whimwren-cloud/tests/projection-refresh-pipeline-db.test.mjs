@@ -324,7 +324,7 @@ test('post-commit projection refresh is coalesced, least-privilege, CAS-safe, an
     assert.equal(writerId === builderId, false);
 
     // The release gate reads bounded status only, through the snapshot. Its
-    // production login (whimwren_release_turing) comes from a history-only row; a
+    // production login (clued_release_turing) comes from a history-only row; a
     // role with the same two grants stands in for it here.
     await assert.rejects(() => anon.query(
       'select whimwren_watchdog.projection_watchdog_snapshot()'), /permission denied/);
@@ -544,7 +544,7 @@ test('production chain: the watchdog and heartbeat are retired, the snapshot sta
       from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(p.proacl) a
       left join pg_catalog.pg_roles r on r.oid=a.grantee
       where p.oid=$1::regprocedure and a.privilege_type='EXECUTE' order by 1`, [SNAPSHOT_FN])).rows.map((row) => row.grantee),
-    ['postgres', 'whimwren_release_turing']);
+    ['clued_release_turing', 'postgres', 'whimwren_release_turing']);
 
     // The release login reads it: served for the tenant with an active Builder grant only.
     await allowRawTestBindings(admin);
@@ -564,7 +564,7 @@ test('production chain: the watchdog and heartbeat are retired, the snapshot sta
     await admin.query(`insert into whimwren_private.projection_invalidation_heads(user_id,target_scope,projection_key,invalidation_revision)
       select u,'global',k,1 from unnest($1::uuid[]) u, unnest(array['global.priority_frontier','global.__aggregate__']) k`,
     [[served, unserved]]);
-    await admin.query('set role whimwren_release_turing');
+    await admin.query('set role clued_release_turing');
     let snapshot;
     try {
       snapshot = (await admin.query(`select ${SNAPSHOT_FN} as value`)).rows[0].value;

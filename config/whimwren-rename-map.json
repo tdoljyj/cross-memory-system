@@ -383,17 +383,6 @@
    "reason": "pgTAP 断言旧名视图 clued_records_v2 已不存在；名字带版本后缀，和旧 RPC 名同形"
   },
   {
-    "id": "keep-drop-old-roles-test",
-    "action": "keep",
-    "batch": null,
-    "files": [
-      "apps/whimwren-cloud/tests/whimwren-drop-old-roles-db.test.mjs",
-      "apps/whimwren-cloud/tests/worker-gateway-caller-fixture.mjs"
-    ],
-    "token": "clued_(?:release_turing|storage_source_reader_v2|storage_source_runtime_v2|worker_gateway)",
-    "reason": "删旧库角色的测试和夹具：测试要先造旧角色再核对已删掉；夹具回放旧迁移时按当时存在的角色名连接"
-  },
-  {
    "id": "b8-db-old-schemas",
    "action": "rename",
    "batch": "B8",

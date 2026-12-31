@@ -17,7 +17,7 @@ const signature = 'public.clued_worker_request_context_probe_v1()';
 // and table they create keep their old names. B8 dropped the clued_private schema they were written against, so
 // the fixture recreates it, empty, before the replay.
 const lifecycle = 'clued_private.worker_request_probe_lifecycle_v1';
-const role = 'whimwren_worker_gateway';
+const role = 'clued_worker_gateway';
 const hash = () => crypto.randomBytes(32).toString('hex');
 const identityDenied = error => error.code === '55000' && /worker_request_context_probe_/.test(error.message);
 const requestDenied = error => error.code === '42501';
@@ -27,7 +27,7 @@ const businessCatalog = `select p.oid::regprocedure::text signature,p.proowner::
   has_function_privilege('authenticated',p.oid,'EXECUTE') authenticated,
   has_function_privilege('service_role',p.oid,'EXECUTE') service_role,
   has_function_privilege('clued_p5_gateway',p.oid,'EXECUTE') p5,
-  has_function_privilege('whimwren_worker_gateway',p.oid,'EXECUTE') gateway
+  has_function_privilege('clued_worker_gateway',p.oid,'EXECUTE') gateway
   from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public' and (p.proname like 'whimwren\\_%' or p.proname like 'clued\\_%')
     and p.proname<>'clued_worker_request_context_probe_v1' order by signature`;
@@ -70,7 +70,7 @@ test('temporary gateway probe reports real invoker settings and closes permanent
       assert.ok(baseline.some(r => r.gateway) && baseline.some(r => r.signature.startsWith('whimwren_')));
       await assertGatewayCloseoutBoundary(admin);
       const caller = server.getPgClient(); clients.push(caller); await caller.connect();
-      await caller.query('set session authorization authenticator; set role whimwren_worker_gateway');
+      await caller.query('set session authorization authenticator; set role clued_worker_gateway');
       const metadata = () => admin.query(`select singleton,opened_at,deadline,closed_at,function_oid,function_owner_oid,
         function_definition,opened_at::text opened_text,deadline::text deadline_text,extract(epoch from deadline-opened_at)::integer lifetime_seconds
         from ${lifecycle} where singleton`).then(r => r.rows[0]);
@@ -121,7 +121,7 @@ test('temporary gateway probe reports real invoker settings and closes permanent
         const actualGateway = (await admin.query(`select p.oid::regprocedure::text signature
           from pg_proc p where p.pronamespace='public'::regnamespace
             and (p.proname like 'whimwren\\_%' or p.proname like 'clued\\_%')
-            and has_function_privilege('whimwren_worker_gateway',p.oid,'EXECUTE') order by 1`)).rows
+            and has_function_privilege('clued_worker_gateway',p.oid,'EXECUTE') order by 1`)).rows
           .map(r => r.signature.replace(/^public\./, '')).sort();
         assert.deepEqual(actualGateway, expectedGateway, 'the exact qualified successor plus only the temporary probe');
         await assert.rejects(admin.query(`select ${signature}`), requestDenied,
@@ -159,8 +159,8 @@ test('temporary gateway probe reports real invoker settings and closes permanent
       });
 
       await t.test('empty, bad JSON, null, scalar, array and mismatching JWT roles fail closed', async () => {
-        for (const claims of ['', '{', '{}', 'null', '[]', '"whimwren_worker_gateway"', '1', 'true',
-          '{"role":"anon"}', '{"role":null}', '{"role":["whimwren_worker_gateway"]}']) {
+        for (const claims of ['', '{', '{}', 'null', '[]', '"clued_worker_gateway"', '1', 'true',
+          '{"role":"anon"}', '{"role":null}', '{"role":["clued_worker_gateway"]}']) {
           await setCaller(role, claims);
           await assert.rejects(probe(), error => error.code === '42501' && error.message === 'worker_request_context_probe_denied', claims);
         }
