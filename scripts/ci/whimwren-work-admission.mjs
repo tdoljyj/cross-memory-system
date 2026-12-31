@@ -4932,7 +4932,7 @@ export const WHIMWREN_RETRY_CALLS = Object.freeze([
 // or, from a Worker that has no such door yet, 404 or 405. Every other answer is final. Callers without the two
 // variables (the resident node, local tools) are unchanged.
 export const HOSTED_IDENTITY_ENDPOINT = "https://whimwren.com/v1/ci/hosted/rpc";
-export const HOSTED_IDENTITY_AUDIENCE = "clued-ci-hosted-v1";
+export const HOSTED_IDENTITY_AUDIENCE = "whimwren-ci-hosted-v1";
 export const HOSTED_IDENTITY_RPCS = Object.freeze(["whimwren_owner_grant_admission_door_v1", "whimwren_owner_grant_door_consume_v1",
   "whimwren_work_claim_adopt_v1", "whimwren_work_claims_active_v1", "whimwren_work_merge_slot_holders_v1", "whimwren_work_merge_slot_return_v1",
   "whimwren_work_merge_slot_touch_v1", "whimwren_work_verify_v1"]);
