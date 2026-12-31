@@ -172,7 +172,7 @@ export function query(sql,run=execFileSync) {
     if(url.searchParams.get('sslmode')==='no-verify')url.searchParams.set('sslmode','require');
     answer=run('docker',['run','--rm','-i','-e','WHIMWREN_PSQL_URL','--user',`${process.getuid?.()??0}:${process.getgid?.()??0}`,
       'postgres:17-alpine','sh','-c','exec psql "$WHIMWREN_PSQL_URL" -v ON_ERROR_STOP=1 -X -tA -c "$1"','psql',sql],
-    {encoding:'utf8',maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe'],env:{...process.env,WHIMWREN_PSQL_URL:url.toString()}});
+    {encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe'],env:{...process.env,WHIMWREN_PSQL_URL:url.toString()}});
   } catch(error) {
     throw Error(`the production database query failed (exit ${Number.isInteger(error.status)?error.status:'unknown'})`);
   }
@@ -190,7 +190,8 @@ function currentRows(known) {
 
 async function github(path) {
   const response=await fetch(`${process.env.GITHUB_API_URL||'https://api.github.com'}/repos/${process.env.GITHUB_REPOSITORY}/${path}`,
-    {headers:{authorization:`Bearer ${process.env.GH_TOKEN}`,accept:'application/vnd.github+json'}});
+    {signal:AbortSignal.timeout(120000),
+      headers:{authorization:`Bearer ${process.env.GH_TOKEN}`,accept:'application/vnd.github+json'}});
   if(!response.ok)throw Error(`GitHub answered ${response.status} for ${path.split('?')[0]}`);
   return response;
 }
@@ -233,8 +234,10 @@ function download(zip,name,target) {
 }
 
 async function findReusable({identity,pending,now}) {
-  const reasons=[];
+  const reasons=[],deadline=Date.now()+4*60*1000;
   for(const artifact of await candidates(now)) {
+    // Give up inside the step's time limit, so a slow search still ends in a fresh backup instead of a failed release.
+    if(Date.now()>deadline) {reasons.push('the search took too long');break;}
     const runId=artifact.workflow_run.id,dir=mkdtempSync(join(process.env.RUNNER_TEMP,'backup-reuse.'));
     try {
       if(!await trustedRun(runId))continue;

@@ -451,8 +451,6 @@ jobs:
         id: backup_reuse
         if: ${{ inputs.mode == 'migrate' }}
         timeout-minutes: 10
-        # A search that fails or hangs falls back to a fresh backup.
-        continue-on-error: true
         env:
           WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           WHIMWREN_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
