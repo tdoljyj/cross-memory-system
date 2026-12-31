@@ -509,7 +509,9 @@ export const SUITE_COMMANDS = {
   'components': [
     { cwd: '.', argv: [PYTHON, 'scripts/whimwren_components.py', 'check', '--base', '{base}'] },
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'tests.test_whimwren_components', 'tests.test_whimwren_version_check',
-      'tests.test_whimwren_capture_guard', 'tests.test_whimwren_rules'] },
+      'tests.test_whimwren_capture_guard', 'tests.test_whimwren_rules',
+      // The M2 domain-authority issuer tests (Task 1502fd80): the coverage check names tests/ Python tests for this command.
+      'tests.test_issue_m2_domain_authority'] },
     // The repo-hosted hook projection's emit/check semantics (hooks/consumer is the source of truth).
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'tests.test_hook_projection'] },
     // The integration builder's own tests (they were in no suite before defect C).
