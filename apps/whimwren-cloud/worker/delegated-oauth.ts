@@ -144,7 +144,7 @@ async function pendingRequest(request: Request, env: DelegatedOAuthEnv, id: stri
   const pending = await env.OAUTH_KV!.get<Pending>(`whimwren:pending:${id}`, 'json');
   // The old cookie name is read for requests that were already open when the new name shipped (at most PENDING_TTL).
   const cookies = request.headers.get('Cookie')?.split(';').map(v => v.trim()) ?? [];
-  const cookie = [`whimwren_auth_${id}=`, `clued_auth_${id}=`].map(name => cookies.find(v => v.startsWith(name))).find(Boolean)?.split('=')[1];
+  const cookie = cookies.find(v => v.startsWith(`whimwren_auth_${id}=`))?.split('=')[1];
   if (!pending || !cookie || await hash(cookie) !== pending.cookieHash || Date.now() - pending.createdAt > PENDING_TTL * 1000) {
     throw new AuthorizationFailure(400, '授权请求已过期或不属于此浏览器，请重新连接。');
   }

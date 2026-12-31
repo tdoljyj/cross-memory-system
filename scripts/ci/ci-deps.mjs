@@ -29,7 +29,6 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { existingCloudDir } from './cloud-app.mjs';
 
 export const EXIT_PREPARE_FAILED = 75; // EX_TEMPFAIL: the store could not be filled (network); no test ran
 export const EXIT_STORE_MISSING = 78; // EX_CONFIG: the store lacks a package after preparing
@@ -212,8 +211,7 @@ export function main(argv = process.argv.slice(2)) {
     return 2;
   }
   try {
-    // B5-T1 过渡：按旧位置写的应用目录（工作流里的 candidate/apps/clued-cloud）在挪动后落到 apps/whimwren-cloud，反之亦然。
-    (step === 'prepare' ? prepare : install)(existingCloudDir(path.resolve(app)));
+    (step === 'prepare' ? prepare : install)(path.resolve(app));
     return 0;
   } catch (error) {
     console.error(`ci-deps ${step}: ${error.message}`);

@@ -9,22 +9,21 @@ const READ_REQUEST_NO_RETRY = Symbol.for('whimwren-read-request-no-retry');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 export const ADMISSION_STATE_VARIABLE = 'WHIMWREN_MERGE_ADMISSION_STATE';
 export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission']);
-// B4 批三 PR-α（双认）：工作流文件不存在时 GitHub 答 404。两种端口报法都认：App 端口抛 code github_http_404，
+// 工作流文件不存在时 GitHub 答 404。两种端口报法都认：App 端口抛 code github_http_404，
 // 托管 Actions 端口（whimwren-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
 const missingWorkflow = error => error?.status === 404
   || /^(?:github_http|actions_github)_404$/.test(String(error?.code ?? error?.message ?? ''));
-// Whimwren 改名 B4 批三 PR-β（双认不变）：列车两条暂存工作流新旧文件名都认，唯一出处在 TRAIN_STAGING_WORKFLOW_ALIASES（按平台，规范路径翻到新名，
-// 旧名留到 B8 删）。TRAIN_WORKFLOWS 是四个允许路径的并集（校验用）。
+// 列车两条暂存工作流允许的文件路径，唯一出处（按平台）。TRAIN_WORKFLOWS 是它们的并集（校验用）。
 export const TRAIN_STAGING_WORKFLOW_ALIASES = Object.freeze({
-  linux: Object.freeze(['.github/workflows/whimwren-required-tests.yml', '.github/workflows/clued-required-tests.yml']),
-  windows: Object.freeze(['.github/workflows/whimwren-required-tests-windows.yml', '.github/workflows/clued-required-tests-windows.yml']),
+  linux: Object.freeze(['.github/workflows/whimwren-required-tests.yml']),
+  windows: Object.freeze(['.github/workflows/whimwren-required-tests-windows.yml']),
 });
 const TRAIN_WORKFLOW_PLATFORM = new Map(Object.entries(TRAIN_STAGING_WORKFLOW_ALIASES)
   .flatMap(([platform, files]) => files.map(file => [file, platform])));
 const TRAIN_WORKFLOWS = new Set(TRAIN_WORKFLOW_PLATFORM.keys());
 // 列车的两条暂存分支（PLAN-train-hosted-fallback-20261205 2.3）：节点那条与托管兜底那条；S 上的必需运行只认这两条上的推送。
-// Whimwren 改名 B7-1d（映射表 b4-train-branch）：改名窗口内新旧两套都认，显式枚举（staging.tmp 等后缀一概不认）。
-const TRAIN_BRANCHES = new Set(['clued-train/staging', 'clued-train/staging-hosted', 'whimwren-train/staging', 'whimwren-train/staging-hosted']);
+// 显式枚举（staging.tmp 等后缀一概不认）。
+const TRAIN_BRANCHES = new Set(['whimwren-train/staging', 'whimwren-train/staging-hosted']);
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const sha = /^[a-f0-9]{40}$/;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -93,7 +92,7 @@ const validActorLogins = value => Array.isArray(value) && value.length > 0 && va
 // TRAIN_STATUS_CHECK_NAME is the name this port posts and the only one it reads back.
 export const TRAIN_STATUS_CHECK_NAME = 'whimwren-train-status';
 export const TRAIN_STATUS_CHECK_NAMES = Object.freeze([TRAIN_STATUS_CHECK_NAME]);
-export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
+export const trainStatusExternalId = (pr, headSha) => `whimwren-train:v1:pr:${pr}:head:${headSha}`;
 
 // This port cannot merge, write contents, change rules, dispatch a workflow or write a pull request comment (块 C: the hosted
 // executor's comment port is gone; the train's word to the author is the head's whimwren-train-status).
@@ -541,17 +540,17 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       return { complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: [...packet.paths] };
     },
     async readChecks(headSha) { return inventory(headSha); },
-    // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：branch 是这批的暂存分支（clued-train/staging 或 clued-train/staging-hosted，
+    // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：branch 是这批的暂存分支（whimwren-train/staging 或 whimwren-train/staging-hosted，
     // 缺省前者），按它查、按它核；别的分支拒。
-    async readTrainStagingRun({ testSha, workflow, branch = 'clued-train/staging' }) {
+    async readTrainStagingRun({ testSha, workflow, branch = 'whimwren-train/staging' }) {
       if (!sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow) || !TRAIN_BRANCHES.has(branch)) fail('invalid_train_run');
-      // 双认：同一平台的两个文件名各查一次，合计必须恰好 1 条；0 条是未确认，多于 1 条是歧义。
+      // 必须恰好 1 条；0 条是未确认，多于 1 条是歧义。
       const aliases = TRAIN_STAGING_WORKFLOW_ALIASES[TRAIN_WORKFLOW_PLATFORM.get(workflow)];
       const query = new URLSearchParams({ head_sha: testSha, event: 'push', branch, per_page: '2' });
       const runs = [];
       for (const file of aliases) {
         let list;
-        // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
+        // 工作流文件不存在时 GitHub 答 404：按“没有运行”算。
         try { list = await actionsRead('/actions/workflows/' + file.split('/').at(-1) + '/runs?' + query); }
         catch (error) { if (missingWorkflow(error)) continue; throw error; }
         if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)) fail('train_run_unconfirmed');
@@ -593,7 +592,6 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     },
     async sameTrainWorkflow({ workflow, baseSha, testSha }) {
       if (!TRAIN_WORKFLOWS.has(workflow) || !sha.test(baseSha) || !sha.test(testSha)) fail('invalid_train_workflow');
-      // 双认：base 和 test 各自取允许集合内存在的那个路径的 blob 来比较（改名跨提交时一边旧名一边新名也认）。
       const aliases = TRAIN_STAGING_WORKFLOW_ALIASES[TRAIN_WORKFLOW_PLATFORM.get(workflow)];
       const readAt = async at => {
         for (const file of aliases) {

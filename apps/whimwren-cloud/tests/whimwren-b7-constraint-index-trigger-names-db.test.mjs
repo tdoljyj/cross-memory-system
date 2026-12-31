@@ -86,7 +86,7 @@ test('B7 names: constraints, indexes and triggers of the whimwren_* tables lose 
     const migrate = async () => {
       await admin.query('begin');
       try {
-        await admin.query("select set_config('clued.migration_text', $1, true)", [sql]);
+        await admin.query("select set_config('whimwren.migration_text', $1, true)", [sql]);
         await admin.query(MIGRATE_MODE_SQL);
         await admin.query('set constraints all immediate');
         await admin.query('commit');

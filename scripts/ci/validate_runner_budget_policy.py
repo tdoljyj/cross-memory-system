@@ -137,7 +137,7 @@ LEGACY_HOSTED_DEBT = {
     "whimwren-currentness-post-deploy-attestation.yml": {
         "control_sha256": "6b6a8410fa42d5a6dea0d53564fc412df8ff592c8f43fb06407b27b1dc0d6ffb",
         "jobs": {
-            "verify-and-attest": "ef5b68931595082927459077de8eb352031790169d3da600321d2e9236fe9b49"
+            "verify-and-attest": "3367db158633940b258d1135f5cc500a026e63feea7abe98653ba6696e8d61c0"
         }
     },
     "whimwren-g4-database.yml": {
@@ -153,7 +153,7 @@ LEGACY_HOSTED_DEBT = {
     "whimwren-information-flow-prod-e2e.yml": {
         "control_sha256": "f6f03b3f55d0d33457118955ed908afb1da99cef7d528996de91012173ab12d5",
         "jobs": {
-            "prod-e2e": "c05e8b8d30ec46725bafb31a5631951d34d80351f41906913066314f2cc82bd4"
+            "prod-e2e": "68f48ab4b87322d0b2a696f22cbaa6b9a26318315cc58fcb8a9a772f972b4c5e"
         }
     },
     "whimwren-integration-runtime-config.yml": {
@@ -360,9 +360,9 @@ HOSTED_SCAFFOLD_JOBS = {
         # dispatched suite (fleet-contract needs apps/whimwren-cloud) (was hosted 43d25ed1…; control keeps its bytes).
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
-        "control_sha256": "682cc5b2400326e639b046d50b0ccc5dfebba0efcb8eb9dbfde532d9569e8a4c",
+        "control_sha256": "83df3fd75d66dbdcc46f393bac86910f6f1395ec220af76fd98d7662fef4c434",
         "jobs": {
-            "hosted": "47cf187bed58b9b7f0856dc9900c10cc44b774757288435db244cf9ea7bbe407"
+            "hosted": "944d0bc4460f36ec512926b9e13f0777d39f2e966b2b2a9005984ef1afdd8969"
         }
     }
 }
@@ -414,7 +414,7 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         # B4 批三 PR-α（task f8f08b9f）: workflow_run.workflows lists the three whimwren-* names next to the old ones (was 87f731cd…).
-        "control_sha256": "333868c71c73645bd9afe0ac0757ceb06604ac2915cb7b11c68b9d270eac3795",
+        "control_sha256": "ce8b5faaa0ae721e925c371826107fb7059510eb446b9067ec0fc1064ba1edec",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         "jobs": {
             "tick": "cf761dccec94f97a878cb22ceacdd32e5dfea883c9d50cd2059f89f9f6f2a85a"
@@ -447,11 +447,11 @@ LONG_TERM_HOSTED_JOBS = {
         "jobs": {
             "gitleaks": "d4447600e4c010be12e5c70174c44d26f1138fe39490297baa2cc2d0d0186b05",
             "trivy": "b5e8b4bc340126b2ea3aa30658139b24116808ab9999123d1baf3e54c3159a17",
-            "contract-placement": "52f5cb5f4d162b67d2a835434637d9b3761a22beef1a65c5f2c5f235f3f88049",
+            "contract-placement": "c8ad2da6006a34ee923e4b16f84a682a07df19b5e2521693f84a33a5c25b5d9a",
             "affected-plan": "5d41b35bd3f6893f2ab7c24088a4027380feb9ea7705944d46790b6bffe62b75",
             # Task 1829cb40: affected-part and affected-part-windows bound with timeout-minutes 90 (Prepare declared Git step 10)
             # (was affected-part 807add13…, affected-part-windows 9759997c…; control and the other jobs keep their bytes).
-            "affected-part": "574e1dfee6e4bff3683bac04b32ed1c6b780729948b473ea08c93610b772d8d3",
+            "affected-part": "efe74d642acb9ca7525dfd01a343d067a3a949d48225a16254e7a7651d1773dd",
             "affected-part-windows": "c31f2ce2b520eb2b40f032c3762272679126a94cf7523925b6d54dd1e48c608d",
             "affected-tests": "9d9fbd0c30af4af0808332f4ba7b8be50b6e3e1080602081132e7692f6c63cd8"
         }
@@ -574,7 +574,7 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                                                   'predecessor': {'control_sha256': '3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491',
                                                                   'jobs': {'verify-and-attest': 'e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f'}},
                                                   'successor': {'control_sha256': '6b6a8410fa42d5a6dea0d53564fc412df8ff592c8f43fb06407b27b1dc0d6ffb',
-                                                                'jobs': {'verify-and-attest': 'ef5b68931595082927459077de8eb352031790169d3da600321d2e9236fe9b49'}}},
+                                                                'jobs': {'verify-and-attest': '3367db158633940b258d1135f5cc500a026e63feea7abe98653ba6696e8d61c0'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Whimwren；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
 # Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，whimwren-work-adopt 作业与 closed 触发删除，债务减一个作业

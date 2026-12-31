@@ -96,7 +96,7 @@ test('explicit user and P5 JWT failures remain 401 and P5 keeps its separate cre
       P5_TENANT_WRITES: 'true', WHIMWREN_P5_GATEWAY_TOKEN: 'test-p5-gateway-jwt' }, ctx);
     assert.equal(p5.status, 401);
     assert.equal(calls.length, 2);
-    assert.ok(calls[1].url.endsWith('/clued_p5_session_open'));
+    assert.ok(calls[1].url.endsWith('/whimwren_p5_session_open'));
     assert.equal(calls[1].headers.get('authorization'), 'Bearer test-p5-gateway-jwt');
   } finally { globalThis.fetch = previous; }
 });

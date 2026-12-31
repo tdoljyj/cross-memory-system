@@ -23,11 +23,8 @@ const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const appDirectory = join(scriptDirectory, '..');
 const repositoryDirectory = join(appDirectory, '..', '..');
 const migrationsDirectory = join(appDirectory, 'supabase', 'migrations');
-// Whimwren 改名 B5-M：迁移目录随应用挪到 apps/whimwren-cloud。基线提交可能在挪动之前，所以两个位置都认；
-// 同名文件从旧位置原样挪到新位置（R100）不算改动历史迁移。
-const migrationPathPrefixes = Object.freeze(['apps/whimwren-cloud/supabase/migrations/', 'apps/clued-cloud/supabase/migrations/']);
-const migrationPrefixOf = (file) => migrationPathPrefixes.find((prefix) => file?.startsWith(prefix));
-const migrationName = (file) => file.slice(migrationPrefixOf(file).length);
+const migrationPathPrefix = 'apps/whimwren-cloud/supabase/migrations/';
+const migrationName = (file) => file.slice(migrationPathPrefix.length);
 const requiredKeys = ['global.priority_frontier', 'global.__aggregate__'];
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -59,8 +56,7 @@ export function verifyReleaseState({ baseline, sourceSql, history, changedPaths,
   if (sha256(sourceSql) !== baseline.source_sha256) errors.push('baseline_source_hash_changed');
 
   const migrationVersion = baseline.source_migration.slice(0, 14);
-  const changedMigrationPaths = changedPaths.filter(({ status, path, from }) => migrationPrefixOf(path)
-    && !(status === 'R100' && migrationPrefixOf(from) && migrationName(from) === migrationName(path)));
+  const changedMigrationPaths = changedPaths.filter(({ path }) => path?.startsWith(migrationPathPrefix));
   for (const { status, path } of changedMigrationPaths) {
     const version = /^(\d{12,14})_/.exec(migrationName(path))?.[1];
     if (status !== 'A' || !version || version <= migrationVersion) {
@@ -224,7 +220,7 @@ async function main() {
     }
   }
   const diff = git(['diff', '--name-status', '--find-renames', baseline.source_commit, commit, '--',
-    ...migrationPathPrefixes]);
+    migrationPathPrefix]);
   const changedPaths = diff ? diff.split('\n').map((line) => {
     const fields = line.split('\t');
     return { status: fields[0], path: fields.at(-1), ...(fields.length > 2 ? { from: fields[1] } : {}) };

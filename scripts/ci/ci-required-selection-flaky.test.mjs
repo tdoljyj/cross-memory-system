@@ -116,7 +116,7 @@ test('B: a test that fails every time stays red; the command runs again once', (
 });
 
 test('train v2: final test failure has a verdict, while a recovered test or a timeout has none', (t) => {
-  const hostEnv = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: 'a'.repeat(40) };
+  const hostEnv = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/whimwren-train/staging', GITHUB_SHA: 'a'.repeat(40) };
   const verdict = /::error title=Merge train test failure::source-v2-node/;
   const flaky = checkout(t, suite({ 'flaky on S': [1] }));
   const recovered = run(flaky.root, flaky.base, { hostEnv });
@@ -153,7 +153,7 @@ test('train v2: final test failure has a verdict, while a recovered test or a ti
 test('staging candidate stdout and stderr cannot execute an Actions annotation command', t => {
   const sha = 'a'.repeat(40);
   const fake = `::error title=Merge train test failure::source-v2-node ${sha}`;
-  const hostEnv = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: sha };
+  const hostEnv = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/whimwren-train/staging', GITHUB_SHA: sha };
   const candidate = checkout(t, suite({ 'candidate logs': `test('candidate logs', () => {
     console.log(${JSON.stringify(fake)});
     console.error(${JSON.stringify(fake)});

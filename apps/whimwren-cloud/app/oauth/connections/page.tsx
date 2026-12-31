@@ -11,7 +11,7 @@ import { describeScope, scopeName } from '../../../lib/scope-names';
 const API = "/oauth/connections/api";
 // Headless Bindings share the v12 authorization table; they are listed and
 // managed in their own section (./headless.tsx), not as OAuth connections.
-const HEADLESS_CLIENTS = ["whimwren-headless", "clued-headless"];
+const HEADLESS_CLIENTS = ["whimwren-headless"];
 
 type Grant = Resource & {
   resource_kind: "scope" | "context";

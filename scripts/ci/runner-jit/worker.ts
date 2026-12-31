@@ -7,10 +7,10 @@
 // registrations come from scripts/ci/self-hosted/node-profiles.json, embedded at build time; what is in flight
 // is GitHub's own runner list. Every refusal reports all its reasons at once.
 //
-// The signature contract is the node connection renewal's (apps/clued-cloud/worker/ci-scheduling-v1.ts
+// The signature contract is the node connection renewal's (apps/whimwren-cloud/worker/ci-scheduling-v1.ts
 // verifyCiIdentitySignature, used by ci-node-gateway-v1.ts): the fingerprint is the SHA-256 of the public JWK's
 // canonical JSON, the signature is raw 64-byte P-256/SHA-256 over the canonical JSON of the request without
-// "signature", and issued_at is within ±5 minutes. It is restated here, not imported: apps/clued-cloud/worker/** is
+// "signature", and issued_at is within ±5 minutes. It is restated here, not imported: apps/whimwren-cloud/worker/** is
 // not a protected path, and code that reaches this key must not be changeable by an ordinary merge.
 // worker.test.mjs holds the two equal with the renewal contract's fixed signature vector.
 import profiles from '../self-hosted/node-profiles.json' with { type: 'json' };

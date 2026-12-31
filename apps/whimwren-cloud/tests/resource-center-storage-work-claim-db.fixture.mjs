@@ -141,7 +141,7 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
 
     await t.test("Work Claim storage door: without claims, and with unrelated ones, writes are admitted as before", async () => {
       queued(await submit(create(`${TRACK}/free.md`)));
-      await claimRow(["apps/clued-cloud/**", `repo:o/r/${TRACK}/**`, `storage:${randomUUID()}/${TRACK}/**`, S + "elsewhere/**"]);
+      await claimRow(["apps/whimwren-cloud/**", `repo:o/r/${TRACK}/**`, `storage:${randomUUID()}/${TRACK}/**`, S + "elsewhere/**"]);
       await claimRow([S + `${TRACK}/expired/**`], { seconds: -60 });
       await claimRow([S + `${TRACK}/released/**`], { status: "RELEASED" });
       queued(await submit(create(`${TRACK}/still-free.md`)));

@@ -107,10 +107,10 @@ async function verifyAtomicEntrypoints(ctx,t){
   await t.test('the original production nested EXECUTE reaches identical DDL, functions, trigger state and K rows',async()=>{
     await ctx.admin.query('begin');
     try{
-      await ctx.admin.query("select set_config('clued.migration_text',$1,true)",[text]);
+      await ctx.admin.query("select set_config('whimwren.migration_text',$1,true)",[text]);
       // Same nested execution boundary as production-schema-drift.mjs and the
       // production release workflow; the migration contains no SQL COMMIT.
-      await ctx.admin.query("do $apply$ begin execute current_setting('clued.migration_text'); end $apply$");
+      await ctx.admin.query("do $apply$ begin execute current_setting('whimwren.migration_text'); end $apply$");
       assert.deepEqual(await migrationState(ctx.admin),expected);
     }finally{await ctx.admin.query('rollback');}
   });

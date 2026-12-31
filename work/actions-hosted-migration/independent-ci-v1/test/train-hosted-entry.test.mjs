@@ -535,7 +535,7 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 
 test('癸′ 轻三项只在别的工作流里以 hosted- 名绿过：不算数，三项一次列全，不进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
-  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: '.github/workflows/clued-required-tests.yml', event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') },
+  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: '.github/workflows/whimwren-required-tests.yml', event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') },
     { path: BOARDING_WF, event: 'pull_request', runNumber: 4, jobs: [{ name: 'affected-tests', status: 'completed', conclusion: 'success' }] }];
   await hostedTick(w, [], { status: w.statusPort });
   assert.deepEqual(w.effects.batches, []);
@@ -712,7 +712,7 @@ function tickWorld({ fault = null, hosted = false } = {}) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const order = [];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const sRun = { id: 900, run_attempt: 1, head_sha: sha('S 900'), head_branch: 'clued-train/staging', event: 'push', status: 'completed',
+  const sRun = { id: 900, run_attempt: 1, head_sha: sha('S 900'), head_branch: 'whimwren-train/staging', event: 'push', status: 'completed',
     path: TRAIN_STAGING_WORKFLOWS.linux };
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
@@ -773,15 +773,15 @@ test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前
   const logs = logLines(t), w = tickWorld();
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：被拒的一拍末尾也报一次 beat_report（本世界的服务端答 500，只记日志）。
-  // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行；B7-2 起新旧两条暂存分支各查一遍，共 8 次。
-  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行。
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
 test('托管身份 一拍入口：没有 WHIMWREN_CONTEXT_READ_TOKEN、有 GitHub 身份变量时照样走完一拍，全程不走令牌路', async t => {
   const logs = logLines(t), w = tickWorld({ hosted: true });
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
-  assert.deepEqual(w.order, [...Array(8).fill('list runs'), 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
@@ -905,8 +905,8 @@ function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners 
       if (route === `/repos/${REPO}/rules/branches/main`) return json(SCAFFOLD_RULES.map(({ rulesetId, ...rule }) => ({ ...rule, ruleset_id: rulesetId })));
       if (route === `/repos/${REPO}/rulesets/${SCAFFOLD_RS}`) return json({ id: SCAFFOLD_RS, current_user_can_bypass: 'never' });
       if (route === `/repos/${REPO}/actions/runners` && runners) return json({ total_count: runners.length, runners });
-      if (route === `/repos/${REPO}/actions/runs` && u.searchParams.get('branch') === 'clued-train/staging-hosted' && stagingHostedJobs)
-        return json({ total_count: 1, workflow_runs: [{ id: 950, status: 'completed', head_branch: 'clued-train/staging-hosted' }] });
+      if (route === `/repos/${REPO}/actions/runs` && u.searchParams.get('branch') === 'whimwren-train/staging-hosted' && stagingHostedJobs)
+        return json({ total_count: 1, workflow_runs: [{ id: 950, status: 'completed', head_branch: 'whimwren-train/staging-hosted' }] });
       if (route === `/repos/${REPO}/actions/runs/950/jobs` && stagingHostedJobs) return json({ total_count: stagingHostedJobs.length, jobs: stagingHostedJobs });
     }
     return json({ message: `unexpected ${url}` }, 500);
@@ -2461,7 +2461,7 @@ test('V1 ① 单成员批重跑后仍红：head 上 completed/failure，带失�
   assert.deepEqual(w.effects.kicked, [m.pr]);
   const check = w.statusOf(m.pr, m.headSha);
   assert.equal(check?.name, 'whimwren-train-status');
-  assert.equal(check.external_id, `clued-train:v1:pr:${m.pr}:head:${m.headSha}`);
+  assert.equal(check.external_id, `whimwren-train:v1:pr:${m.pr}:head:${m.headSha}`);
   assert.deepEqual([check.status, check.conclusion], ['completed', 'failure'], JSON.stringify(check));
   assert.equal(check.json.state, 'released');
   assert.equal(check.json.reason, 'TRAIN_LANDING_CHECK_FAILED');
@@ -3269,7 +3269,7 @@ test('块 C ④ runs_missing 超 60 分钟连续两轮：第二轮收敛，不�
 });
 
 // 托管兜底（PLAN-train-hosted-fallback-20261205 第二节、3.2 第 2 条）：私有且没有合格节点 runner 时，一拍把 S 推到
-// clued-train/staging-hosted，引用随暂存意图记在服务端（stagingIntent.stagingRef），下游各环按它读、登记；托管被拒（作业没被接走）
+// whimwren-train/staging-hosted，引用随暂存意图记在服务端（stagingIntent.stagingRef），下游各环按它读、登记；托管被拒（作业没被接走）
 // 时批停放、不罚成员，只在定时拍作废重组。可见性、runner 列表、在班名单、节点登记都走一拍入口的同一份只读一次的读取（beatFacts）；
 // 夹具的主机取真实节点登记里第一台在役主机（不在源码里写名字）。
 // Whimwren 改名 B7-1e：列车写新名两条暂存引用。
@@ -3328,7 +3328,7 @@ function hostedRunsActions(w, testSha, jobs) {
 const PLACE_NEVER_PICKED = { id: 1, name: 'place', status: 'completed', conclusion: 'failure', runner_name: null, steps: [],
   labels: [{ name: 'ubuntu-slim' }] };
 
-test('托管兜底②a 私有、只有 Linux 组合格 runner：本拍 updateRefs 推 clued-train/staging-hosted，staging_prepare 带这个 stagingRef', async t => {
+test('托管兜底②a 私有、只有 Linux 组合格 runner：本拍 updateRefs 推 whimwren-train/staging-hosted，staging_prepare 带这个 stagingRef', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const { reader } = fallbackReader(t, { runners: await fallbackRunners({ windows: false }) });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
@@ -3337,14 +3337,14 @@ test('托管兜底②a 私有、只有 Linux 组合格 runner：本拍 updateRef
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result.reason ?? null));
   assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
   assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/whimwren-train/generation', HOSTED_REF], '推的是托管兜底引用');
-  assert.equal(w.refs.staging, ABSENT_OID, 'clued-train/staging 不动');
+  assert.equal(w.refs.staging, ABSENT_OID, 'whimwren-train/staging 不动');
   assert.notEqual(w.refs.stagingHosted, ABSENT_OID);
   const [prepare] = sent('staging_prepare');
   assert.equal(prepare.stagingRef, HOSTED_REF, 'staging_prepare 带 stagingRef');
   assert.equal(w.batch.stagingIntent.stagingRef, HOSTED_REF, '引用随暂存意图记在服务端');
 });
 
-test('托管兜底②b 守卫：三组合格 runner 齐，推 clued-train/staging，staging_prepare 载荷与不判落点时逐字相同', async t => {
+test('托管兜底②b 守卫：三组合格 runner 齐，推 whimwren-train/staging，staging_prepare 载荷与不判落点时逐字相同', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const { reader } = fallbackReader(t, { runners: await fallbackRunners() });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
@@ -3358,7 +3358,7 @@ test('托管兜底②b 守卫：三组合格 runner 齐，推 clued-train/stagin
   assert.equal(sent('staging_prepare')[0].stagingRef, STAGING_FULL_REF, 'B7-1e：新名不是缺省，staging_prepare 一律带 stagingRef');
 });
 
-test('托管兜底②c 守卫：公开仓库、runner 列表为空，推 clued-train/staging，且不读 runner 列表', async t => {
+test('托管兜底②c 守卫：公开仓库、runner 列表为空，推 whimwren-train/staging，且不读 runner 列表', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const { reader, requests } = fallbackReader(t, { visibility: 'public', runners: [] });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
@@ -3438,7 +3438,7 @@ test('双认：required_run_register 写观测到的工作流路径（新路径�
   assert.ok(runs.filter(r => r.platform === 'windows').every(r => r.workflow === NEW_WINDOWS), JSON.stringify(runs));
 });
 
-test('托管兜底②e 托管批的运行跑完、没被拒：按 branch=clued-train/staging-hosted 查运行，登记的 ref 是 staging-hosted，S 绿后落地', async t => {
+test('托管兜底②e 托管批的运行跑完、没被拒：按 branch=whimwren-train/staging-hosted 查运行，登记的 ref 是 staging-hosted，S 绿后落地', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const { reader } = fallbackReader(t, { runners: await fallbackRunners({ windows: false }) });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fleet: fallbackFleet });
@@ -3457,13 +3457,13 @@ test('托管兜底②e 托管批的运行跑完、没被拒：按 branch=clued-t
   assert.equal(w.refs.main, S, '绿后落地');
 });
 
-// 91800d9f（PLAN-train-node-offline-park-20261205 第二节、3.2 第 2 条）：私有仓库，S 已推到 clued-train/staging（节点），之后节点全部
+// 91800d9f（PLAN-train-node-offline-park-20261205 第二节、3.2 第 2 条）：私有仓库，S 已推到 whimwren-train/staging（节点），之后节点全部
 // 掉线：S 上的作业排在节点标签上没人接。同一个 hostedRefused 端口判“本批落点上的作业没有机器接”——定时拍 TRAIN_HOSTED_REFUSED
 // 作废、成员留队、不记无结论，撤掉旧 S 上排着的运行，同拍重组时重新判落点；不是定时拍停放（park = node_runners_missing）。
 // 公共夹具：第一拍三组合格 runner 齐（推 staging，批不带 stagingRef），之后 runner 全部 offline、在班名单不变。
 const nodeLabels = async group => (await import('../../../../scripts/ci/allocation.mjs')).REQUIRED_RUNS_ON[group].node.map(name => ({ name }));
 const offlineRunners = async (options) => (await fallbackRunners(options)).map(runner => ({ ...runner, status: 'offline', busy: false }));
-// S 在 clued-train/staging 上的推送运行（id 960），作业由用例给；记下列 runs 的请求与 POST（撤运行）及其发生时已有几次 cleanup。
+// S 在 whimwren-train/staging 上的推送运行（id 960），作业由用例给；记下列 runs 的请求与 POST（撤运行）及其发生时已有几次 cleanup。
 function stagingRunsActions(w, testSha, jobs) {
   const listed = [], posts = [];
   return { listed, posts, actions: { ...w.flakyActions, async getJson(route) {
@@ -3516,14 +3516,14 @@ test('节点掉线②a 定时拍：S 的 place 排在节点标签上、runner �
   const S2 = w.hostedPushes[0];
   assert.notEqual(S2, S, '重组出的 S′ 是新 sha');
   assert.equal(w.refs.stagingHosted, S2, '重组后的 S′ 推在托管兜底引用上');
-  assert.equal(w.refs.staging, S, 'clued-train/staging 不动');
+  assert.equal(w.refs.staging, S, 'whimwren-train/staging 不动');
   assert.ok((w.checks.get(S2) ?? []).length > 0, 'S′ 上起了运行');
 });
 
 // 返修（PLAN-train-hosted-fallback-rework-20261205 三 D）：节点回来。第 2 拍节点全掉线，S 作废、S′ 推 staging-hosted；第 3 拍 S′ 的作业
 // 没被接走就结束（托管被拒），runner 全部在线 → 作废，重组时落点改回 staging：S″ 是新 sha（现场合并提交带时间戳），推到 staging 并起
 // 运行，不是只推进代次（那样旧 S 的运行早已撤掉，批会等 60 分钟按无结论作废、罚 PR）。
-test('节点掉线②i 节点回来：S′ 在托管引用上被拒、runner 全部在线 → 作废，S″ 推回 clued-train/staging 并起运行，不按无结论作废', async t => {
+test('节点掉线②i 节点回来：S′ 在托管引用上被拒、runner 全部在线 → 作废，S″ 推回 whimwren-train/staging 并起运行，不按无结论作废', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
   const S = await stagedOnNodes(t, w);
@@ -3545,7 +3545,7 @@ test('节点掉线②i 节点回来：S′ 在托管引用上被拒、runner 全
   const S3 = w.refs.staging;
   assert.notEqual(S3, S, 'S″ 是新 sha，不是旧 S');
   assert.notEqual(S3, S2);
-  assert.equal(w.effects.staging.at(-1), S3, 'S″ 推在 clued-train/staging 上');
+  assert.equal(w.effects.staging.at(-1), S3, 'S″ 推在 whimwren-train/staging 上');
   assert.ok((w.checks.get(S3) ?? []).length > 0, 'S″ 上起了运行');
   assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
   assert.deepEqual(w.effects.kicked, []);

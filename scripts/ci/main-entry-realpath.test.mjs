@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { cloudAppPath, cloudPathMirror } from './cloud-app.mjs';
+import { cloudAppPath } from './cloud-app.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LEGACY = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'main-entry-legacy.json'), 'utf8')).files;
@@ -29,10 +29,7 @@ const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (pla
   || bare.startsWith('development/authority-index/')
   || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
   || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
-// Whimwren 改名 B5-T1 过渡：apps/clued-cloud/** 与 apps/whimwren-cloud/** 互为同义位置（scripts/ci/cloud-app.mjs）。
 export function locationMirror(file) {
-  const cloud = cloudPathMirror(file);
-  if (cloud !== null) return cloud;
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;
   return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;

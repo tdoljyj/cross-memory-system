@@ -81,7 +81,7 @@ def _mtimes(root: Path) -> dict[str, int]:
 
 def _yaml_available(root: Path) -> bool:
     """Whether the npm package `yaml` resolves from the cloud app directory (no install, no network)."""
-    app = components.cloud_app_dir(root)
+    app = components.CLOUD_APP
     app_dir = root / app
     if (app_dir / "node_modules" / "yaml" / "package.json").is_file():
         return True
@@ -107,8 +107,7 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
     components._git_output(root, ["merge-base", "--is-ancestor", base, head])
     if not (root / "scripts/ci/check-pinned-registries.mjs").is_file():
         raise ValueError("candidate lacks pinned-registry verification")
-    # Whimwren 改名 B5-T1 过渡：云端应用的生成器按检出里实际存在的应用目录（apps/whimwren-cloud 或 apps/clued-cloud）找。
-    app = components.cloud_app_dir(root)
+    app = components.CLOUD_APP
     generators = [
         ["node", f"{app}/scripts/generate-agent-contract.mjs"],
         [sys.executable, "scripts/build_claude_code_plugin.py"],
@@ -210,16 +209,14 @@ def audit(root: Path, base: str, *, install=_npm_ci, local: bool = False) -> dic
     with tempfile.TemporaryDirectory(prefix="mechanical-local-" if local else "mechanical-outputs-") as temp:
         tree = Path(temp) / "candidate"
         components._git_output(root, ["worktree", "add", "--detach", "--quiet", str(tree), head])
-        # B5-T1 过渡：候选与一次性工作树都按各自实际存在的应用目录（同一个提交，两边相同）。
-        app = components.cloud_app_dir(tree)
-        modules, target = root / components.cloud_app_dir(root) / "node_modules", tree / app / "node_modules"
+        app = components.CLOUD_APP
+        modules, target = root / components.CLOUD_APP / "node_modules", tree / app / "node_modules"
         if not modules.is_dir() and local:
             common = Path(str(components._git_output(root, ["rev-parse", "--git-common-dir"])).strip())
             common_dir = common if common.is_absolute() else (root / common).resolve()
-            for donor in (common_dir.parent / components.cloud_app_dir(root) / "node_modules", common_dir.parent / app / "node_modules"):
-                if donor.is_dir():
-                    modules = donor
-                    break
+            donor = common_dir.parent / app / "node_modules"
+            if donor.is_dir():
+                modules = donor
         try:
             if modules.is_dir():
                 target.parent.mkdir(parents=True, exist_ok=True)

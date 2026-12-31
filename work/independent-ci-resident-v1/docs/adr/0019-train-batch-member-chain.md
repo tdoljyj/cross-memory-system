@@ -28,7 +28,7 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 - 只在第 10 段给了成员的车头批次写 `/4`；其余批次照旧写 `/3`。`/3` 不许带 `members` 或 `testTree`（三处读者都拒，`DESCRIPTOR_REFUSED`），免得一个 `/3` 被当成链。
 - 成员从哪来：第 10 段 `openFront` 在 `composeBatch` 得到 N>1 个成员时，把 `members` 放进 `openFrontBatch`（train facts 的 `validBatch` 核对形状）；常驻层 `train.mjs#openFrontBatchOf` 再核一遍形状，`enqueueFront` 把它写进回执 `train-front-enqueued`（重启后 `trainFrontRecover` 从回执恢复绑定；自动第二次尝试的回执也带成员），`executor.mjs#drive` 用 `train.mjs#chainOfFront` 对上主体（pr、H、T、S 都相同）后交给 `engine.derive(subject, key, chain)`。
 - 形状不合时（审查第 6 条更正）：`openFrontBatchOf` 返回 null，整份 train 摘要就是 null；第 10 段这时已 touch running、推过暂存 ref（有副作用），所以这次第 10 段按“有副作用而事实不成立”处理，即 HALT（`TRAIN_STAGE_OUTCOME_UNCONFIRMED`），不是悄悄忽略。只有新旧组件混装才会走到这里（同一版本的 Source 与常驻层对形状的规则相同）。`drive` 里成员与主体对不上（按 PR 与 S 取绑定，不应发生）：写回执 `train-front-chain-unbound`，按 `/3` 继续，两侧工具会拒掉这个链式的 S（失败关闭，原因有记录）。
-- **组批时每一步都必须是列车自己合出来的提交**（审查第 3 条）：`composeBatch` 记下每次 `POST /merges` 返回的提交，`readBatchChain` 要求链上第 k 步恰好是第 k 次合并返回的那个。这样，两次合并之间有人强推 `clued-train/staging.tmp`（换成一个父提交形状正确、内容任意的提交）时，组批失败（`FRONT_TEST_MERGE_NOT_READY`），不会把没人准入的内容带进 S。之后两侧工具和第 8 段核对的都是这个 S（它的 SHA 钉住了整条链）。ADR 0018 第 8 节第 2 条的“列车暂存”规则集仍是第二道防线。
+- **组批时每一步都必须是列车自己合出来的提交**（审查第 3 条）：`composeBatch` 记下每次 `POST /merges` 返回的提交，`readBatchChain` 要求链上第 k 步恰好是第 k 次合并返回的那个。这样，两次合并之间有人强推 `whimwren-train/staging.tmp`（换成一个父提交形状正确、内容任意的提交）时，组批失败（`FRONT_TEST_MERGE_NOT_READY`），不会把没人准入的内容带进 S。之后两侧工具和第 8 段核对的都是这个 S（它的 SHA 钉住了整条链）。ADR 0018 第 8 节第 2 条的“列车暂存”规则集仍是第二道防线。
 
 ### 3. 两侧的核对
 

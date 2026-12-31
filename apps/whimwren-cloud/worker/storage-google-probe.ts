@@ -187,7 +187,7 @@ export async function createStorageGoogleProbe(config: {
       const unscanned = (findings as { partial?: readonly unknown[] }).partial?.length ?? 0;
       const boundaryObservation = { contract: "whimwren.storage-boundary-observation/1", status: "clean",
         observed_at_ms: checkTime(), policy_version: RESOURCE_CENTER_POLICY_VERSION,
-        scanner_contract: "clued.google-drive-boundary/1", digest_format: "sorted-json/1",
+        scanner_contract: "whimwren.google-drive-boundary/1", digest_format: "sorted-json/1",
         descriptor_sha256: digest(d), scan_config_sha256: digest(scanConfig), unscanned_branches: unscanned };
       stage = "receipt";
       const result = await config.rpc({ action: "complete", attempt_id: prepared.attempt_id, observation });

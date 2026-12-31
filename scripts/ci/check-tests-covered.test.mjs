@@ -10,7 +10,6 @@ import { coverage, isTestFile, OPAQUE_SCOPES, planTargetedFiles, suiteFiles, TAB
 import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, commandArgv, planFiles, requiredCommands, unitTestFiles } from './ci-required-selection.mjs';
 import { pathToFileURL as cloudFileURL } from 'node:url';
 import { cloudAppPath, cloudPathIn, REPO_ROOT as CLOUD_REPO_ROOT } from './cloud-app.mjs';
-// Whimwren 改名 B5-T1 过渡：从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
 const { SPECIFIER_PATTERNS } = await import(cloudFileURL(cloudAppPath(CLOUD_REPO_ROOT, 'scripts', 'select-tests.mjs')).href);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -699,9 +698,8 @@ test('T4b a registered prefix bounds the unbounded load to that prefix: a change
 });
 
 // What a registered bundle reader loads at run time is the bundle of whimwren-cloud sources (d23c91c7 A3). OPAQUE_SCOPES says
-// those sources import only apps/clued-cloud/ and kernel/; this is the check that says it stays true.
-// Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 前后两个位置都登记。
-const BUNDLE_PREFIXES = ['apps/clued-cloud/', 'apps/whimwren-cloud/', 'kernel/'];
+// those sources import only apps/whimwren-cloud/ and kernel/; this is the check that says it stays true.
+const BUNDLE_PREFIXES = ['apps/whimwren-cloud/', 'kernel/'];
 const SOURCE_FILE = /\.(?:mjs|js|cjs|mts|cts|jsx|ts|tsx)$/;
 export function importsOutside(files, read, prefixes = BUNDLE_PREFIXES) {
   const known = new Set(files);
@@ -727,7 +725,7 @@ test('T9 the sources a registered bundle reader builds import no JavaScript outs
   const prefixes = new Set([...OPAQUE_SCOPES.values()].flat());
   assert.deepEqual([...prefixes].sort(), [...BUNDLE_PREFIXES].sort());
   const files = trackedFiles(ROOT);
-  const sources = files.filter((file) => ['apps/clued-cloud/worker/', 'apps/clued-cloud/app/', 'apps/whimwren-cloud/worker/', 'apps/whimwren-cloud/app/', 'kernel/'].some((prefix) => file.startsWith(prefix)));
+  const sources = files.filter((file) => ['apps/whimwren-cloud/worker/', 'apps/whimwren-cloud/app/', 'kernel/'].some((prefix) => file.startsWith(prefix)));
   assert.ok(sources.length > 100, String(sources.length));
   assert.deepEqual(importsOutside(sources, (file) => readFileSync(path.join(ROOT, file), 'utf8'), [...prefixes]).slice(0, 20), []);
 });

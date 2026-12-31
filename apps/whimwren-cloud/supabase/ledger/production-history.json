@@ -1,6 +1,6 @@
 {
-  "contract": "clued.production-migration-ledger.v1",
-  "database_project": "clued-prod",
+  "contract": "whimwren.production-migration-ledger.v1",
+  "database_project": "whimwren-prod",
   "exported_at": "2026-11-17T12:04:53.736636Z",
   "history_through": "20261117113032",
   "row_count": 329,
