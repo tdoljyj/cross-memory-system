@@ -5,3 +5,4 @@
 set local lock_timeout = '5s';
 
 alter function public.whimwren_task_board_switch_v1(jsonb) set statement_timeout = '60s';
+notify pgrst, 'reload schema';
