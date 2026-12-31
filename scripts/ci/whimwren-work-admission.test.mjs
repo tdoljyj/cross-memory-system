@@ -700,8 +700,7 @@ test("claim trailer parsing", () => {
   assert.equal(parseClaimReference(null), null);
   assert.equal(parseClaimReference("Whimwren-Work-Claim: not-a-uuid"), null);
   assert.deepEqual(parseClaimReference(`x\nWhimwren-Work-Claim: ${CLAIM}\n`), { claim_id: CLAIM, scope: "global" });
-  // Pull requests and commits written before the rename carry the old trailer names.
-  assert.deepEqual(parseClaimReference(`x\nClued-Work-Claim: ${CLAIM}\nClued-Work-Scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f\n`), { claim_id: CLAIM, scope: "project:0597aa60-9b98-4da6-a4ab-63d7705b632f" });
+  assert.equal(parseClaimReference(`x\nClued-Work-Claim: ${CLAIM}\n`), null, "the old trailer name is not read");
   assert.equal(parseClaimReference(`  Whimwren-Work-Claim: ${CLAIM}`), null, "a trailer starts at column 0");
 });
 
@@ -1970,29 +1969,23 @@ test("gate guard: new workflows with self-hosted jobs need the gate; new hosted 
 
 // 丁′（PLAN-cicd-endstate-v3-20261130 2.2）：重套件工作流删掉 pull_request 触发和门作业，只由 main 与 clued-train/staging 的推送
 // 启动。base 有门、head 去门的这一改动要过 main 上的准入；修前报 admission_gate_missing。其他触发或分支照旧要门。
-test("丁′ gate guard: a workflow only main and clued-train/staging(-hosted) pushes start needs no admission gate", () => {
+test("丁′ gate guard: a workflow only main and whimwren-train/staging(-hosted) pushes start needs no admission gate", () => {
   const gated = fs.readFileSync(new URL("../../.github/workflows/design-refs.yml", import.meta.url), "utf8");
   assert.equal(workflowIsGated(gated), true, "the base has the gate");
-  const pushOnly = "name: x\non:\n  push:\n    branches: [main, clued-train/staging]\njobs:\n  place:\n    runs-on: ubuntu-slim\n"
+  const pushOnly = "name: x\non:\n  push:\n    branches: [main, whimwren-train/staging]\njobs:\n  place:\n    runs-on: ubuntu-slim\n"
     + "    steps:\n      - run: node place.mjs\n  heavy:\n    needs: place\n    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
     + "    steps:\n      - run: npm test\n  node:\n    runs-on: [self-hosted, Linux, X64]\n    steps:\n      - run: npm test\n";
   assert.deepEqual(gateFindings(pushOnly, gated), []);
-  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main]"), gated), []);
-  // 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条）：列车一拍把私有且没有节点时的 S 推到 clued-train/staging-hosted，
-  // 同受暂存规则集保护；它与 clued-train/staging 一样不是 PR 运行。
-  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main, clued-train/staging, clued-train/staging-hosted]"), gated), []);
-  // Whimwren 改名 B7-1c-a：暂存分支白名单新旧都认（显式枚举）。两个新名单独或一起都在白名单里——两份重套件工作流的
-  // 触发块加了新 ref 之后，这里不跟着加就会报 admission_gate_missing（所以工作流与白名单必须同一提交）。
-  const fourBranches = "[main, clued-train/staging, clued-train/staging-hosted, whimwren-train/staging, whimwren-train/staging-hosted]";
-  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", fourBranches), gated), []);
-  for (const other of ["[main, whimwren-train/staging]", "[main, whimwren-train/staging-hosted]",
-    "[main, whimwren-train/staging, whimwren-train/staging-hosted]"]) {
-    assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", other), gated), [], other);
+  assert.deepEqual(gateFindings(pushOnly.replace("[main, whimwren-train/staging]", "[main]"), gated), []);
+  // 列车一拍把私有且没有节点时的 S 推到 whimwren-train/staging-hosted，它与 staging 一样不是 PR 运行；暂存分支按名字逐个列出。
+  for (const other of ["[main, whimwren-train/staging-hosted]", "[main, whimwren-train/staging, whimwren-train/staging-hosted]",
+    "[main, whimwren-train/staging]"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("[main, whimwren-train/staging]", other), gated), [], other);
   }
-  for (const other of ["[main, feature]", "[main, main]", "['**']", "[]", "[main, clued-train/staging-other]", "[main, clued-train/**]",
+  for (const other of ["[main, feature]", "[main, main]", "['**']", "[]", "[main, clued-train/staging]", "[main, clued-train/staging-other]",
     "[main, whimwren-train/staging.tmp]", "[main, whimwren-train/staging-other]", "[main, whimwren-train/**]",
     "[main, whimwren-train/staging.tmp, whimwren-train/staging]"]) {
-    assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", other), gated), ["admission_gate_missing"], other);
+    assert.deepEqual(gateFindings(pushOnly.replace("[main, whimwren-train/staging]", other), gated), ["admission_gate_missing"], other);
   }
   for (const triggers of ["on:\n  pull_request:\n  push:\n    branches: [main, clued-train/staging]\n",
     "on:\n  push:\n    branches: [main, clued-train/staging]\n  workflow_dispatch:\n", "on: push\n",
@@ -3826,7 +3819,7 @@ const earlierAttempt = (n, { heavy = ["skipped", "skipped", "skipped"], notes = 
 async function repairGate(earlier, { attempt = earlier.length + 1, checks = [nativeCheck()], selfRun = {}, script = {}, listStatus = {}, envOverrides = {}, staging = false, otherRuns = [] } = {}) {
   const extra = [];
   const base = fakeFetch({ ...SELF_RUN, [THIS_RUN]: { body: { id: 9001, run_attempt: attempt, head_sha: HEAD, created_at: RUN_CREATED,
-    workflow_id: timeoutIncident.workflow_id, ...(staging ? { event: "push", head_branch: "clued-train/staging", path: stagingWorkflow, actor: { login: stagingActor } } : {}), ...selfRun } },
+    workflow_id: timeoutIncident.workflow_id, ...(staging ? { event: "push", head_branch: "whimwren-train/staging", path: stagingWorkflow, actor: { login: stagingActor } } : {}), ...selfRun } },
     [CHECKS]: { body: { check_runs: checks } }, [PULL]: { body: { state: "open", head: { sha: HEAD }, base: { ref: "main" } } }, ...script });
   // The attempt-jobs and annotation URLs extend the run URL key, so they are served here, not by the first-prefix script.
   const fetchImpl = async (url, init = {}) => {
@@ -6421,6 +6414,12 @@ test("5283e7a9 replay 2: #1632's two heads against the main of their moment", as
   assert.match(c.ci.text, /clued-ci-runner-jit-deploy\.yml:admission_gate_missing$/);
 });
 
+// The recorded heads predate the train branch rename; the gate judges them under today's branch names.
+const asNowNamed = (read) => async (...args) => {
+  const text = await read(...args);
+  return typeof text === "string" ? text.replaceAll("clued-train/", "whimwren-train/") : text;
+};
+
 test("5283e7a9 replay 3: every train member since 12-04 that changed a workflow or the policy file replays to zero findings", async () => {
   const { dir, git } = replayRepository();
   const members = REPLAY.cases.filter((c) => c.id.startsWith("train-"));
@@ -6433,7 +6432,7 @@ test("5283e7a9 replay 3: every train member since 12-04 that changed a workflow 
       if (f.base_blob) assert.equal(git("rev-parse", `${base}:${f.filename}`), f.base_blob, `${c.id} ${f.filename}`);
       if (f.head_blob) assert.equal(git("rev-parse", `${head}:${f.filename}`), f.head_blob, `${c.id} ${f.filename}`);
     }
-    const result = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir), repository: REPLAY.source_repository,
+    const result = await admissionModule.prFileFindings({ readAt: asNowNamed(admissionModule.gitReadAt(dir)), repository: REPLAY.source_repository,
       files, headSha: head, baseSha: base, changedFiles: files.length });
     assert.deepEqual(result.gate, [], c.id);
   }

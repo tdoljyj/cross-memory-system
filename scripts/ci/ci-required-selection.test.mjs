@@ -893,7 +893,7 @@ for (const file of ['apps/whimwren-cloud/tests/fixtures/ci-connection-self-v1.js
 // required jobs run only on main and S pushes, where place routes them (allocation.test.mjs ②).
 test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate; its heavy jobs follow place', () => {
   const text = readFileSync(inRoot('.github/workflows/whimwren-required-tests.yml'), 'utf8');
-  assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging, clued-train\/staging-hosted, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
+  assert.match(text, /\non:\n  push:\n    branches: \[main, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
   assert.doesNotMatch(text, /\n  (?:workflow_dispatch|pull_request|pull_request_target):|\n  admission-gate:\n/);
   for (const name of ['whimwren-cloud-tests', 'ci-suites', 'migration-verify']) {
     const job = text.slice(text.indexOf(`\n  ${name}:\n`) + 1).split(/\n  [a-z][a-z-]+:\n/)[0];
@@ -1842,7 +1842,7 @@ test('the required primaries have no conditional step that a run can skip, excep
     .steps.filter((step) => step.run !== undefined && step.condition !== null).map((step) => [step.name, step.condition]))]));
   assert.deepEqual(actual, expected);
   const workflow = readFileSync(inRoot(file), 'utf8');
-  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/g;
+  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/g;
   assert.equal([...workflow.matchAll(confirmation)].length, 3);
 });
 
@@ -2831,7 +2831,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
       // Task 976a131c: the application dependencies a selected Windows suite needs (fleet-contract), as whimwren-required-tests.yml.
       'Select suites', APP_DEPS_STEP,
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
-  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/);
+  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/);
   // Only the auxiliary steps may fail without failing the job: the cache warm-up and keeping the flaky record (庚′ 尾段).
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}continue-on-error: true\n/g)].map((m) => m[1]),
     ['Warm the default PowerShell module analysis cache', 'Keep the flaky record']);
@@ -2844,12 +2844,12 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
 });
 
 // D6 N1: ci-suites-windows is a required check on main, and the train lands only when every required check
-// succeeded on S. The Windows workflow therefore runs on the train App's push to clued-train/staging under its
+// succeeded on S. The Windows workflow therefore runs on the train App's push to whimwren-train/staging under its
 // own name, exactly as whimwren-required-tests.yml does (ADR 0018 §8; ADR 0032 "counted the same way").
-test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', async () => {
+test('bors staging, Windows side: the train App push to whimwren-train/staging publishes ci-suites-windows', async () => {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
-  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging, clued-train\/staging-hosted, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
-  assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/clued-train\/'\) \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) && github\.sha/);
+  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
+  assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/whimwren-train\/'\) \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) && github\.sha/);
   assert.match(text, /\n  cancel-in-progress: false\n/);
   const job = text.slice(text.indexOf('\n  ci-suites-windows-verdict:\n') + 1);
   const field = (name) => job.match(new RegExp(`^    ${name}: (.*)$`, 'm'))[1].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
@@ -2861,10 +2861,10 @@ test('bors staging, Windows side: the train App push to clued-train/staging publ
   // place decides run: main pushes, and S pushed by a train login (TRAIN_LOGINS); nothing else.
   const { eligible } = await import('./whimwren-place.mjs');
   for (const [change, allowed] of [[{}, true], [{ actor: 'whimwren-admission[bot]' }, true], [{ actor: 'owner' }, false],
-    [{ ref: 'refs/heads/clued-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
-    [{ ref: 'refs/heads/clued-train/staging-hosted' }, true], [{ ref: 'refs/heads/clued-train/staging-hosted', actor: 'owner' }, false],
+    [{ ref: 'refs/heads/whimwren-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
+    [{ ref: 'refs/heads/whimwren-train/staging-hosted' }, true], [{ ref: 'refs/heads/whimwren-train/staging-hosted', actor: 'owner' }, false],
     [{ ref: 'refs/heads/main' }, true], [{ ref: 'refs/heads/main', actor: 'o' }, true]]) {
-    assert.equal(eligible({ event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'whimwren-ci-checks-turing-20261018[bot]', ...change }),
+    assert.equal(eligible({ event: 'push', ref: 'refs/heads/whimwren-train/staging', actor: 'whimwren-ci-checks-turing-20261018[bot]', ...change }),
       allowed, JSON.stringify(change));
   }
 });

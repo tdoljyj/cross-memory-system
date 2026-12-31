@@ -142,8 +142,8 @@ export async function executionEpochCurrent(fetchImpl, env, workspace, input) {
     throw new Error("Whimwren execution epoch observation is invalid");
   return !result.guard_required || result.epoch_current === true;
 }
-const CLAIM_TRAILER = /^(?:Whimwren|Clued)-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
-const SCOPE_TRAILER = /^(?:Whimwren|Clued)-Work-Scope:[ \t]*(global|project:[0-9a-fA-F-]{36})[ \t]*$/m;
+const CLAIM_TRAILER = /^Whimwren-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
+const SCOPE_TRAILER = /^Whimwren-Work-Scope:[ \t]*(global|project:[0-9a-fA-F-]{36})[ \t]*$/m;
 
 // ---------------------------------------------------------------------------
 // Claim reference: PR body first, then the head commit message.
@@ -2296,12 +2296,10 @@ export function workflowTriggers(text) {
   return block.join("\n");
 }
 
-// Whimwren 改名 B7-1c-a：暂存分支读侧新旧都认（映射表 b4-train-branch），显式枚举——whimwren-train/staging.tmp、
-// whimwren-train/staging-other 一概不在这里。写侧（列车推到哪个分支）不动，旧名留到 B7-3/B8。
-const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-train/staging-hosted",
-  "whimwren-train/staging", "whimwren-train/staging-hosted"]);
-// 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or the train's staging refs (clued-train/staging,
-// and clued-train/staging-hosted, where the train beat pushes S when no node runner is online: PLAN-s6v3-ding-followup-20261130
+// 暂存分支按名字逐个列出：whimwren-train/staging.tmp、whimwren-train/staging-other 一概不在这里。
+const TRUSTED_PUSH_BRANCHES = new Set(["main", "whimwren-train/staging", "whimwren-train/staging-hosted"]);
+// 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or the train's staging refs (whimwren-train/staging,
+// and whimwren-train/staging-hosted, where the train beat pushes S when no node runner is online: PLAN-s6v3-ding-followup-20261130
 // 第 2 条); such a workflow never runs on a pull request. Any other spelling reads as "not only these pushes".
 export const workflowRunsOnlyOnTrustedPushes = (text) => triggersArePushToTrustedBranches(workflowTriggers(text));
 function triggersArePushToTrustedBranches(triggers) {
@@ -4190,8 +4188,8 @@ async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
 
 // Whimwren 改名（B7-1c-a/b）：暂存分支与列车 App 登录名读侧新旧都认（显式枚举，staging.tmp / staging-other 一概不认）。
 // 这里的 login 没有 id 可钉（App 5368905 的 bot 用户 id 仓内没有，未核实），所以按 login 集合判断；旧名留到 B7-3/B8。
-const STAGING_REPAIR_REFS = new Set(["refs/heads/clued-train/staging", "refs/heads/whimwren-train/staging"]);
-const STAGING_REPAIR_BRANCHES = new Set(["clued-train/staging", "whimwren-train/staging"]);
+const STAGING_REPAIR_REFS = new Set(["refs/heads/whimwren-train/staging"]);
+const STAGING_REPAIR_BRANCHES = new Set(["whimwren-train/staging"]);
 const TRAIN_APP_LOGINS = Object.freeze(["whimwren-ci-checks-turing-20261018[bot]"]);
 
 async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {

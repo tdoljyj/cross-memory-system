@@ -27,7 +27,7 @@ name: whimwren-required-tests
 # candidate checkout is the code under test (reviewed through the protected
 # paths). A change to the selection or to this workflow runs every suite.
 #
-# 丁′（PLAN-cicd-endstate-v3-20261130 1.4、2.2）：只在 main 推送与列车推 clued-train/staging（或 staging-hosted）的 S
+# 丁′（PLAN-cicd-endstate-v3-20261130 1.4、2.2）：只在 main 推送与列车推 whimwren-train/staging（或 staging-hosted）的 S
 # 时运行；PR head 上不再跑这一整轮。首个作业 place 判定该不该跑并按仓库可见性与引用给出 runs-on（托管机或节点 runner）。
 # A job carries its required name only when it runs: a push place did not
 # accept gives <name>-skipped, so the required check stays missing (fail
@@ -35,26 +35,26 @@ name: whimwren-required-tests
 # single jobs.
 on:
   push:
-    branches: [main, clued-train/staging, clued-train/staging-hosted, whimwren-train/staging, whimwren-train/staging-hosted]
+    branches: [main, whimwren-train/staging, whimwren-train/staging-hosted]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ ((startsWith(github.ref, 'refs/heads/clued-train/') || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') && github.sha) || github.ref }}
+  group: ${{ github.workflow }}-${{ ((github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') && github.sha) || github.ref }}
   # Staging has one group per S, so later batches cannot replace queued CI.
   # Main pushes never cancel a running main run.
   cancel-in-progress: false
 
 jobs:
   # 丁′ 单池放置（PLAN-cicd-endstate-v3-20261130 1.4、2.2；PLAN-s6v3-ding-followup-20261130 第 2 条）：首个作业
-  # 公开时在托管 slim、私有时在节点 Linux 池（列车一拍判定没有在线节点、把 S 推到 clued-train/staging-hosted 时在托管
+  # 公开时在托管 slim、私有时在节点 Linux 池（列车一拍判定没有在线节点、把 S 推到 whimwren-train/staging-hosted 时在托管
   # slim），用 main 上的 scripts/ci/whimwren-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按
   # 仓库可见性与引用给出各组 runs-on：公开或 staging-hosted → 托管机；其余私有 → 节点 runner。place 不读 runner 列表。
   # 不再有 PR 运行，也不再有等节点准入的门作业：PR head 的准入是托管准入，S 由 runner 钩子逐成员核准入。
   place:
     name: place
-    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","whimwren","pool-general","trust-internal"]') }}
+    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","whimwren","pool-general","trust-internal"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -101,7 +101,7 @@ jobs:
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
     # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+      fail-fast: ${{ (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2]') }}
     outputs:
@@ -125,7 +125,6 @@ jobs:
           node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/*-cloud/package-lock.json
-      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
       - name: Resolve cloud app directory
         timeout-minutes: 1
         env:
@@ -137,7 +136,7 @@ jobs:
         working-directory: candidate
         shell: bash
         run: |
-          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          cloud_app=apps/whimwren-cloud
           echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - name: Resolve push baseline before loading trusted commands
         id: train-base
@@ -262,7 +261,7 @@ jobs:
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
-              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+              github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         run: echo "Trusted selector confirmed a terminal test failure"
       - name: Keep the flaky record
         if: ${{ !cancelled() }}
@@ -284,7 +283,7 @@ jobs:
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
     # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+      fail-fast: ${{ (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6]') }}
     outputs:
@@ -404,7 +403,7 @@ jobs:
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
-              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+              github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         run: echo "Trusted selector confirmed a terminal test failure"
       - name: Keep the flaky record
         if: ${{ !cancelled() }}
@@ -426,7 +425,7 @@ jobs:
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
     # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+      fail-fast: ${{ (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6,7,8]') }}
     outputs:
@@ -455,7 +454,6 @@ jobs:
           node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/*-cloud/package-lock.json
-      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
       - name: Resolve cloud app directory
         timeout-minutes: 1
         env:
@@ -467,7 +465,7 @@ jobs:
         working-directory: candidate
         shell: bash
         run: |
-          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          cloud_app=apps/whimwren-cloud
           echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - name: Resolve push baseline before loading trusted commands
         id: train-base
@@ -563,7 +561,7 @@ jobs:
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
-              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+              github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         run: echo "Trusted selector confirmed a terminal test failure"
       - name: Not affected
         if: steps.select.outputs.run_production_schema != 'true'
@@ -614,12 +612,12 @@ jobs:
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
-          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }; then
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }; then
             echo "::error title=Merge train test failure::whimwren-cloud-tests $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -630,7 +628,7 @@ jobs:
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
       - name: Wake the merge train
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -680,12 +678,12 @@ jobs:
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
-          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }; then
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }; then
             echo "::error title=Merge train test failure::ci-suites $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -696,7 +694,7 @@ jobs:
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
       - name: Wake the merge train
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -746,12 +744,12 @@ jobs:
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
-          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }; then
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }; then
             echo "::error title=Merge train test failure::migration-verify $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -762,7 +760,7 @@ jobs:
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
       - name: Wake the merge train
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/whimwren-train/staging' || github.ref == 'refs/heads/whimwren-train/staging-hosted') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
