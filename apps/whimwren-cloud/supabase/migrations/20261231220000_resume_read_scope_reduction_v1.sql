@@ -9,10 +9,13 @@
 set local lock_timeout='5s';
 
 -- B mirrors the read branch of authorization_effective_actions_v13: stop if that function is not the one mirrored.
+-- The digest folds whimwren_* back to clued_* before hashing, so one pin holds before and after the rename: a legacy
+-- replay reads the clued body (folding is a no-op), the chain reads the whimwren body (folding reduces it to the same
+-- text). Both reduce to df92abc6..., matching the repository's rule that a body review hash is rename-invariant.
 do $$ begin
-  if (select md5(replace(prosrc,E'\r\n',E'\n')) from pg_proc
+  if (select md5(replace(replace(prosrc,E'\r\n',E'\n'),'whimwren_','clued_')) from pg_proc
       where oid='whimwren_private.authorization_effective_actions_v13(uuid,text,text,text)'::regprocedure)
-     <>'618e5f7b604fd115a5631eea99ffb111' then
+     <>'df92abc60ae7b05fc987fa9b8d6bff11' then
     raise exception 'resume_read_scope_source_drift: authorization_effective_actions_v13';
   end if;
 end $$;
