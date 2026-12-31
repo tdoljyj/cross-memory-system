@@ -37,6 +37,7 @@ const taskBoard = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v
 const leadRoles = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v82-v83-map.json', import.meta.url), 'utf8'));
 const taskUnpause = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v83-v84-map.json', import.meta.url), 'utf8'));
 const retiredKeySpelling = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v84-v85-map.json', import.meta.url), 'utf8'));
+const currentNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v85-v86-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -82,7 +83,25 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // 4a303e9d: v82 adds §3 rule 11, the task board an Owner can switch a project to.
 // 503ec706: v83 makes every Agent the Owner talks to a lead and says what a lead and a member do (decision 8becb993).
 // d5376717: v84 lets an Agent clear a Task's pause only on the Owner's words, sent with the write (decision 651d1322).
+// v86 writes the workflow names, the auto-merge line and the migrations path as
+// the repository and the server use them today.
+function v85Source() {
+  assert.equal(currentNames.schema, 'whimwren.agent-contract-current-names-successor/1');
+  assert.equal(currentNames.source_version, 85);
+  assert.equal(currentNames.target_version, 86);
+  assert.deepEqual(currentNames.edits[0], { id: 'version', before: 'Contract version: 85', after: 'Contract version: 86' });
+  assert.equal(currentNames.edits.length, 5);
+  assert.equal(sha256(source), currentNames.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...currentNames.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact current-names successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), currentNames.source_document_normalized_sha256);
+  return restored;
+}
 function v84Source() {
+  const source = v85Source();
   assert.equal(retiredKeySpelling.schema, 'whimwren.agent-contract-retired-key-spelling-successor/1');
   assert.equal(retiredKeySpelling.source_version, 84);
   assert.equal(retiredKeySpelling.target_version, 85);
