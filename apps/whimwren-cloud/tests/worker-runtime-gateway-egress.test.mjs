@@ -63,7 +63,7 @@ const token = 'fixture-node-token-' + randomBytes(16).toString('hex');
 const nodeId = randomUUID();
 const nodeStatus = () => ['https://app.example.invalid/v1/ci/node/status', { method: 'POST', body: JSON.stringify({ node_id: nodeId }),
   headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token } }];
-const renewInput = { contract: 'clued.ci-connection-renew/1', project_id: randomUUID(), node_id: nodeId, kind: 'ci',
+const renewInput = { contract: 'whimwren.ci-connection-renew/1', project_id: randomUUID(), node_id: nodeId, kind: 'ci',
   identity_fingerprint: 'c'.repeat(64), old_binding_id: randomUUID(), old_token_hash: 'd'.repeat(64), generation: 1, new_token_hash: null };
 const renew = () => ['https://app.example.invalid/v1/ci/node/renew', { method: 'POST',
   body: JSON.stringify({ ...renewInput, issued_at: new Date().toISOString(), signature: 'A'.repeat(86) }),

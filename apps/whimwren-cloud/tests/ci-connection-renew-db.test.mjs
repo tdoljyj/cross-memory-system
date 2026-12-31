@@ -107,7 +107,7 @@ test('connection renewal from serving Worker through the migrated database', {ti
         await sql(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,effective_at,granted_receipt_id)
           values($1,$2,'resident-upgrade',now(),now(),$3)`, [f.user,old.binding_id,old.receipt_id]);
       const fp = (await sql('select identity_fingerprint from whimwren_private.ci_nodes_v1 where node_id=$1',[n.node_id])).identity_fingerprint;
-      return {pair, old, ip:'198.51.100.'+nextSource++, body:{contract:'clued.ci-connection-renew/1',project_id:f.project,node_id:n.node_id,kind,
+      return {pair, old, ip:'198.51.100.'+nextSource++, body:{contract:'whimwren.ci-connection-renew/1',project_id:f.project,node_id:n.node_id,kind,
         identity_fingerprint:fp,old_binding_id:old.binding_id,old_token_hash:digest(old.token),
         generation:1,new_token_hash:digest(uuid()),issued_at:new Date().toISOString()}};
     }
@@ -832,7 +832,7 @@ test('fleet target on the CI probe follows the latest approval and survives an o
       const response = (await f.gateway.query(`select public.whimwren_ci_connection_renew_v1(
         $1::jsonb || jsonb_build_object('issued_at', to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
       ) v`, [{
-        contract: 'clued.ci-connection-renew/1', kind: 'ci', project_id: f.project, node_id: n.id,
+        contract: 'whimwren.ci-connection-renew/1', kind: 'ci', project_id: f.project, node_id: n.id,
         identity_fingerprint: n.identity_fingerprint, old_binding_id: n.binding.binding_id, old_token_hash: digest(n.binding.token),
         generation: 1, new_token_hash: null,
       }])).rows[0].v;

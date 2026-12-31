@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $bytes = [Convert]::FromBase64String($CommandBase64)
 if ($bytes.Length -gt 4096) { throw 'CI_TRAIN_SIGN_INPUT_REFUSED' }
 $command = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
-if ($command.protocol -cne 'clued.ci-node-command/1' -or $command.operation -cne 'merge_train_v2') {
+if ($command.protocol -cne 'whimwren.ci-node-command/1' -or $command.operation -cne 'merge_train_v2') {
   throw 'CI_TRAIN_SIGN_INPUT_REFUSED'
 }
 $keyName = 'Whimwren-CI-Node-Identity-v1'

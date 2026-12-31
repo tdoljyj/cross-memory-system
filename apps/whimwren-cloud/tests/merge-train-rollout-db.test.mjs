@@ -132,7 +132,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     const { value: now } = await one(admin, 'select floor(extract(epoch from clock_timestamp())*1000)::float8 value');
     const payload = { protocol_version: TRAIN_PROTOCOL_VERSION, action, repository_id: repositoryId,
       target_branch: 'main', source_manifest_sha256: source, ...fields };
-    const header = { protocol: 'clued.ci-node-command/1', operation: 'merge_train_v2', ...trust.principal,
+    const header = { protocol: 'whimwren.ci-node-command/1', operation: 'merge_train_v2', ...trust.principal,
       node_id: node.id, node_version: trust.node.version, key_version: trust.node.key_version,
       key_fingerprint: trust.node.identity_fingerprint, payload_sha256: digest(api.ciCanonicalJson(payload)),
       nonce: randomBytes(32).toString('base64url'), job_id: null, execution_generation: 0, train_generation: 0,

@@ -858,7 +858,7 @@ test('预检运行回放上一封存包并按同次运行落表，确认只带�
   assert.deepEqual(replayed, ['g000025']);
   assert.deepEqual(result.candidate, { repository, commit: candidateCommit });
   assert.deepEqual([result.contract, result.status, result.workflowCommit, result.runId, result.migrationsSha256],
-    ['clued.fleet-previous-interface.v1', 'PASS', candidateCommit, '4', migrationsSha256]);
+    ['whimwren.fleet-previous-interface.v1', 'PASS', candidateCommit, '4', migrationsSha256]);
   assert.equal(result.previous.commit, 'a'.repeat(40));
   assert.equal(result.previous.acceptanceSha256, acceptanceSha256);
   await assert.rejects(replayPreviousInterfaces(env, { ...deps, replay: async () => ({ status: 'FAIL' }) }), /INTERFACE_RUN_REFUSED/);
