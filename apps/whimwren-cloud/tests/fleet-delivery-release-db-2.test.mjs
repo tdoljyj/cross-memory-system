@@ -550,7 +550,7 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
       ['active', d.sha('source'), true, 'unverified'], JSON.stringify(approved));
     const facts = await d.one(admin, `select n.identity_fingerprint,n.encryption_fingerprint,n.profile_sha256,l.list_version::int,l.list_sha256
       from whimwren_private.ci_nodes_v1 n,whimwren_private.ci_node_list_current_v1(n.user_id,n.project_id) l where n.node_id=$1`, [node.id]);
-    const payload = { schema: 'whimwren.ci-node-qualification/1', report: { schema: 'whimwren.ci-node-qualification-report/1',
+    const payload = { schema: 'clued.ci-node-qualification/1', report: { schema: 'clued.ci-node-qualification-report/1',
       tool: { name: 'fixture', version: '1' }, generated_at: (await dbValue(admin, 'select clock_timestamp() v')).toISOString(),
       host: { os: 'windows', tpm_present: false }, keys: { identity_fingerprint: facts.identity_fingerprint,
         encryption_fingerprint: facts.encryption_fingerprint, identity_key_origin: 'software', encryption_key_origin: 'software' },

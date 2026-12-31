@@ -396,7 +396,7 @@ test('真实续期 RPC 在封存规则生效前仍给 legacy 节点返回重装�
   const response = await dbValue(gateway, `select public.whimwren_ci_connection_renew_v1(
     $1::jsonb || jsonb_build_object('issued_at', to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
   ) v`, [{
-    contract: 'whimwren.ci-connection-renew/1', kind: 'ci', project_id: project, node_id: node,
+    contract: 'clued.ci-connection-renew/1', kind: 'ci', project_id: project, node_id: node,
     identity_fingerprint: fingerprint, old_binding_id: binding.binding_id, old_token_hash: sha(binding.token),
     generation: 1, new_token_hash: null,
   }]);
@@ -421,7 +421,7 @@ test('预检回放证据落表后按键封存：40 分钟前的证据能封，�
     // The replay ran 40 minutes before the seal, by the database's own clock.
     const checkedAt = (await dbValue(admin, "select clock_timestamp()-interval '40 minutes' v")).getTime();
     const record = (candidate, previous, overrides = {}) => dbValue(admin, 'select whimwren_private.fleet_previous_interface_record_v1($1) v', [{
-      contract: 'whimwren.fleet-previous-interface.v1', status: 'PASS', candidate: { repository: repo, commit: candidate.commit },
+      contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate: { repository: repo, commit: candidate.commit },
       previous, migrationsSha256, workflowCommit: candidate.commit, runId: '4321', checkedAt, ...overrides }]);
     const accepted = generation => seedSealedPackage(db, generation, sha(`Source ${generation}`), {},
       async (input, registry, sealInput) => ({ input, registry, sealInput }));

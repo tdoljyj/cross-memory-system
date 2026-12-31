@@ -215,7 +215,7 @@ test('owner confirm: fleet.accept and the ci.connection_renew exception follow t
         [node])).rows[0].identity_fingerprint;
       return (await f.gateway.query(`select public.whimwren_ci_connection_renew_v1(
         $1::jsonb || jsonb_build_object('issued_at', to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))) v`,
-      [JSON.stringify({ contract: 'whimwren.ci-connection-renew/1', kind: 'ci', project_id: f.project, node_id: node,
+      [JSON.stringify({ contract: 'clued.ci-connection-renew/1', kind: 'ci', project_id: f.project, node_id: node,
         identity_fingerprint: fingerprint, old_binding_id: nodeBinding.binding_id, old_token_hash: digest(nodeBinding.token),
         generation: 1, new_token_hash: next })])).rows[0].v;
     };
