@@ -6,9 +6,11 @@ import { prepareNativeBootstrapRequest } from "./model-domain-native-bootstrap-r
 import { readBootstrapReadiness, commitBootstrap, EXACT_BOOTSTRAP_PLAN, BootstrapReadinessDenied } from "./model-domain-bootstrap-source.mjs";
 import { prepareExactPlanWithExistingBindingRpc } from "./model-domain-plan-preparation.mjs";
 import { verifySuccessorWithExistingBindingRpc } from "./model-domain-successor-rpc-source.mjs";
+import { issueM2Qualification, readM2QualificationRefs } from "./model-domain-m2-qualification-source.mjs";
 import { MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL, MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL, MODEL_DOMAIN_REFS_TOOL, MODEL_DOMAIN_VERIFY_TOOL, MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL,
   MODEL_DOMAIN_PLAN_PREPARATION_TOOL, MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL, MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL,
-  modelDomainSourceEnabled, modelDomainBootstrapRequestEnabled, type ModelDomainFeatureEnv,
+  MODEL_DOMAIN_M2_ISSUE_TOOL, MODEL_DOMAIN_M2_REFS_TOOL,
+  modelDomainSourceEnabled, modelDomainBootstrapRequestEnabled, modelDomainM2IssueEnabled, type ModelDomainFeatureEnv,
   type ModelDomainToolName } from "./model-domain-tools";
 
 export class ModelDomainToolDenied extends Error {
@@ -24,11 +26,13 @@ export interface ModelDomainTransport {
 export async function dispatchModelDomainTool(env: ModelDomainFeatureEnv, name: ModelDomainToolName,
   input: unknown, transport: ModelDomainTransport): Promise<unknown> {
   if (!modelDomainSourceEnabled(env) ||
-    ((name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL) && !modelDomainBootstrapRequestEnabled(env))) {
+    ((name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL) && !modelDomainBootstrapRequestEnabled(env)) ||
+    (name === MODEL_DOMAIN_M2_ISSUE_TOOL && !modelDomainM2IssueEnabled(env))) {
     throw new ModelDomainToolDenied();
   }
   // Completion-unknown must not be collapsed into a definite read denial.
   if (name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL) return await commitBootstrap(transport.rpc, input);
+  if (name === MODEL_DOMAIN_M2_ISSUE_TOOL) return await issueM2Qualification(transport.rpc, input);
   try {
     if (name === MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL) return await readBootstrapReadiness(transport.rpc, input);
     if (name === MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL) return await readOwnerApprovalRefsWithExistingBindingRpc(transport.rpc, input);
@@ -37,6 +41,7 @@ export async function dispatchModelDomainTool(env: ModelDomainFeatureEnv, name: 
     if (name === MODEL_DOMAIN_VERIFY_TOOL) return await verifyWithExistingBindingRpc(transport.rpc, input);
     if (name === MODEL_DOMAIN_PLAN_PREPARATION_TOOL) return await prepareExactPlanWithExistingBindingRpc(transport.rpc, input);
     if (name === MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL) return await verifySuccessorWithExistingBindingRpc(transport.rpc, input);
+    if (name === MODEL_DOMAIN_M2_REFS_TOOL) return await readM2QualificationRefs(transport.rpc, input);
     if (name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL) {
       const prepared = await prepareNativeBootstrapRequest(transport.rpc, input);
       const ready = await readBootstrapReadiness(transport.rpc, {});
