@@ -8,6 +8,8 @@
  *   HTML/XHTML/SVG and Google-native types are never accepted in binary form.
  * - `firstChunkCheck(bytes, mime)`: the denylisted magic numbers (MZ, ELF, Mach-O / fat, `#!`)
  *   are refused whatever the declared type, and the leading bytes must match the MIME's magic.
+ *   Text types (md / txt / csv / json) have no magic: they must be UTF-8 without NUL, here for
+ *   the first chunk and in `validateStagedContent` for the whole object.
  * - `validateStagedContent(source, mime)`: the post-staging (`validating`) checks. `source` is
  *   either the bytes or a range reader `{ size, readRange(offset, length) }`, so the Worker never
  *   needs the whole object in memory: the zip reader's range mode reads the tail, the central
@@ -53,6 +55,13 @@ export const BINARY_EXTENSION_MIME = Object.freeze({
   odt: ODF + "text",
   ods: ODF + "spreadsheet",
   odp: ODF + "presentation",
+  // Text, so a large file can be PUT instead of written out in a tool call. The same MIME types
+  // as an inline text create (textCreateMimeType), so either kind of file can replace the other
+  // when the stored Drive MIME type equals the one declared here.
+  md: "text/markdown",
+  txt: "text/plain",
+  csv: "text/csv",
+  json: "application/json",
 });
 
 const MIME_MAGIC = Object.freeze({
@@ -68,6 +77,10 @@ const MIME_MAGIC = Object.freeze({
   [ODF + "text"]: "zip",
   [ODF + "spreadsheet"]: "zip",
   [ODF + "presentation"]: "zip",
+  "text/markdown": "text",
+  "text/plain": "text",
+  "text/csv": "text",
+  "application/json": "text",
 });
 
 // Never accepted in binary form, even if a later table edit maps them. Legacy Office (CFB)
@@ -131,12 +144,23 @@ export function magicKind(bytes) {
   return null;
 }
 
+/** One piece of a text file: strict UTF-8 and no NUL (which also refuses UTF-16 and binary data).
+ * The decoder keeps a character cut by the piece boundary for the next call. */
+function checkTextPiece(decoder, bytes, more) {
+  if (bytes.includes(0)) fail();
+  try { decoder.decode(bytes, { stream: more }); } catch { fail(); }
+}
+const textDecoder = () => new TextDecoder("utf-8", { fatal: true });
+
 /** First bytes of the stream (at least the first 64 KiB chunk, or the whole object if shorter). */
 export function firstChunkCheck(bytes, mimeType) {
   if (!(bytes instanceof Uint8Array) || !bytes.length) fail();
   if (deniedMagic(bytes)) fail();
   const wanted = MIME_MAGIC[mimeType];
-  if (!wanted || magicKind(bytes) !== wanted) fail();
+  if (!wanted) fail();
+  // The chunk may end inside a character; the end of the file is checked by validateStagedContent.
+  if (wanted === "text") checkTextPiece(textDecoder(), bytes, true);
+  else if (magicKind(bytes) !== wanted) fail();
   return wanted;
 }
 
@@ -231,6 +255,17 @@ function rangeSource(input) {
   return { size: input.size, readRange: (offset, length) => input.readRange(offset, length) };
 }
 
+async function checkText(source) {
+  const decoder = textDecoder();
+  for (let offset = 0; offset < source.size; offset += FIRST_CHUNK_BYTES) {
+    const length = Math.min(FIRST_CHUNK_BYTES, source.size - offset);
+    let piece;
+    try { piece = await source.readRange(offset, length); } catch { fail(); }
+    if (piece.byteLength !== length) fail();
+    checkTextPiece(decoder, piece, offset + length < source.size);
+  }
+}
+
 /** `validating` stage (§6.3): runs on the staged object (bytes or a range reader) before `ready`. */
 export async function validateStagedContent(input, mimeType) {
   const source = rangeSource(input);
@@ -238,5 +273,6 @@ export async function validateStagedContent(input, mimeType) {
   try { head = await source.readRange(0, Math.min(source.size, FIRST_CHUNK_BYTES)); } catch { fail(); }
   const kind = firstChunkCheck(head, mimeType);
   if (kind === "zip") await checkZip(source, mimeType);
+  if (kind === "text") await checkText(source);
   return true;
 }

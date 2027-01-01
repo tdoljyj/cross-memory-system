@@ -1115,7 +1115,7 @@ def rules_brief(event: str, **extra) -> dict:
             "input": {"event": event, "client_session_id": "${session_id}", **extra}, "timeout": 30}
 
 
-OTHER_HOOKS = ("whimwren_work_claim_guard.py", "whimwren_key_", "whimwren_decision_")
+OTHER_HOOKS = ("whimwren_client_report.py", "whimwren_work_claim_guard.py", "whimwren_key_", "whimwren_decision_")
 
 
 class PluginWiringTest(unittest.TestCase):
