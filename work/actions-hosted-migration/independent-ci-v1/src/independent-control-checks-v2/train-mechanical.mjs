@@ -40,6 +40,9 @@ const SHA40 = /^[0-9a-f]{40}$/;
 const TRIGGER_OF = Object.freeze({ FRONT_NEEDS_MAIN_MERGE: 'conflict', TRAIN_LANDING_CHECK_FAILED: 'version_collision' });
 export const mechanicalRunName = ({ pr, head, previous, trigger }) => `train-mechanical #${pr} ${head} ${previous} ${trigger}`;
 
+// Mode 'on' has its own run names: they are the attempt count, per pull request over both triggers and all its heads.
+export const mechanicalOnRunName = ({ pr, head, tree, trigger }) => `train-mechanical-on #${pr} ${head} ${tree} ${trigger}`;
+
 // events: the beat's accepted batch_cleanup events. A protected-file return names its files and stays with a person.
 // conflictBases: head -> the step commit that head failed to merge into (absent: the member conflicts with the base itself).
 export function mechanicalCandidates(events, conflictBases = new Map()) {

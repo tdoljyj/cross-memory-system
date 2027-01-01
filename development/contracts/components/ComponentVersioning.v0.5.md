@@ -48,9 +48,17 @@ pull request and trigger. That run has read access only; it builds and checks th
 to its own log. It creates no step commit and moves no ref. A candidate that brings a symlink or submodule entry unlike
 main's is refused (`link_in_tree`) before anything is checked out.
 
-`on` is not wired: the train behaves as in `log`. The step commit of §2 lands with its own pull request, after the
-recorded outcomes agree with what people did. That pull request runs `build` and `verify` in separate jobs, because in
-one job the release scripts of the pull request could alter the recorded line.
+In `on` the train composes with `train-mechanical-on.mjs`: a conflicting or colliding member is checked with `main`'s code
+before anything is dispatched; the batch stays `forming` while the run is not over and the same run is read again on the
+next tick; a run with no result after 30 minutes, a failed run or a refused candidate returns the member as before. The
+build job's output is only data: the tick verifies it, and the landing port creates the step commit on the batch's
+temporary branch with the App permissions it already has. The attempt limit counts the `on` runs of one pull request
+over both triggers and all its heads, among the workflow's last 300 runs.
+
+`on` also needs the workflow to take the `tree` input, name its runs `train-mechanical-on ...`, upload the candidate
+and wake the train. Those bytes are pinned by the non-PR control source registry and are not in this change; until they
+are, a dispatch in `on` is refused and the member is returned as before. The mode stays `log` until they are and the
+recorded outcomes agree with what people did.
 
 ## 4. Changes to v0.4
 

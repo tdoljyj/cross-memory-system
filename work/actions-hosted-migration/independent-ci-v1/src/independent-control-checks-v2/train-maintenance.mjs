@@ -758,7 +758,9 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
   if (!boarding && pull.state === 'open' && (pull.draft === true || typeof pull.base?.ref === 'string' && pull.base.ref !== 'main'))
     return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
   if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false, code: 'PULL_NOT_ELIGIBLE' };
-  if (pull.mergeable === false) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+  // Mechanical mode 'on' only (train.mechanical, train-mechanical-on.mjs): a conflict the train can finish itself goes on to
+  // composition; anything else is returned here as before.
+  if (pull.mergeable === false && !await train.mechanical?.admits({ member, mainSha: baseSha })) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
   const decision = await train.verifyMember?.({ member, pull, baseSha });
   return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha,
     ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}), ...(readyAt ? { readyAt } : {}) }
@@ -1152,7 +1154,9 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     }
     let sealed = batch;
     if (batch.state === 'forming') {
-      const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx });
+      const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx, mechanical: train.mechanical });
+      // The candidate run is not over: the batch stays forming (released below) and the next tick composes it again.
+      if (built?.pending) return false;
       if (built?.conflict) {
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
@@ -1201,7 +1205,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
   }
 }
 
-async function formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx }) {
+async function formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx, mechanical = null }) {
   const shas = [];
   if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return null;
   fx.n++;
@@ -1212,8 +1216,18 @@ async function formSharedChain({ batch, members, testMergeSha, github, landing, 
     fx.n++;
     const merged = await landing.mergeIntoBatchTmp({ ...batchHandle(batch), headSha: member.headSha,
       message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
-    if (merged?.status === 409) return { conflict: member };
-    if (merged?.status !== 201 || !SHA.test(merged.sha ?? '')) return null;
+    const conflict = merged?.status === 409;
+    if (!conflict && (merged?.status !== 201 || !SHA.test(merged.sha ?? ''))) return null;
+    const previous = shas.at(-1) ?? batch.baseSha;
+    // Mechanical mode 'on': a conflict, or a plugin number the previous step already has, may be finished by a verified step
+    // commit with the same two parents. A refusal leaves what the train does without it.
+    const step = mechanical && (conflict || await mechanical.collides({ previous, head: member.headSha }))
+      ? await mechanical.step({ ...batchHandle(batch), main: batch.baseSha, member, previous,
+        tip: conflict ? previous : merged.sha, trigger: conflict ? 'conflict' : 'version_collision' })
+      : null;
+    if (step?.state === 'pending') return { pending: true };
+    if (step?.state === 'ready') { fx.n++; shas.push(step.sha); continue; }
+    if (conflict) return { conflict: member };
     shas.push(merged.sha);
   }
   const testSha = shas.at(-1);

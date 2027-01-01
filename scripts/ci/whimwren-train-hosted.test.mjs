@@ -676,3 +676,80 @@ test('撞车退回：开关关、没配置、次数到上限都不派', async t 
     { mechanical: { mode: 'log', maxAttemptsPerPr: 3 }, titles: full }])
     assert.equal((await mechanicalBeat(input)).dispatches.length, 0, JSON.stringify(input));
 });
+
+// 打开档（on）：组批里的冲突与撞号交给 train.mechanical（真实现见 train-mechanical-on.mjs）；这里只换掉端口，看列车怎么接。
+async function onBeat({ mechanical = { mode: 'on', maxAttemptsPerPr: 3 }, answer, collides = false, unmergeable = true }) {
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a, b], fresh: true });
+  if (unmergeable) {
+    const read = w.github.readPullRequest;
+    w.github.readPullRequest = async pr => ({ ...await read(pr), ...(pr === b.pr ? { mergeable: false } : {}) });
+  }
+  const merge = w.landing.mergeIntoBatchTmp.bind(w.landing), calls = [], steps = [];
+  const landing = { ...w.landing, async mergeIntoBatchTmp(input) {
+    if (unmergeable && input.headSha === b.headSha) { calls.push('conflict'); return { status: 409, sha: null }; }
+    return merge(input);
+  } };
+  const mechanicalOn = {
+    async admits() { calls.push('admits'); return true; },
+    async collides() { calls.push('collides'); return collides; },
+    async step(input) {
+      steps.push(input);
+      if (input.member.pr !== b.pr || answer !== 'ready') return { state: answer ?? 'refused' };
+      return { state: 'ready', sha: (await merge({ batchId: input.batchId, generation: input.generation, headSha: b.headSha, message: 'step' })).sha };
+    },
+  };
+  const rpc = async (name, input) => (input.action === 'ci_flaky_pending' ? { status: 'ok', pending: [] } : w.server(input.command));
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  const beat = () => hostedEntry.hostedBeat({ transport, github: w.github, landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
+    clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log: () => {}, env: {}, mechanical, mechanicalOn });
+  const result = await beat();
+  return { w, a, b, calls, steps, beat, result };
+}
+
+test('打开档：候选还没出结果时批停在组批中，不退回不推进，下一拍再问', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, b, steps, beat, result } = await onBeat({ answer: 'pending' });
+  assert.equal(hostedEntry.hostedTickFailure(result), null, '在等结果不判红');
+  const asked = steps.length;
+  assert.ok(asked >= 1);
+  assert.deepEqual([steps[0].member.pr, steps[0].trigger, steps[0].tip], [b.pr, 'conflict', steps[0].previous]);
+  assert.deepEqual([w.effects.returned, w.effects.staging, w.effects.cleanups], [[], [], []]);
+  await beat();
+  if (process.env.DBG) console.log('DBG', calls, steps.length, JSON.stringify(w.effects), w.log?.slice?.(-40));
+  assert.ok(steps.length > asked, '同一批下一拍接着组');
+  assert.deepEqual([w.effects.returned, w.effects.staging], [[], []]);
+});
+
+test('打开档：步骤提交接进批里，暂存上测的就是它', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, b, steps } = await onBeat({ answer: 'ready' });
+  assert.equal(steps.length, 1);
+  assert.ok(!w.effects.returned.includes(b.pr), JSON.stringify(w.effects.cleanups));
+  assert.equal(w.effects.staging.length, 1, JSON.stringify(w.effects));
+});
+
+test('打开档：处理不了就照旧退回冲突的那一个', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, a, b } = await onBeat({ answer: 'refused' });
+  assert.ok(w.effects.returned.includes(b.pr), JSON.stringify(w.effects));
+  assert.ok(!w.effects.returned.includes(a.pr));
+});
+
+test('打开档：能合并但版本号撞号的成员走同一步骤，处理不了就保留普通合并', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, steps } = await onBeat({ answer: 'refused', collides: true, unmergeable: false });
+  assert.equal(steps[0].trigger, 'version_collision');
+  assert.notEqual(steps[0].tip, steps[0].previous, '临时分支已经合上，步骤提交要替掉那个合并');
+  assert.deepEqual(w.effects.returned, []);
+  assert.equal(w.effects.staging.length, 1);
+});
+
+test('log 档和关：打开档端口一次都不碰，行为同没有它', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  for (const mechanical of [null, { mode: 'off', maxAttemptsPerPr: 3 }, { mode: 'log', maxAttemptsPerPr: 3 }]) {
+    const { w, b, calls, steps } = await onBeat({ mechanical, answer: 'ready', collides: true });
+    assert.deepEqual([calls.filter(c => c !== 'conflict'), steps], [[], []], JSON.stringify(mechanical));
+    assert.ok(w.effects.returned.includes(b.pr), JSON.stringify(mechanical));
+  }
+});
