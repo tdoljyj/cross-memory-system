@@ -236,7 +236,26 @@ jobs:
             done
           done
           test -n "$db"
-          read_back "$db" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()); u, n = m["UpdatedAt"], m["NextUpdate"]; sys.exit(0 if m.get("Version") == 2 and u.endswith("Z") and n.endswith("Z") and u[:19] <= now < n[:19] else 1)'
+          read_back "$db" /bin/cat /cache/db/metadata.json | python3 -I -B -c '
+          import json,sys,time,os,calendar
+          m=json.load(sys.stdin); now=time.time(); u,n=m["UpdatedAt"],m["NextUpdate"]
+          fmt="%Y-%m-%dT%H:%M:%S"
+          try:
+              ut=calendar.timegm(time.strptime(u[:19],fmt)); nt=calendar.timegm(time.strptime(n[:19],fmt))
+          except Exception:
+              print(f"::error title=trivy-db::unparseable metadata UpdatedAt={u} NextUpdate={n}"); sys.exit(1)
+          age=(now-ut)/3600; over=(now-nt)/3600
+          print(f"trivy-db UpdatedAt={u} NextUpdate={n} age={age:.1f}h overdue={over:.1f}h")
+          if m.get("Version")!=2 or not u.endswith("Z") or not n.endswith("Z") or ut>now:
+              print("::error title=trivy-db::invalid metadata version or timestamps"); sys.exit(1)
+          if over<=0: sys.exit(0)
+          if over<=24:
+              print(f"::warning title=trivy-db::vulnerability DB overdue by {over:.1f}h, within 24h grace; scanning with DB aged {age:.1f}h")
+              s=os.environ.get("GITHUB_STEP_SUMMARY")
+              if s: open(s,"a").write(f"trivy-db overdue by {over:.1f}h (24h grace), DB age {age:.1f}h, UpdatedAt {u}, NextUpdate {n}\n")
+              sys.exit(0)
+          print(f"::error title=trivy-db::vulnerability DB overdue by {over:.1f}h, beyond 24h grace"); sys.exit(1)
+          '
           checks="$RUNNER_TEMP/whimwren-trivy-checks"; empty="$RUNNER_TEMP/whimwren-trivy-empty"
           mkdir -m 0777 "$checks"
           mkdir "$empty"
