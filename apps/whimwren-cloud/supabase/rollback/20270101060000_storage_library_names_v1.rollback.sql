@@ -1,6 +1,7 @@
 -- Rollback for 20270101060000_storage_library_names_v1.sql: puts the four saved function definitions back.
 -- A function changed again by a later migration stops the rollback; undo that migration first.
--- The Worker and kernel code of the same pull request must be reverted with it.
+-- The Worker and kernel code of the same pull request must be reverted with it, and so must the account's registered
+-- root, tracks and paths once they carry the new folder names.
 begin;
 set local lock_timeout = '5s';
 set local search_path = public, extensions;

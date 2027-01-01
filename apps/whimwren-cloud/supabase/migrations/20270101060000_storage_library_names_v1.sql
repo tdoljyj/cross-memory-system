@@ -14,10 +14,14 @@ set local search_path = public, extensions;
 create or replace function pg_temp.library_names_patch(sig text, from_md5 text, to_md5 text, edits text[]) returns void
 language plpgsql as $fn$
 declare body text := pg_get_functiondef(sig::regprocedure); cur text; i integer := 1;
+  -- Under the old names (a test database before the rename expand) the production md5 cannot match; there only the
+  -- exact anchor counts guard the edit.
+  legacy boolean := to_regnamespace('whimwren' || '_private') is null;
 begin
   select md5(prosrc) into cur from pg_proc where oid = sig::regprocedure;
-  if cur = to_md5 then return; end if;
-  if cur <> from_md5 then raise exception 'whimwren_library_names_body_changed: % %', sig, cur; end if;
+  if not legacy and cur = to_md5 then return; end if;
+  if legacy and position(edits[1] in body) = 0 and position(edits[2] in body) > 0 then return; end if;
+  if not legacy and cur <> from_md5 then raise exception 'whimwren_library_names_body_changed: % %', sig, cur; end if;
   insert into whimwren_private.b8_storage_backup_v1(kind, row_key, old_value)
     values ('library_names_function', sig, to_jsonb(body)) on conflict do nothing;
   while i <= cardinality(edits) loop
@@ -29,7 +33,7 @@ begin
   end loop;
   execute body;
   select md5(prosrc) into cur from pg_proc where oid = sig::regprocedure;
-  if cur <> to_md5 then raise exception 'whimwren_library_names_result_mismatch: % %', sig, cur; end if;
+  if not legacy and cur <> to_md5 then raise exception 'whimwren_library_names_result_mismatch: % %', sig, cur; end if;
   update whimwren_private.b8_storage_backup_v1 set new_value = to_jsonb(pg_get_functiondef(sig::regprocedure))
    where kind = 'library_names_function' and row_key = sig;
 end $fn$;
