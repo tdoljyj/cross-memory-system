@@ -48,7 +48,7 @@ export const DRILL_SERVER = { contract: 'whimwren.drill.server/1', project: 'fix
   // the session pooler the host's sync connects through (never in the kit: the guest does not use it)
   poolerHost: 'aws-0-fixture-region-1.pooler.supabase.com' };
 export const BINDING_ID = '11111111-2222-4333-8444-555555555555';
-export const BINDING_TOKEN = 'clued_bnd_DRILLFIXTUREdrillfixture';
+export const BINDING_TOKEN = 'whimwren_bnd_DRILLFIXTUREdrillfixture';
 export const bindingPs = `(New-Object System.Management.Automation.PSCredential ${"'" + BINDING_ID + "'"}, (ConvertTo-SecureString ${"'" + BINDING_TOKEN + "'"} -AsPlainText -Force))`;
 
 // The drill's named mutexes are machine-wide (Global\): a fixture holding them would refuse a real drill on this host and fail while one

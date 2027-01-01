@@ -157,7 +157,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       if (init.method === "POST") {
         state.posts++;
         const raw = init.body, match = /\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw), metadata = JSON.parse(match?.[0] ?? raw);
-        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
+        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.whimwren_intent_id])).rows[0].provider_attempt;
         assert.equal(attempt.provider_file_id, metadata.id);
         const created = { ...metadata, version: "1", trashed: false, explicitlyTrashed: false,
           ...(metadata.mimeType === "application/vnd.google-apps.folder" ? { permissions: [{ id: "fixture-owner", type: "user", role: "owner" }] } : { size: attempt.size, sha256Checksum: attempt.sha256,

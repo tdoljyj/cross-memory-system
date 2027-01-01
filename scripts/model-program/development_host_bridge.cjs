@@ -4,13 +4,8 @@
 // A fixed child composition is available only with separately admitted pins.
 // No Profile issuance, permission or generic command is exposed.
 const SCHEMA = 'whimwren.development-currentness-channel/1';
-// B8 新旧并存（Whimwren 改名）：写侧写 SCHEMA 新名 whimwren.，读侧也认 clued. 旧名。
-const SCHEMAS = Object.freeze(['clued.development-currentness-channel/1', SCHEMA]);
-// 子进程启动包：宿主写新名；读侧也认改名前的旧名（按旧 Source 钉住的子进程仍写旧名）。
-const BOOTSTRAP_SCHEMAS = Object.freeze(['whimwren.fixed-development-child-bootstrap/1',
-  'clued.fixed-development-child-bootstrap/1']);
-// 启动钉：新名在前；改名前批准的 startup_sha256 按旧名算过，仍认。
-const STARTUP_SCHEMAS = Object.freeze(['whimwren.fixed-development-startup/1','clued.fixed-development-startup/1']);
+const BOOTSTRAP_SCHEMA = 'whimwren.fixed-development-child-bootstrap/1';
+const STARTUP_SCHEMAS = Object.freeze(['whimwren.fixed-development-startup/1']);
 const MAX_FRAME_BYTES = 32768;
 const PHASES = new Set(['preflight','before_observation_open','observation_opened','consume',
   'before_start','before_resume','running','before_result']);
@@ -38,7 +33,7 @@ function makeDevelopmentHostBridge({reader,bound}) {
     busy=true;
     try {
       need(request && Object.keys(request).sort().join(',')==='binding,id,phase,schema,sequence', 'FRAME_FIELDS');
-      need(SCHEMAS.includes(request.schema) && typeof request.id==='string' && /^[0-9a-f]{32}$/.test(request.id)
+      need(request.schema===SCHEMA && typeof request.id==='string' && /^[0-9a-f]{32}$/.test(request.id)
         && request.sequence===sequence+1 && request.sequence<=4096 && PHASES.has(request.phase), 'FRAME_IDENTITY_OR_REPLAY');
       need(stable(request.binding)===seal, 'CAPTURED_BINDING_DRIFT');
       sequence=request.sequence;
@@ -143,7 +138,7 @@ async function runFixedDevelopmentChild({tools,ownerCapture,issued,sessionRef,bo
   const policy=budgetPolicy(bootstrap?.plan || {});
   need(bootstrap?.plan?.development_budget_class===issued?.budget?.development_budget_class,
     'ISSUED_BUDGET_CLASS');
-  need(BOOTSTRAP_SCHEMAS.includes(bootstrap?.schema)
+  need(bootstrap?.schema===BOOTSTRAP_SCHEMA
     && typeof bootstrap.remaining_seconds==='number' && Number.isFinite(bootstrap.remaining_seconds)
     && bootstrap.remaining_seconds>0 && bootstrap.remaining_seconds<=policy.control, 'BOOTSTRAP');
   const frozen=JSON.parse(stable(bootstrap));
@@ -263,7 +258,7 @@ run_captured_stdio_bootstrap(sys.stdin.buffer,sys.stdout.buffer)`;
         // The fixed child emits canonical JSON. Reject duplicates, whitespace
         // tricks, non-finite values and any parser-normalized different frame.
         need(stable(frame)===text,'NONCANONICAL_FRAME');
-        if(BOOTSTRAP_SCHEMAS.includes(frame.schema) && frame.kind==='host_ready') {
+        if(frame.schema===BOOTSTRAP_SCHEMA && frame.kind==='host_ready') {
           need(!ready && Object.keys(frame).sort().join(',')==='job_bounded,kind,schema'
             && frame.job_bounded===true,'JOB_READINESS');
           ready=true;
@@ -271,7 +266,7 @@ run_captured_stdio_bootstrap(sys.stdin.buffer,sys.stdout.buffer)`;
           return;
         }
         need(ready,'BOOTSTRAP_NOT_READY');
-        if(BOOTSTRAP_SCHEMAS.includes(frame.schema) && frame.kind==='terminal_result') {
+        if(frame.schema===BOOTSTRAP_SCHEMA && frame.kind==='terminal_result') {
           need(line.length<=1048576 && Object.keys(frame).sort().join(',')==='kind,result,schema', 'TERMINAL_FRAME');
           need(frame.result && frame.result.owned_cleanup_verified===true
             && frame.result.authority_effect==='NONE'

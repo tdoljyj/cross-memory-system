@@ -51,7 +51,7 @@ home-primary / Turing
    capacity: compact-v1
 ```
 
-Runner names, roots (`C:\whimwren-ci\runner-<slot>`) and Windows service names use the Whimwren prefix. A runner registered before the rename (`clued-ci-<slot>` under `C:\clued-ci`) is retired by `bootstrap-windows-runner.ps1 -ReplaceExisting` (Windows: removal token or service delete, `.env` carried over) or `bootstrap-linux-runner.sh --replace` (Linux: service uninstalled, removal token or local registration moved aside) when the slot is registered again under its new name. Workflows still route on the `clued` label and some still name the old runners until their own change; registration keeps both `whimwren` and `clued` labels.
+Runner names, roots (`C:\whimwren-ci\runner-<slot>`) and Windows service names use the Whimwren prefix.
 
 Runtime online/busy state is intentionally **not** stored in Git. The inventory records desired identity and capabilities; GitHub remains the runtime status surface.
 
@@ -81,13 +81,13 @@ Jobs from runs outside the collected window are invisible, so causes are best-ef
 
 The existing 300-second / two-occurrence / 24-hour gate is unchanged. Repeated waits fully explained by occupation are `classification=capacity_pressure`, `severity=info`; any unexplained or unassigned wait keeps `classification=startup_delay_needs_investigation`, `severity=warning`. Both retain evidence and transport notification. The classification participates in the anomaly key/fingerprint so a change from capacity pressure to unknown waiting is not lost to deduplication. Timestamps and individual delay fluctuations still do not churn the fingerprint. `idle_seconds` measures time not covered by sampled jobs; it must never be presented as proof that a runner was online and idle.
 
-Threshold-reaching anomalies are published to the dedicated draft PR head `automation/clued-ci-health-event`, with title `[Clued CI Health] anomaly event transport` and labels `ci-health-anomaly-event` plus `do-not-merge`. These are the pre-rename Clued names, kept while the ChatGPT Work trigger watches that PR (#295). The Whimwren names are ready in code: head `automation/whimwren-ci-health-event`, title `[Whimwren CI Health] anomaly event transport`, body marker `whimwren-ci-health-event:v1`, same labels. Without `--branch` the transport uses the Whimwren branch only once a PR exists for it (any state) and otherwise the legacy one, and a legacy PR keeps its legacy title and body. Readers accept the report schemas `clued.ci-health-report/v1` and `whimwren.ci-health-report/v1`; `ci_health.py` still writes the legacy schema and reads the previous report from the Whimwren branch first, then the legacy branch. The cut-over step creates the Whimwren PR, repoints the trigger and switches the writer. Its body carries a prominent `DO NOT MERGE` warning. The evidence lives at `.github/ci-health-events/latest.json`. Identical anomaly fingerprints are a no-op; recovery closes the PR; a later anomaly reopens it and restores the warning and labels. Retiring the transport means closing the PR and deleting its branch without merging. Transport commits use `[skip ci]` so the alert path does not add load to the unhealthy pool.
+Threshold-reaching anomalies are published to the dedicated draft PR head `automation/whimwren-ci-health-event`, with title `[Whimwren CI Health] anomaly event transport`, body marker `whimwren-ci-health-event:v1` and labels `ci-health-anomaly-event` plus `do-not-merge`; reports carry the schema `whimwren.ci-health-report/v1`. Its body carries a prominent `DO NOT MERGE` warning. The evidence lives at `.github/ci-health-events/latest.json`. Identical anomaly fingerprints are a no-op; recovery closes the PR; a later anomaly reopens it and restores the warning and labels. Retiring the transport means closing the PR and deleting its branch without merging. Transport commits use `[skip ci]` so the alert path does not add load to the unhealthy pool.
 
 For ChatGPT Work, bootstrap the dedicated anomaly PR first, then create an event-triggered task on the web or supported mobile app. Restrict its GitHub trigger to this repository, the exact anomaly PR, title, and label, and select **commit updates only**. The saved prompt must re-read the structured evidence, verify the exact head branch, and require `status=ANOMALY` plus `notify_model=true` before analysis. Ordinary PR activity, reviews, comments, merges, transport closure/recovery, and unchanged fingerprints must not enter analysis.
 
 After saving the Work task, run the transport once with `--force-event` to publish a single commit update for an already-open current anomaly. This is only a bootstrap/replay control; normal scheduled runs omit it and retain fingerprint deduplication.
 
-The `Clued CI Health Anomaly` Work task uses platform runtime defaults for model and reasoning effort: both are **unfixed**. Do not select or claim a specific model for that task. This repository cannot set or verify ChatGPT-side model fields. Its Work path does not use the OpenAI API and must not request or create an API key.
+The `Whimwren CI Health Anomaly` Work task uses platform runtime defaults for model and reasoning effort: both are **unfixed**. Do not select or claim a specific model for that task. This repository cannot set or verify ChatGPT-side model fields. Its Work path does not use the OpenAI API and must not request or create an API key.
 
 An explicit OpenAI API fallback is included but disabled by default. Set repository variable `WHIMWREN_CI_HEALTH_ANALYSIS_MODE=openai_api` and add an `OPENAI_API_KEY` secret only after deliberately choosing API billing. That path calls `gpt-6-luna` with low reasoning, and it still runs only for `notify_model=true`. The repository does not create, infer, or require an API key for the default ChatGPT Work transport.
 
@@ -116,7 +116,7 @@ Required:
 - Windows x64
 - Git for Windows
 - Python 3.12
-- custom labels: `whimwren,pool-general,trust-internal,site-<site>,cap-python312` (the retired `clued` label is no longer registered; `validate_node_profiles.py` refuses it)
+- custom labels: `whimwren,pool-general,trust-internal,site-<site>,cap-python312`
 - Node.js 24 is optional; advertise `cap-node24` only after verification
 - dedicated standard `whimwren-runner` account and automatic Windows service; the host watchdog reports that service and never starts a personal-account listener
 

@@ -24,7 +24,7 @@ const RESIDENT = path.resolve(SRC, '..');
 const REPO_ROOT = path.resolve(RESIDENT, '..', '..');
 const BROKER_SOURCE = fileURLToPath(new URL('../windows/SwapBroker.cs', import.meta.url));
 const NODE = '0a1b2c3d-0000-4000-8000-0000000000aa';
-const TOKEN = 'clued_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
+const TOKEN = 'whimwren_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
 const SECTIONS = ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded', 'upgrade', 'ownership', 'install',
   'keptRoots', 'progress', 'readNode'];
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');

@@ -1863,7 +1863,7 @@ internal static class Renewal
     }
     internal static readonly UTF8Encoding Utf8 = new UTF8Encoding(false,true);
     internal static string Digest(string value) { return NodeProfileV2.HashBytes(Utf8.GetBytes(value)); }
-    internal static string Pin(string token) { return Digest("clued.independent-ci.ci-binding-pin/1\0" + token); }
+    internal static string Pin(string token) { return Digest("whimwren.independent-ci.ci-binding-pin/1\0" + token); }
     internal static string Base64Url(byte[] bytes) { return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_'); }
     internal static bool Id(string value) { Guid g; return value != null && Guid.TryParseExact(value,"D",out g) && value == g.ToString("D") && g != Guid.Empty; }
     internal static void Require(bool ok, string code) { if (!ok) throw new BrokerRefusal(code); }
@@ -1888,7 +1888,7 @@ internal static class Renewal
     }
     internal static string Token(string raw) {
         string t = raw == null ? "" : raw.Trim(' ','\t','\n','\r','\v','\f');
-        Require(Regex.IsMatch(t,@"\A(?:clued|whimwren)_bnd_[a-zA-Z0-9_-]{8,480}\z"),"RENEW_CURRENT_TOKEN_REFUSED");
+        Require(Regex.IsMatch(t,@"\Awhimwren_bnd_[a-zA-Z0-9_-]{8,480}\z"),"RENEW_CURRENT_TOKEN_REFUSED");
         return t;
     }
     internal static string Json(object value) { return new JavaScriptSerializer().Serialize(value); }

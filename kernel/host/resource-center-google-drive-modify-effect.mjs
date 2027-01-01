@@ -116,7 +116,7 @@ export function createGoogleDriveNativeModifyEffect({
     const url = `${API}/${encodeURIComponent(file.id)}?fields=${FIELDS}` + (shape.operation === "move"
       ? `&addParents=${encodeURIComponent(destinationParent)}&removeParents=${encodeURIComponent(sourceParent)}` : "");
     const body = shape.operation === "rename" ? { name: shape.destination_name } : {};
-    if (intentMarker) body.appProperties = { clued_intent_id: started.intent_id };
+    if (intentMarker) body.appProperties = { whimwren_intent_id: started.intent_id };
     const result = await patch(url, body, admission.expires_at_ms);
     if (result?.id !== file.id || result.name !== shape.destination_name || result.trashed !== false ||
       !isDeepStrictEqual(result.parents, [destinationParent]) || result.mimeType !== file.mimeType ||

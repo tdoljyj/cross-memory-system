@@ -106,10 +106,9 @@ export function verifyReleaseState({ baseline, sourceSql, history, changedPaths,
   }
 
   // B5b 改名迁移（20261217000000_whimwren_db_rename_expand_v1.sql）把 frontier 函数移到了 whimwren_private，
-  // 旧名没有包装，门按新 schema 名读库；定义检查在改名收缩前后都放行新名和旧名两种写法，错误名不变。
-  const frontierSelectors = ['whimwren_private.mtpe_snapshot(', 'clued_private.mtpe_snapshot('];
+  // 门按新 schema 名读库，定义检查只认新名，错误名不变。
   if (typeof frontierDefinition !== 'string' ||
-      !frontierSelectors.some(selector => frontierDefinition.includes(selector))) {
+      !frontierDefinition.includes('whimwren_private.mtpe_snapshot(')) {
     errors.push('frontier_uses_old_selector');
   }
   return errors;

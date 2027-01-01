@@ -160,7 +160,7 @@ test('the leak check itself: a stage path, a credential directory, a token are e
   assert.deepEqual(leaks('{"detail":"C:\\\\Windows\\\\Temp\\\\whimwren-p1-0123456789abcdef\\\\companion-log\\\\x.json"}'), ['stage path']);
   assert.deepEqual(leaks('{"detail":"C:\\\\ProgramData\\\\WhimwrenIndependentCI\\\\first-install\\\\credentials\\\\resident-upgrade.token"}'), ['credential directory']);
   assert.deepEqual(leaks(`{"detail":"ghp_${'a'.repeat(36)}"}`), ['token- or key-shaped']);
-  assert.deepEqual(leaks('{"detail":"clued_bnd_abcdefghijkl"}'), ['token- or key-shaped']);
+  assert.deepEqual(leaks('{"detail":"whimwren_bnd_abcdefghijkl"}'), ['token- or key-shaped']);
   assert.deepEqual(leaks('{"status":"FIRST_INSTALL_HOST_REFUSED","code":"COMPANION_ACCOUNT_NOT_PREPARED"}'), []);
 });
 

@@ -268,10 +268,8 @@ function Get-CiAdmissionTokenPin([byte[]]$raw, [switch]$ConnectionProof) {
   $start = 0; $end = $raw.Length
   while ($start -lt $end -and $raw[$start] -in @(9,10,11,12,13,32)) { $start++ }
   while ($end -gt $start -and $raw[$end-1] -in @(9,10,11,12,13,32)) { $end-- }
-  $prefix = [Text.Encoding]::ASCII.GetBytes('clued_bnd_')
+  $prefix = [Text.Encoding]::ASCII.GetBytes('whimwren_bnd_')
   $size = $end - $start
-  # Binding tokens issued since 20261224231000 start with whimwren_bnd_; both prefixes are accepted, told apart by the first byte.
-  if ($size -gt 0 -and $raw[$start] -eq 119) { $prefix = [Text.Encoding]::ASCII.GetBytes('whimwren_bnd_') }
   if ($size -lt $prefix.Length + 8 -or $size -gt $prefix.Length + 480) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
   for ($i = 0; $i -lt $size; $i++) {
     $c = $raw[$start+$i]
@@ -283,7 +281,7 @@ function Get-CiAdmissionTokenPin([byte[]]$raw, [switch]$ConnectionProof) {
     if ($ConnectionProof) {
       return ([BitConverter]::ToString($sha.ComputeHash($raw,$start,$size))).Replace('-','').ToLowerInvariant()
     }
-    $domain = [Text.Encoding]::ASCII.GetBytes('clued.independent-ci.ci-binding-pin/1' + [char]0)
+    $domain = [Text.Encoding]::ASCII.GetBytes('whimwren.independent-ci.ci-binding-pin/1' + [char]0)
     [void]$sha.TransformBlock($domain,0,$domain.Length,$domain,0)
     $final = $sha.TransformFinalBlock($raw,$start,$size)
     [Array]::Clear($final,0,$final.Length)

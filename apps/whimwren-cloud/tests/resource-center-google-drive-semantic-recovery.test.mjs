@@ -40,29 +40,29 @@ test("before and conflict cannot conclude before I2; matching after can", () => 
   const attempt = semantic();
   assert.equal(observe(attempt, file(), 999).outcome, "deferred");
   assert.equal(observe(attempt, { ...file(), name: "unrelated.txt" }, 999).outcome, "deferred");
-  assert.equal(observe(attempt, { ...file(), name: "after.txt", appProperties: { clued_intent_id: intent } }, 999).outcome, "after");
+  assert.equal(observe(attempt, { ...file(), name: "after.txt", appProperties: { whimwren_intent_id: intent } }, 999).outcome, "after");
   assert.equal(observe(attempt, file()).outcome, "before");
   assert.equal(observe(attempt, { ...file(), name: "unrelated.txt" }).outcome, "conflict");
 });
 test("after must carry this intent's private marker and unchanged content for rename/move", () => {
   const attempt = semantic();
   assert.equal(observe(attempt, { ...file(), name: "after.txt" }).outcome, "conflict");
-  assert.equal(observe(attempt, { ...file(), name: "after.txt", appProperties: { clued_intent_id: "another-intent" } }).outcome, "conflict");
-  assert.equal(observe(attempt, { ...file(), name: "after.txt", headRevisionId: "owner_edit", appProperties: { clued_intent_id: intent } }).outcome, "conflict");
+  assert.equal(observe(attempt, { ...file(), name: "after.txt", appProperties: { whimwren_intent_id: "another-intent" } }).outcome, "conflict");
+  assert.equal(observe(attempt, { ...file(), name: "after.txt", headRevisionId: "owner_edit", appProperties: { whimwren_intent_id: intent } }).outcome, "conflict");
   const moved = semantic("move");
-  assert.equal(observe(moved, { ...file(), parents: ["parent_2"], appProperties: { clued_intent_id: intent } }).outcome, "after");
+  assert.equal(observe(moved, { ...file(), parents: ["parent_2"], appProperties: { whimwren_intent_id: intent } }).outcome, "after");
 });
 test("I3 requires the same actual OAuth client; caller time and old/malformed evidence cannot conclude", () => {
   const attempt = semantic();
   assert.throws(() => observe(attempt, file(), 1000, { oauth_client_id: "different-client" }), /SEMANTIC/);
   assert.throws(() => observe(attempt, file(), NaN), /SEMANTIC/);
   assert.throws(() => observe({ ...attempt, before: null }, file()), /SEMANTIC/);
-  assert.throws(() => semantic("rename", { ...file(), appProperties: { clued_intent_id: intent } }), /SEMANTIC/);
+  assert.throws(() => semantic("rename", { ...file(), appProperties: { whimwren_intent_id: intent } }), /SEMANTIC/);
   assert.throws(() => createGoogleDriveSemanticAttempt({ oauth_client_id: client, mutation: mutation("move"), attempt: { intent_id: intent, provider_file_id: "other", parent_id: "parent_2" }, file: file() }), /SEMANTIC/);
 });
 test("replace requires new checksum, a new head revision and its own marker", () => {
   const attempt = semantic("replace");
-  const after = { ...file(), headRevisionId: "revision_2", sha256Checksum: changedDigest, appProperties: { clued_intent_id: intent } };
+  const after = { ...file(), headRevisionId: "revision_2", sha256Checksum: changedDigest, appProperties: { whimwren_intent_id: intent } };
   assert.equal(observe(attempt, after).outcome, "after");
   assert.equal(observe(attempt, { ...after, headRevisionId: "revision_1" }).outcome, "conflict");
   assert.equal(observe(attempt, { ...after, sha256Checksum: digest }).outcome, "conflict");
@@ -73,11 +73,11 @@ test("replace requires new checksum, a new head revision and its own marker", ()
 });
 test("trash and restore include explicit trash, target parent and target name", () => {
   const trash = semantic("delete");
-  assert.equal(observe(trash, { ...file(), trashed: true, explicitlyTrashed: true, appProperties: { clued_intent_id: intent } }).outcome, "after");
-  assert.equal(observe(trash, { ...file(), trashed: true, explicitlyTrashed: false, appProperties: { clued_intent_id: intent } }).outcome, "conflict");
+  assert.equal(observe(trash, { ...file(), trashed: true, explicitlyTrashed: true, appProperties: { whimwren_intent_id: intent } }).outcome, "after");
+  assert.equal(observe(trash, { ...file(), trashed: true, explicitlyTrashed: false, appProperties: { whimwren_intent_id: intent } }).outcome, "conflict");
   const original = { ...file(), trashed: true, explicitlyTrashed: true };
   const restored = semantic("restore", original);
-  assert.equal(observe(restored, { ...file(), appProperties: { clued_intent_id: intent } }).outcome, "after");
+  assert.equal(observe(restored, { ...file(), appProperties: { whimwren_intent_id: intent } }).outcome, "after");
   assert.equal(observe(restored, original).outcome, "before");
 });
 test("create missing ID still needs the existing same-client marker absence probe", () => {
@@ -86,7 +86,7 @@ test("create missing ID still needs the existing same-client marker absence prob
     attempt: { intent_id: intent, provider_file_id: "file_1", parent_id: "parent_1", sha256: digest }, file: null });
   assert.equal(observe(attempt, null, 999).outcome, "deferred");
   assert.equal(observe(attempt, null).outcome, "absence_probe_required");
-  assert.equal(observe(attempt, { ...file(), name: "new.txt", appProperties: { clued_intent_id: intent } }).outcome, "after");
+  assert.equal(observe(attempt, { ...file(), name: "new.txt", appProperties: { whimwren_intent_id: intent } }).outcome, "after");
 });
 
 function observerConfig(current, overrides = {}) {
@@ -116,7 +116,7 @@ test("observer walks pinned ancestors around two same-client semantic reads", as
   assert.equal(result.proof.ancestors_before.length, 1); assert.equal(result.proof.ancestors_after.length, 1);
 });
 test("observer after proof carries the stable file version and same request marker", async () => {
-  const { config } = observerConfig({ ...file(), name: "after.txt", version: "20", appProperties: { clued_intent_id: intent } });
+  const { config } = observerConfig({ ...file(), name: "after.txt", version: "20", appProperties: { whimwren_intent_id: intent } });
   const result = await observeGoogleDriveSemanticAttempt(config);
   assert.equal(result.outcome, "after"); assert.equal(result.proof.first.provider_file_version, "20");
   assert.equal(result.proof.second.state.marker, intent);

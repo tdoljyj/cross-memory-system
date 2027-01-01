@@ -12,9 +12,9 @@ import { buildTestPackage } from '../../../independent-ci-resident-v1/upgrader/t
 import { makeEnv, openOp, runOp } from '../../../independent-ci-resident-v1/upgrader/test/harness.mjs';
 
 test('通用升级、校验失败回滚和再次升级均保留连接记录、令牌和安装身份', async t => {
-  const pin = token => digest('clued.independent-ci.ci-binding-pin/1\0' + token);
+  const pin = token => digest('whimwren.independent-ci.ci-binding-pin/1\0' + token);
   const token = 'whimwren_bnd_fixture_after_rebind';
-  const { files } = fixtureRecord({ ciTokenPinSha256: pin('clued_bnd_fixture_from_install') });
+  const { files } = fixtureRecord({ ciTokenPinSha256: pin('whimwren_bnd_fixture_from_install') });
   const config = JSON.parse(files['installation.json']), accepted = JSON.parse(files['acceptance.json']);
   const identity = nodeIdentitySha256(nodeIdentityOf(config, accepted, digest(files['acceptance.json'])));
   const dir = await tempDir(t);

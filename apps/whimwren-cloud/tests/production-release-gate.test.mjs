@@ -145,15 +145,13 @@ test('release refuses a duplicate source-version migration row even with the exp
 });
 
 // 任务 886e8669：B5b 改名迁移（20261217000000_whimwren_db_rename_expand_v1.sql）把 frontier 函数移到了
-// whimwren_private，旧名 clued_private 没有它的包装，发布门按新名读库。定义检查在改名收缩前后都放行：新名写法
-// 和旧名写法都通过，两者都不含才报 frontier_uses_old_selector（错误名不变）。
-test('frontier 定义检查放行 whimwren_private 与旧名 clued_private 两种写法', () => {
-  for (const definition of ['select whimwren_private.mtpe_snapshot(p_binding.user_id)',
-    'select clued_private.mtpe_snapshot(p_binding.user_id)']) {
-    const state = healthy();
-    state.frontierDefinition = definition;
-    assert.deepEqual(verifyReleaseState(state), [], definition);
-  }
+// whimwren_private，发布门按新名读库。定义检查只认新名，别的写法报 frontier_uses_old_selector（错误名不变）。
+test('frontier 定义检查只放行 whimwren_private 的写法', () => {
+  const state = healthy();
+  state.frontierDefinition = 'select whimwren_private.mtpe_snapshot(p_binding.user_id)';
+  assert.deepEqual(verifyReleaseState(state), []);
+  state.frontierDefinition = 'select other_private.mtpe_snapshot(p_binding.user_id)';
+  assert.deepEqual(verifyReleaseState(state), ['frontier_uses_old_selector']);
 });
 
 test('release refuses changed historical migrations and the old frontier selector', () => {

@@ -8,7 +8,7 @@ An existing or new schema-1 Task opts in through `type_fields.task_workflow`:
 
 ```json
 {
-  "contract": "clued.task-goal-delivery/1",
+  "contract": "whimwren.task-goal-delivery/1",
   "goal": "Deliver the agreed report",
   "scope": "The agreed subject and exclusions",
   "completion_level": "artifact",

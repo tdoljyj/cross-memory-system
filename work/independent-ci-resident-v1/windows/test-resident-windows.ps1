@@ -609,14 +609,14 @@ if (Test-Path -LiteralPath $probeNode) {
   $keyA = Join-Path $Scratch 'secrets-fs\key-a.pem'; $keyB = Join-Path $Scratch 'secrets-fs\key-b.pem'
   $fpA = (& $probeNode $gen $keyA | Out-String).Trim(); $fpB = (& $probeNode $gen $keyB | Out-String).Trim()
   Yes ($LASTEXITCODE -eq 0 -and $fpA -cmatch '^[A-Za-z0-9+/]{43}=$' -and $fpB -cmatch '^[A-Za-z0-9+/]{43}=$' -and $fpA -cne $fpB) 'throwaway-keys'
-  $tokenText = 'clued_bnd_' + 'FixtureTokenValue0123456789'; $tokenFile = Join-Path $Scratch 'secrets-fs\token-a.txt'; [IO.File]::WriteAllText($tokenFile, $tokenText + "`r`n")
-  $tokenPin = Sha256Text ("clued.independent-ci.ci-binding-pin/1`0" + $tokenText)
+  $tokenText = 'whimwren_bnd_' + 'FixtureTokenValue0123456789'; $tokenFile = Join-Path $Scratch 'secrets-fs\token-a.txt'; [IO.File]::WriteAllText($tokenFile, $tokenText + "`r`n")
+  $tokenPin = Sha256Text ("whimwren.independent-ci.ci-binding-pin/1`0" + $tokenText)
   $keyBytes = [IO.File]::ReadAllBytes($keyA); $tokenBytes = [IO.File]::ReadAllBytes($tokenFile)
 
   Yes ((Get-SecretFingerprint 'app-key' $keyBytes) -ceq $fpA) 'fingerprint:app-key-equals-the-runtime-formula'
   Yes ((Get-SecretFingerprint 'ci-token' $tokenBytes) -ceq $tokenPin) 'fingerprint:ci-token-equals-the-runtime-pin'
   Yes ((Get-SecretFingerprint 'ci-token' $enc.GetBytes($tokenText)) -ceq $tokenPin) 'fingerprint:ci-token-without-newline'
-  Yes ($null -eq (Get-SecretFingerprint 'app-key' $enc.GetBytes('not a key')) -and $null -eq (Get-SecretFingerprint 'ci-token' $enc.GetBytes('clued_bnd_x')) -and $null -eq (Get-SecretFingerprint 'app-key' $tokenBytes)) 'fingerprint:not-a-key-not-a-token-refused'
+  Yes ($null -eq (Get-SecretFingerprint 'app-key' $enc.GetBytes('not a key')) -and $null -eq (Get-SecretFingerprint 'ci-token' $enc.GetBytes('whimwren_bnd_x')) -and $null -eq (Get-SecretFingerprint 'app-key' $tokenBytes)) 'fingerprint:not-a-key-not-a-token-refused'
   # C7 review MINOR-1: nothing is run from the package directory (usually writable by non-admins; node.exe loads DLLs from its own directory
   # first). Control first: planted DLLs next to a node.exe do break that node when it is run from there (error mode set so no dialog opens).
   Add-Type -Namespace WhimwrenResidentTest -Name ErrorMode -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
@@ -709,10 +709,10 @@ if (Test-Path -LiteralPath $probeNode) {
   [void][IO.Directory]::Delete($link)
 
   # The heartbeat token with and without its connection id (step 2b review): fingerprinted like the ci-admission token, the id recorded
-  # lower case, nothing secret in the plan or the next step. A heartbeat token is a clued_hbt_ token with its own fingerprint kind.
-  $hbTokenText = 'clued_hbt_' + 'HeartbeatFixtureValue0123456789abcdefghijkl'; $hbTokenFile = Join-Path $Scratch 'secrets-fs\heartbeat-token.txt'; [IO.File]::WriteAllText($hbTokenFile, $hbTokenText + "`r`n")
+  # lower case, nothing secret in the plan or the next step. A heartbeat token is a whimwren_hbt_ token with its own fingerprint kind.
+  $hbTokenText = 'whimwren_hbt_' + 'HeartbeatFixtureValue0123456789abcdefghijkl'; $hbTokenFile = Join-Path $Scratch 'secrets-fs\heartbeat-token.txt'; [IO.File]::WriteAllText($hbTokenFile, $hbTokenText + "`r`n")
   $hbPin = Sha256Text ("whimwren.independent-ci.heartbeat-token-pin/1`0" + $hbTokenText)
-  Yes ((Get-SecretFingerprint 'heartbeat-token' $enc.GetBytes($hbTokenText)) -ceq $hbPin -and $null -eq (Get-SecretFingerprint 'heartbeat-token' $enc.GetBytes('clued_bnd_' + 'HeartbeatFixtureValue0123456789abcdefghijkl')) -and $null -eq (Get-SecretFingerprint 'ci-token' $enc.GetBytes($hbTokenText))) 'fingerprint:heartbeat-token-kind-accepts-only-whimwren_hbt_'
+  Yes ((Get-SecretFingerprint 'heartbeat-token' $enc.GetBytes($hbTokenText)) -ceq $hbPin -and $null -eq (Get-SecretFingerprint 'heartbeat-token' $enc.GetBytes('whimwren_bnd_' + 'HeartbeatFixtureValue0123456789abcdefghijkl')) -and $null -eq (Get-SecretFingerprint 'ci-token' $enc.GetBytes($hbTokenText))) 'fingerprint:heartbeat-token-kind-accepts-only-whimwren_hbt_'
   $savedOwnerSid = $OwnerSid; $OwnerSid = $hbOwner; $HeartbeatTokenDirectory = Join-Path $Scratch 'hb-plan-4e\secrets\heartbeat'; $HeartbeatTokenTarget = $HeartbeatTokenDirectory + '\ci-node-heartbeat.token'
   $script:SecretBytes = @{}; $HeartbeatTokenFile = $hbTokenFile
   foreach ($case in @(@($hbId.ToUpperInvariant(), $hbId, 'with-id'), @('', $null, 'without-id'))) {
@@ -720,12 +720,12 @@ if (Test-Path -LiteralPath $probeNode) {
     $hp = Get-HeartbeatTokenPlan
     Yes ($hp.supplied -and $hp.verified -and $hp.fingerprint -ceq $hbPin -and $hp.bindingId -ceq $case[1] -and $script:SecretBytes.ContainsKey('heartbeatToken')) ('heartbeat-binding-id:token-file-' + $case[2])
     $hpJson = $hp | ConvertTo-Json -Depth 4; $hpStep = Get-HeartbeatNextStep 'node-b' $hp.bindingId
-    Yes (-not $hpJson.Contains($hbTokenText) -and -not $hpJson.Contains('clued_hbt_') -and -not $hpStep.Contains('clued_hbt_') -and -not $hpStep.Contains($hbPin)) ('heartbeat-binding-id:no-secret-in-plan-or-step-' + $case[2])
+    Yes (-not $hpJson.Contains($hbTokenText) -and -not $hpJson.Contains('whimwren_hbt_') -and -not $hpStep.Contains('whimwren_hbt_') -and -not $hpStep.Contains($hbPin)) ('heartbeat-binding-id:no-secret-in-plan-or-step-' + $case[2])
     Clear-SecretBytes
   }
   $HeartbeatTokenFile = $tokenFile; $HeartbeatBindingId = $hbId
   Yes (Test-Refused { Get-HeartbeatTokenPlan } 'HEARTBEAT_TOKEN_IS_THE_CI_ADMISSION_TOKEN') 'heartbeat-binding-id:the-ci-token-is-still-refused'
-  $otherBnd = Join-Path $Scratch 'secrets-fs\other-bnd.txt'; [IO.File]::WriteAllText($otherBnd, 'clued_bnd_' + 'SomeOtherConnection0123456789')
+  $otherBnd = Join-Path $Scratch 'secrets-fs\other-bnd.txt'; [IO.File]::WriteAllText($otherBnd, 'whimwren_bnd_' + 'SomeOtherConnection0123456789')
   $HeartbeatTokenFile = $otherBnd; $HeartbeatBindingId = ''
   Yes (Test-Refused { Get-HeartbeatTokenPlan } 'HEARTBEAT_TOKEN_UNREADABLE') 'heartbeat-token:a-whimwren_bnd_-token-is-not-a-heartbeat-token'
   $HeartbeatTokenFile = ''; $HeartbeatBindingId = ''; $OwnerSid = $savedOwnerSid; $script:SecretBytes = @{}

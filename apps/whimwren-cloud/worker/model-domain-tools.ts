@@ -51,7 +51,7 @@ export const modelDomainTools = [
   {
     name: MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL,
     description: "Read only the two fixed Owner Decision anchor references in the fixed Model Program Project through this same authorized Binding. Returns exact id/version/full Record server content hash and projection-only markers. No caller selector, actor, raw Record or authority proof is accepted. This call never submits an Owner request, grants permission or invokes a Canonical/M1 writer; it does not resolve historical hash semantics or issue M2 qualification.",
-    inputSchema: { type: "object", properties: { schema: { type: "string", const: "clued.model-owner-anchor-refs/1" } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { schema: { type: "string", const: "whimwren.model-owner-anchor-refs/1" } }, additionalProperties: false },
   },
   {
     name: MODEL_DOMAIN_REFS_TOOL,

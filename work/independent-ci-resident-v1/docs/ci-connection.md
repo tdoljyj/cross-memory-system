@@ -15,7 +15,7 @@
 | `bindingId` | 服务端换绑结果中的小写 UUID |
 | `bindingGeneration` | 服务端连接轮换号，JS 可精确表示的正整数 |
 | `rebindReceiptId` | 同一换绑结果的回执，小写 UUID |
-| `tokenPinSha256` | 对固定域串 `clued.independent-ci.ci-binding-pin/1`、一个零字节和新令牌的连续字节计算 SHA-256，使用小写十六进制 |
+| `tokenPinSha256` | 对固定域串 `whimwren.independent-ci.ci-binding-pin/1`、一个零字节和新令牌的连续字节计算 SHA-256，使用小写十六进制 |
 | `previousSha256` | 前一份规范记录的字节摘要，首次激活为 JSON null |
 | `activatedAt` | UTC 时间，以 `yyyy-MM-ddTHH:mm:ss.fffZ` 写入 |
 
