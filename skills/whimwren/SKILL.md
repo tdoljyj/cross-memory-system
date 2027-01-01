@@ -2,7 +2,7 @@
 name: whimwren
 description: Use Whimwren to recall or maintain authorized personal and project context, or develop, review and maintain Whimwren itself. Required for any question about the current or latest state of the user's projects, records or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) — even when host memory or an earlier reply seems to already hold the answer, that answer must come from Whimwren. Covers Whimwren memory operations and Whimwren engineering; do not activate for unrelated software work merely mentioning a project.
 metadata:
-  version: "1.0.38"
+  version: "1.0.39"
 ---
 
 # Whimwren
@@ -15,6 +15,7 @@ The service delivers the single normative Whimwren Agent Contract for every Whim
 
 - Read or maintain personal/project records, tasks, state or decisions: read [memory-operations.md](references/memory-operations.md).
 - Develop, review, debug or publish the Whimwren implementation or its engineering/governance artifacts: read [engineering.md](references/engineering.md).
+- Getting your pull request independently reviewed, reviewing another Binding's pull request, or answering an `independent_review_*` admission refusal: the independent-review section of [engineering.md](references/engineering.md).
 - Only when the Owner asks to connect, install, or diagnose a Whimwren connection: read [connection-repair.md](references/connection-repair.md). Ordinary context reads do not run this installation workflow.
 - For mixed work, load the second reference when its operation becomes necessary. Recording an engineering decision is a memory operation; the word “developer” alone does not select engineering.
 - A generic explanation with no need for personal context reads no private memory. Do not load both references merely because this Skill was selected.
