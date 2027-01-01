@@ -14,7 +14,7 @@
       "WHIMWREN_INTEGRATION_RUNTIME_V1": true,
       "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
       "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": false,
-      "expected_tool_count": 48
+      "expected_tool_count": 49
     },
     "full_matrix": [
       {
@@ -167,7 +167,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": false,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": false,
-        "expected_tool_count": 41
+        "expected_tool_count": 42
       },
       {
         "PROJECT_VIEWS_V2": true,
@@ -175,7 +175,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": false,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": true,
-        "expected_tool_count": 41
+        "expected_tool_count": 42
       },
       {
         "PROJECT_VIEWS_V2": true,
@@ -199,7 +199,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": true,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": false,
-        "expected_tool_count": 48
+        "expected_tool_count": 49
       },
       {
         "PROJECT_VIEWS_V2": true,
@@ -207,7 +207,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": true,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": true,
-        "expected_tool_count": 48
+        "expected_tool_count": 49
       },
       {
         "PROJECT_VIEWS_V2": true,
@@ -231,7 +231,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": false,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": false,
-        "expected_tool_count": 46
+        "expected_tool_count": 47
       },
       {
         "PROJECT_VIEWS_V2": true,
@@ -239,7 +239,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": false,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": true,
-        "expected_tool_count": 46
+        "expected_tool_count": 47
       },
       {
         "PROJECT_VIEWS_V2": true,
@@ -263,7 +263,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": true,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": false,
-        "expected_tool_count": 53
+        "expected_tool_count": 54
       },
       {
         "PROJECT_VIEWS_V2": true,
@@ -271,7 +271,7 @@
         "WHIMWREN_INTEGRATION_RUNTIME_V1": true,
         "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": true,
         "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": true,
-        "expected_tool_count": 53
+        "expected_tool_count": 54
       }
     ]
   }

@@ -12,10 +12,11 @@ import { GITHUB_EVENTS_PATH, handleGitHubEvents } from "./github-events-v1";
 import { handleCiHostedRpcV1, isCiHostedRpcPath } from "./ci-hosted-identity-v1";
 import { handleScriptIdentityV1, isScriptIdentityPath } from "./script-identity-v1";
 import { handleProjectBoardV1, isProjectBoardPath } from "./project-board-v1";
-import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL, isModelDomainTool, modelDomainSourceEnabled,
-  modelDomainBootstrapRequestEnabled, modelDomainTools, modelDomainToolPolicies,
+import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL, MODEL_DOMAIN_M2_ISSUE_TOOL, isModelDomainTool, modelDomainSourceEnabled,
+  modelDomainBootstrapRequestEnabled, modelDomainM2IssueEnabled, modelDomainTools, modelDomainToolPolicies,
   type ModelDomainFeatureEnv, type ModelDomainToolName } from "./model-domain-tools";
 import { BootstrapCompletionUnknown, BootstrapExecutionDenied, BootstrapInputDenied, BootstrapReadinessDenied } from "./model-domain-bootstrap-source.mjs";
+import { M2_ISSUE_RPC, M2IssueCompletionUnknown, M2IssueExecutionDenied, M2QualificationInputDenied, M2RefsDenied } from "./model-domain-m2-qualification-source.mjs";
 import { dispatchModelDomainTool, ModelDomainToolDenied } from "./model-domain-dispatch";
 import { contextRpcByTool, contextTools, contextsEnabled, sanitizeContextResult, type ContextFeatureEnv } from "./contexts";
 import { p5RpcByTool, p5TenantWritesEnabled, p5Tools, type P5FeatureEnv } from "./p5";
@@ -1912,7 +1913,7 @@ function publishTool<T extends (typeof tools)[number]>(tool: T) {
   };
 }
 
-export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5_TENANT_WRITES" | "WHIMWREN_WORK_CLAIMS_V1" | "WHIMWREN_OWNER_REQUESTS_V1" | "WHIMWREN_AGENT_MESSAGES_V1" | "WHIMWREN_DEVELOPMENT_CONTEXT_V14" | "WHIMWREN_STORAGE_ACCOUNT_V1" | "WHIMWREN_STORAGE_JOBS_V1" | "WHIMWREN_STORAGE_GOOGLE_V1" | "WHIMWREN_STORAGE_READ_V1" | "WHIMWREN_STORAGE_JOBS_V2" | "WHIMWREN_STORAGE_BINARY_V1" | "WHIMWREN_INTEGRATION_RUNTIME_V1" | "WHIMWREN_MODEL_DOMAIN_SOURCE_V1" | "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1">) {
+export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5_TENANT_WRITES" | "WHIMWREN_WORK_CLAIMS_V1" | "WHIMWREN_OWNER_REQUESTS_V1" | "WHIMWREN_AGENT_MESSAGES_V1" | "WHIMWREN_DEVELOPMENT_CONTEXT_V14" | "WHIMWREN_STORAGE_ACCOUNT_V1" | "WHIMWREN_STORAGE_JOBS_V1" | "WHIMWREN_STORAGE_GOOGLE_V1" | "WHIMWREN_STORAGE_READ_V1" | "WHIMWREN_STORAGE_JOBS_V2" | "WHIMWREN_STORAGE_BINARY_V1" | "WHIMWREN_INTEGRATION_RUNTIME_V1" | "WHIMWREN_MODEL_DOMAIN_SOURCE_V1" | "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1" | "WHIMWREN_MODEL_M2_ISSUANCE_V1">) {
   const existing = tools.filter((tool) =>
     (!(tool.name in recordRpcByTool || tool.name in informationFlowRpcByTool) || recordsV2Enabled(env))
     && (!(tool.name in p5RpcByTool) || p5TenantWritesEnabled(env))
@@ -1924,6 +1925,7 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
     && (!isModelDomainTool(tool.name) || (recordsV2Enabled(env) && modelDomainSourceEnabled(env)))
     && ((tool.name !== MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL && tool.name !== MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL) ||
       (modelDomainBootstrapRequestEnabled(env) && ownerRequestsEnabled(env)))
+    && (tool.name !== MODEL_DOMAIN_M2_ISSUE_TOOL || (modelDomainM2IssueEnabled(env) && ownerRequestsEnabled(env)))
   ).map(publishTool);
   const binary = storageBinaryEnabled(env);
   // 489152fa B6 batch 1: the publication boundary. tools/list names only whimwren_*
@@ -2502,7 +2504,8 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
   name: ModelDomainToolName, args: unknown) {
   if (!recordsV2Enabled(env) || !modelDomainSourceEnabled(env) ||
     ((name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL) &&
-      (!modelDomainBootstrapRequestEnabled(env) || !ownerRequestsEnabled(env)))) {
+      (!modelDomainBootstrapRequestEnabled(env) || !ownerRequestsEnabled(env))) ||
+    (name === MODEL_DOMAIN_M2_ISSUE_TOOL && (!modelDomainM2IssueEnabled(env) || !ownerRequestsEnabled(env)))) {
     throw new HttpError(404, "Unknown Whimwren continuity tool.");
   }
   const token = bearerToken(request);
@@ -2528,6 +2531,11 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
             (details?.code === "42501" || details?.code === "22023")) {
             throw new BootstrapExecutionDenied();
           }
+          if (rpc === M2_ISSUE_RPC &&
+            error instanceof HttpError && error.status >= 400 && error.status < 500 &&
+            (details?.code === "42501" || details?.code === "22023")) {
+            throw new M2IssueExecutionDenied();
+          }
           throw error;
         }
       },
@@ -2548,6 +2556,18 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
         completion_unknown: true, retry_allowed: false };
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
     }
+    if (error instanceof M2IssueExecutionDenied) {
+      const result = { status: "rejected", error_code: "M2_ISSUE_DATABASE_TRANSACTION_REJECTED",
+        completion_unknown: false, retry_allowed: false };
+      return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
+    }
+    if (error instanceof M2IssueCompletionUnknown) {
+      const result = { status: "unknown", error_code: "M2_ISSUE_COMPLETION_UNVERIFIED",
+        completion_unknown: true, retry_allowed: false };
+      return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
+    }
+    if (error instanceof M2QualificationInputDenied) throw new HttpError(400, "Exact M2 qualification issuance input required.");
+    if (error instanceof M2RefsDenied) throw new HttpError(403, "M2 qualification references denied or invalid.");
     if (error instanceof BootstrapInputDenied) throw new HttpError(400, "Exact DatasetSplit bootstrap input required.");
     if (error instanceof BootstrapReadinessDenied) throw new HttpError(403, "DatasetSplit bootstrap readiness denied or unavailable. Reason: " + error.reason + ".");
     if (error instanceof ModelDomainToolDenied) throw new HttpError(403, "Model domain source denied or unavailable.");

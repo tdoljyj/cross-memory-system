@@ -83,15 +83,16 @@ test('schema is closed on four selectors, exact18 approval and exact18 budget, p
   assert.equal(ownerApprovalOutputSchema.required.length, 16); assert.equal(ownerApprovalOutputSchema.additionalProperties, false);
   assert(!['actor', 'source_ref', 'content'].some(k => k in ownerApprovalOutputSchema.properties));
 });
-test('nine exact tools include seven source-only reads and two separate Bootstrap operations', () => {
+test('eleven exact tools include eight source-only reads, two Bootstrap operations and one M2 qualification write', () => {
   assert.deepEqual(modelDomainTools.map(t => t.name), [
     'whimwren_model_reference_owner_approval_refs', 'whimwren_model_dataset_split_owner_anchor_refs',
     'whimwren_model_dataset_split_resolve_refs', 'whimwren_model_dataset_split_verify',
     'whimwren_model_dataset_split_prepare_plan', 'whimwren_model_dataset_split_verify_successor',
     'whimwren_model_dataset_split_bootstrap_request', 'whimwren_model_dataset_split_bootstrap_readiness',
-    'whimwren_model_dataset_split_bootstrap_commit',
+    'whimwren_model_dataset_split_bootstrap_commit', 'whimwren_model_m2_qualification_issue',
+    'whimwren_model_m2_qualification_refs',
   ]); assert.equal(isModelDomainTool(MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL), true);
   assert.deepEqual(modelDomainToolPolicies[MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL].scopes, ['context:read']);
   assert.equal(modelDomainToolPolicies[MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL].readOnlyHint, true);
-  assert.equal(modelDomainTools.filter(t => modelDomainToolPolicies[t.name].readOnlyHint).length, 7);
+  assert.equal(modelDomainTools.filter(t => modelDomainToolPolicies[t.name].readOnlyHint).length, 8);
 });
