@@ -99,7 +99,7 @@ Superseded and archived facts remain in Canonical history. Do not delete them to
 - PR 排队合入的进度只看最新提交上 `whimwren-train-status` 检查的摘要第一行：写“不用动手”就等，不推空提交、不重跑、不手工合并；写“要你动手”才按“下一步”做。未完成的检查“最后更新”超过 30 分钟才算卡住：打开 `whimwren-train-hosted` 工作流看最近一次运行，把报错报给负责人。PR 评论只是通知，以检查为准。
 - Local-worktree Git writes push feature branches only. They use normal commits, fetch+merge before push, and post-push `merge-base --is-ancestor` verification. Local endpoints author as `AI@machine`; hosted agents are identified by their authenticated host identity and attribution trailers.
 - GitHub/API connector writes follow `development/contracts/repository/GitConnectorWriteContract.v0.1.md`: bind the exact remote head, write through a branch with blob-SHA CAS, fail closed on conflict, review the exact diff, and open a PR. Connector-authored commits are identified by the authenticated GitHub actor rather than a fabricated `AI@machine` author.
-- `artifacts/clued-two-level-snapshots/published/{snapshot_version}` is immutable. Formal readers follow `artifacts/clued-two-level-snapshots/current.json`; repository `memory/` must byte-match that pointed Bundle at its cutover commit.
+- `artifacts/whimwren-two-level-snapshots/published/{snapshot_version}` is immutable. Formal readers follow `artifacts/whimwren-two-level-snapshots/current.json`; repository `memory/` must byte-match that pointed Bundle at its cutover commit.
 
 ## Development costs and execution
 

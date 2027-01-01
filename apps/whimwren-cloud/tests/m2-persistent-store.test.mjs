@@ -7,7 +7,7 @@ import { readPersistentSnapshotStoreStatus } from "../scripts/m2-snapshot-store.
 import { sha256, validateSnapshot } from "../scripts/two-level-snapshot.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
-const exportRoot = path.resolve(repoRoot, "artifacts", "clued-two-level-snapshots");
+const exportRoot = path.resolve(repoRoot, "artifacts", "whimwren-two-level-snapshots");
 
 test("installed M2 capability set is threshold-scoped and preserves disabled gates", async () => {
   const evaluation = JSON.parse(await readFile(path.resolve(exportRoot, "m2", "threshold-evaluation.json"), "utf8"));

@@ -90,15 +90,15 @@ test('己″ ⑤：S 是本批登记的提交——暂存引用已被第二半�
 });
 
 // 任务 677be0ed（PLAN-train-batch-round-20261204 §3 方案 1）：批号加成批序号 round。服务端只在 round>1 时把它接在批号输入末尾
-// （ci_train_batch_key_v2），现有批号不变。这里用服务端公式本身作对照：digest(['clued.merge-train/2','batch',…,source,policy,round])。
+// （ci_train_batch_key_v2），现有批号不变。这里用服务端公式本身作对照：digest(['whimwren.merge-train/2','batch',…,source,policy,round])。
 const FIXED = { tenantId: '00000000-0000-4000-8000-0000000000a1', projectId: '00000000-0000-4000-8000-0000000000a2', repositoryId: 1,
   targetBranch: 'main', baseSha: 'a'.repeat(40),
   members: [{ pr: 7, headSha: 'b'.repeat(40), claimId: '00000007-2222-4333-8444-555555555555', fence: 3, epoch: 1 }],
   sourceSha256: 'c'.repeat(64), policyVersion: 'policy-1' };
 // 旧公式（无 round）算出的固定批号；apps/whimwren-cloud/tests/train-parallel-bisect-db.test.mjs 的 S4 用同一组输入对照服务端。
-const FIXED_BATCH_DIGEST = 'b59f64c400465712566dc4a78c39130270f302612706f2f3b091a02d339fa21d';
+const FIXED_BATCH_DIGEST = '02ce3bb21343c017ce1f0925f67cb0be0c99c8207fd43d89708f65c79a58077f';
 const serverKey = ({ tenantId, projectId, repositoryId, targetBranch, baseSha, members: ms, sourceSha256, policyVersion }, round) =>
-  digest(['clued.merge-train/2', 'batch', tenantId, projectId, repositoryId, targetBranch, baseSha,
+  digest(['whimwren.merge-train/2', 'batch', tenantId, projectId, repositoryId, targetBranch, baseSha,
     ms.map(({ pr, headSha, claimId, fence, epoch }) => [pr, headSha, claimId, fence, epoch]), sourceSha256, policyVersion,
     ...(round > 1 ? [round] : [])]);
 

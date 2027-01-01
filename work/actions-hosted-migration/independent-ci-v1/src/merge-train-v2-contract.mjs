@@ -116,7 +116,7 @@ export const TRAIN_EFFECTS = Object.freeze([
 function key(kind, fields) {
   if (!fields.flat(Infinity).every(value => (typeof value === 'string' && value.length > 0)
     || (Number.isSafeInteger(value) && value >= 0))) throw new TypeError('列车工作键缺少稳定标识');
-  return digest(['clued.merge-train/2', kind, ...fields]);
+  return digest(['whimwren.merge-train/2', kind, ...fields]);
 }
 
 export function trainHeadWorkKey({ tenantId, projectId, repositoryId, targetBranch, pr, headSha, action }) {
