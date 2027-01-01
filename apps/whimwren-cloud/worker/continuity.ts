@@ -16,7 +16,7 @@ import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL
   modelDomainBootstrapRequestEnabled, modelDomainM2IssueEnabled, modelDomainTools, modelDomainToolPolicies,
   type ModelDomainFeatureEnv, type ModelDomainToolName } from "./model-domain-tools";
 import { BootstrapCompletionUnknown, BootstrapExecutionDenied, BootstrapInputDenied, BootstrapReadinessDenied } from "./model-domain-bootstrap-source.mjs";
-import { M2_ISSUE_RPC, M2IssueCompletionUnknown, M2IssueExecutionDenied, M2QualificationInputDenied } from "./model-domain-m2-qualification-source.mjs";
+import { M2_ISSUE_RPC, M2IssueCompletionUnknown, M2IssueExecutionDenied, M2QualificationInputDenied, M2RefsDenied } from "./model-domain-m2-qualification-source.mjs";
 import { dispatchModelDomainTool, ModelDomainToolDenied } from "./model-domain-dispatch";
 import { contextRpcByTool, contextTools, contextsEnabled, sanitizeContextResult, type ContextFeatureEnv } from "./contexts";
 import { p5RpcByTool, p5TenantWritesEnabled, p5Tools, type P5FeatureEnv } from "./p5";
@@ -2567,6 +2567,7 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
     }
     if (error instanceof M2QualificationInputDenied) throw new HttpError(400, "Exact M2 qualification issuance input required.");
+    if (error instanceof M2RefsDenied) throw new HttpError(403, "M2 qualification references denied or invalid.");
     if (error instanceof BootstrapInputDenied) throw new HttpError(400, "Exact DatasetSplit bootstrap input required.");
     if (error instanceof BootstrapReadinessDenied) throw new HttpError(403, "DatasetSplit bootstrap readiness denied or unavailable. Reason: " + error.reason + ".");
     if (error instanceof ModelDomainToolDenied) throw new HttpError(403, "Model domain source denied or unavailable.");
