@@ -92,6 +92,11 @@ import {
 } from "./response-reminders";
 import { withNewDecisionsFirst } from "./decision-notices";
 import {
+  CLIENT_ADVISORIES_OAUTH_TOOL, CLIENT_ADVISORIES_RPC, MANIFEST_SPEC, buildSyncInput,
+  computeCandidates, manifestHash, parseAdvisoryAck, parseClientReport, stripAdvisoryInputs,
+  withClientAdvisoriesResult,
+} from "./client-advisories";
+import {
   INTEGRATION_REQUEST_RULE_REJECTIONS,
   integrationBootstrap,
   integrationCalls,
@@ -1376,6 +1381,49 @@ const tools = [
           maxItems: 50,
           uniqueItems: true,
           description: "Resident constraints to return in full inside an index response. Ids that are not resident constraints you may read are ignored.",
+        },
+        client_report: {
+          type: "object",
+          description: "Optional deterministic client state, injected by connector/plugin code where possible: installation_id (persistent random id), host_kind, source (observed from deterministic code, agent_asserted otherwise), skill entries {id, version, origin}, and tools {discovered_names, visible_names, needed_names, filter, manifest_hash, manifest_spec}. The server answers with client_advisories (stale tool list, allowlist, Skill update) and mcp_tools. A malformed report never blocks resume.",
+          properties: {
+            installation_id: { type: "string", maxLength: 128 },
+            host_kind: { type: "string", enum: ["claude-code", "codex", "muse", "other"] },
+            source: { type: "string", enum: ["observed", "agent_asserted"] },
+            skill: {
+              type: "array", maxItems: 8,
+              items: {
+                type: "object",
+                properties: {
+                  id: { type: "string", maxLength: 64 },
+                  version: { type: "string", maxLength: 32 },
+                  origin: { type: "string", enum: ["plugin", "standalone", "unknown"] },
+                },
+              },
+            },
+            tools: {
+              type: "object",
+              properties: {
+                discovered_names: { type: "array", items: { type: "string", maxLength: 128 }, maxItems: 256 },
+                visible_names: { type: "array", items: { type: "string", maxLength: 128 }, maxItems: 256 },
+                needed_names: { type: "array", items: { type: "string", maxLength: 128 }, maxItems: 256 },
+                filter: {
+                  type: "object",
+                  properties: {
+                    kind: { type: "string", enum: ["none", "allowlist", "unknown"] },
+                    version: { type: "string", maxLength: 64 },
+                  },
+                },
+                manifest_hash: { type: "string", maxLength: 64 },
+                manifest_spec: { type: "integer", minimum: 0 },
+              },
+            },
+          },
+        },
+        advisory_ack: {
+          type: "array",
+          items: { type: "string", maxLength: 160 },
+          maxItems: 32,
+          description: "Ids of client_advisories already relayed to the Owner; acked advisories rest for 7 days. Ack never marks the underlying problem solved.",
         },
       },
       additionalProperties: false,
@@ -2811,7 +2859,8 @@ async function callTool(
     }
   }
   if (name === "whimwren_agent_bootstrap") {
-    const result = bootstrapContract(new URL(request.url).origin, env);
+    const result = { ...bootstrapContract(new URL(request.url).origin, env),
+      mcp_tools: await mcpToolsSummary(env) };
     const part = args && typeof args === "object" && !Array.isArray(args)
       ? (args as Record<string, unknown>).part : undefined;
     return renderAgentContractBootstrap(result, {
@@ -2851,8 +2900,9 @@ async function callTool(
     // Agents get summary rows unless they ask for full text (Task f8e2fc28). The database and the REST route
     // keep full as their default, for programs that read content.
     // Arguments that are not an object go on unchanged, for callRpc to refuse.
-    const rpcArgs = name === "whimwren_search_context" && args && typeof args === "object" && !Array.isArray(args)
-      ? { ...args, view: (args as Record<string, unknown>).view ?? "summary" } : args;
+    const rpcArgs = name === "whimwren_session_resume" ? stripAdvisoryInputs(args)
+      : name === "whimwren_search_context" && args && typeof args === "object" && !Array.isArray(args)
+        ? { ...args, view: (args as Record<string, unknown>).view ?? "summary" } : args;
     rawResult = await callRpc(request, env, name as keyof typeof rpcByTool, rpcArgs);
   } catch (error) {
     const denial = await permissionRejection(error, name, args, request, env);
@@ -2894,10 +2944,11 @@ async function callTool(
   const base = withAuthorityCapture(name, gated);
   const inbox = startAgentInboxSummary(request, env, name, args, base);
   const captured = await withAgentMessages(env, name, await withWorkClaims(request, env, name, args, base), inbox);
-  const result = name in workClaimRpcByTool ? withConfirmUrl(withWorkClaimGuidance(name, args, captured), new URL(request.url).origin, "owner_request")
+  const advised = await withClientAdvisories(request, env, name, args, captured);
+  const result = name in workClaimRpcByTool ? withConfirmUrl(withWorkClaimGuidance(name, args, advised), new URL(request.url).origin, "owner_request")
     // The script identity register answers a pending request with a top-level confirm_path.
-    : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: captured }, new URL(request.url).origin) as { request: unknown }).request
-      : captured;
+    : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: advised }, new URL(request.url).origin) as { request: unknown }).request
+      : advised;
   const answer = withNewDecisionsFirst(name, reminders ? withResponseReminders(result, await reminders) : result);
   return {
     content: [{ type: "text", text: JSON.stringify(answer) }],
@@ -2958,6 +3009,74 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
     method: "POST",
     body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
   });
+}
+
+// Client advisories batch 1 (Tasks 85bd3d6d + 210ac820): resume returns
+// client_advisories + mcp_tools. Fail-open throughout: a report, database or
+// hashing failure degrades to an empty advisory list and never blocks resume.
+async function mcpToolsSummary(env: ContinuityEnv) {
+  const tools = publicMcpTools(env);
+  return { manifest_hash: await manifestHash(tools), tool_count: tools.length, manifest_spec: MANIFEST_SPEC };
+}
+
+async function callClientAdvisories(request: Request, env: ContinuityEnv, input: Record<string, unknown>) {
+  const token = bearerToken(request);
+  if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
+  if (!hasBindingTokenPrefix(token)) {
+    return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
+      method: "POST",
+      userToken: token,
+      body: JSON.stringify({ p_tool: CLIENT_ADVISORIES_OAUTH_TOOL, p_input: input }),
+    });
+  }
+  return await supabaseRequest(env, `/rest/v1/rpc/${CLIENT_ADVISORIES_RPC}`, {
+    method: "POST",
+    body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
+  });
+}
+
+async function withClientAdvisories(request: Request, env: ContinuityEnv, name: string, args: unknown, value: unknown): Promise<unknown> {
+  if (name !== "whimwren_session_resume" || !value || typeof value !== "object" || Array.isArray(value)) return value;
+  if ((value as Record<string, unknown>).error) return value;
+  let summary: Awaited<ReturnType<typeof mcpToolsSummary>> | null = null;
+  try {
+    summary = await mcpToolsSummary(env);
+    const input = args && typeof args === "object" && !Array.isArray(args)
+      ? args as Record<string, unknown> : {};
+    const parsed = parseClientReport(input.client_report);
+    const ack = parseAdvisoryAck(input.advisory_ack);
+    const latestSkillVersion = WHIMWREN_COMPONENT_VERSIONS["skill.whimwren"] ?? null;
+    // No report: candidates are empty by construction, and sync alone
+    // carries ack + stopped-reporting, so the context read buys nothing.
+    const context = parsed.present ? await callClientAdvisories(request, env, {
+      action: "context",
+      installation_id: parsed.report?.installationId ?? "unknown",
+      latest_skill_version: latestSkillVersion,
+    }) as Record<string, unknown> | null : null;
+    const scopes = Array.isArray(context?.scopes)
+      ? context.scopes.filter((scope): scope is string => typeof scope === "string") : [];
+    const candidates = computeCandidates({
+      parsed,
+      expected: publicMcpTools(env).map(tool => ({
+        name: tool.name,
+        scopes: ((tool as { _meta?: Record<string, unknown> })._meta?.["whimwren/requiredScopes"] as string[] | undefined) ?? [],
+        readOnly: (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint ?? false,
+      })),
+      bindingScopes: scopes,
+      latestVersions: {
+        whimwren: latestSkillVersion ?? "",
+        "plugin.claude-code": WHIMWREN_COMPONENT_VERSIONS["plugin.claude-code"] ?? "",
+      },
+      skillReleasedAt: typeof context?.skill_released_at === "string" ? context.skill_released_at : null,
+      manifestHash: summary.manifest_hash,
+      now: new Date(),
+    });
+    const sync = await callClientAdvisories(request, env,
+      buildSyncInput({ parsed, ack, candidates, latestSkillVersion }));
+    return withClientAdvisoriesResult(value, sync, summary);
+  } catch {
+    return summary ? withClientAdvisoriesResult(value, null, summary) : value;
+  }
 }
 
 function withComponentVersions(name: string, value: unknown): unknown {
@@ -3206,14 +3325,15 @@ async function handleRestContinuity(request: Request, env: ContinuityEnv) {
   const tool = restToolByPath[path];
   const input = await parseBody(request);
   let rpcValue: unknown;
-  try { rpcValue = await callRpc(request, env, tool, input); }
+  try { rpcValue = await callRpc(request, env, tool, tool === "whimwren_session_resume" ? stripAdvisoryInputs(input) : input); }
   catch (error) {
     const clockDenial = clockAuditTargetRejection(error, tool, input);
     if (clockDenial) return json(clockDenial, 403, corsHeaders(request));
     throw error;
   }
-  const result = await withWorkClaims(request, env, tool, input,
-    withAuthorityCapture(tool, sanitizeWhimwrenResult(rpcValue, tool)));
+  const result = await withClientAdvisories(request, env, tool, input,
+    await withWorkClaims(request, env, tool, input,
+      withAuthorityCapture(tool, sanitizeWhimwrenResult(rpcValue, tool))));
   return json(result, 200, corsHeaders(request));
 }
 
@@ -3622,7 +3742,7 @@ async function handleContinuityRequestInner(
       });
     }
     if (isDiscoveryPath(url.pathname)) {
-      return json(bootstrapContract(url.origin, env));
+      return json({ ...bootstrapContract(url.origin, env), mcp_tools: await mcpToolsSummary(env) });
     }
     if (url.pathname === "/v1/continuity/bootstrap") {
       if (request.method === "OPTIONS") {
@@ -3634,7 +3754,7 @@ async function handleContinuityRequestInner(
           allow: "GET, POST, OPTIONS",
         });
       }
-      return json(bootstrapContract(url.origin, env), 200, corsHeaders(request));
+      return json({ ...bootstrapContract(url.origin, env), mcp_tools: await mcpToolsSummary(env) }, 200, corsHeaders(request));
     }
     if (isAgentContractPath(url.pathname)) {
       if (request.method !== "GET") {

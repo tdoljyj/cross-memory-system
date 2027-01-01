@@ -560,6 +560,7 @@ export default function OAuthConnectionsPage() {
         <h1>已连接的客户端</h1>
         <p className="oauth-copy">查看每个独立连接的权限，保留需要的操作，或停止该连接的后续访问。</p>
         <p><Link href="/oauth/projects">开发项目资格与邀请</Link></p>
+        <p><Link href="/client-advisories">客户端提醒（工具与 Skill 版本）</Link></p>
         {!authReady && <p role="status">正在确认登录状态…</p>}
         {error && <div className="oauth-error" role="alert">
           <strong>尚未完成</strong><p>{error}</p>
