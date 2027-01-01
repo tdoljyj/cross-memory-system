@@ -1,5 +1,5 @@
-// Task 06f340c3: session resume is sent once more after a statement timeout,
-// and nothing else is. Synthetic RPC only.
+// Task 06f340c3: session resume is sent again, at most twice, after a statement
+// timeout, and nothing else is. Synthetic RPC only.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
@@ -48,8 +48,23 @@ test("a resume that times out once succeeds on the second send of the same reque
   assert.deepEqual(Object.keys(result.logs[0]).sort(), ["event", "operation", "outcome"]);
 });
 
-test("a resume that times out twice fails after two sends and is counted", async () => {
+test("a resume that times out twice succeeds on the third send of the same request", async () => {
   const result = await resume([timeout, timeout, ok]);
+  assert.equal(result.status, 200);
+  assert.equal(result.bodies.length, 3);
+  assert.equal(result.bodies[2], result.bodies[0]);
+  assert.deepEqual(result.outcomes, ["retrying", "retrying", "recovered"]);
+});
+
+test("a resume that times out three times fails after three sends and is counted", async () => {
+  const result = await resume([timeout, timeout, timeout, ok]);
+  assert.equal(result.status, 500);
+  assert.equal(result.bodies.length, 3);
+  assert.deepEqual(result.outcomes, ["retrying", "retrying", "failed"]);
+});
+
+test("another error on a repeated send ends the retries", async () => {
+  const result = await resume([timeout, cancelled, ok]);
   assert.equal(result.status, 500);
   assert.equal(result.bodies.length, 2);
   assert.deepEqual(result.outcomes, ["retrying", "failed"]);
@@ -62,7 +77,9 @@ test("a resume that succeeds at once is sent once and logs nothing", async () =>
 });
 
 test("another cancellation or error is not retried", async () => {
-  for (const answer of [cancelled, [500, { code: "XX000", message: "boom" }]]) {
+  // The last three each miss one of the three marks of a statement timeout.
+  for (const answer of [cancelled, [500, { code: "XX000", message: "boom" }],
+    [500, { code: "XX000", message: timeout[1].message }], [503, timeout[1]]]) {
     const result = await resume([answer]);
     assert.equal(result.bodies.length, 1);
     assert.deepEqual(result.outcomes, []);
