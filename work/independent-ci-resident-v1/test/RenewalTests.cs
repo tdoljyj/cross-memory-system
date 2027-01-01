@@ -102,14 +102,14 @@ public static class RenewalTests {
         throw new Exception("expected refusal: " + code);
     }
     sealed class Fixture : Renewal.Store {
-        public string Pending, Token = "clued_bnd_fixture_old", Record;
+        public string Pending, Token = "whimwren_bnd_fixture_old", Record;
         public int Break, Writes, Calls;
         public bool InvalidSelf, Committed, BadReadback, FailClear, ChangedInFlight;
         public string Refusal, DiskPin, WireReply;
         public int HttpStatus=409;
         public string IssuedHash;
         public override string Read(string slot) {
-            if(BadReadback && slot=="token" && Committed && Token.Trim()!="clued_bnd_fixture_old") return "fixture_readback_mismatch";
+            if(BadReadback && slot=="token" && Committed && Token.Trim()!="whimwren_bnd_fixture_old") return "fixture_readback_mismatch";
             return slot == "intent" ? Pending : slot == "record" ? Record : Token;
         }
         public override void Put(string slot, string value) {
@@ -258,7 +258,7 @@ public static class RenewalTests {
         if(f.DiskPin!=null) { context.BaselineBinding=Binding;context.BaselinePin=f.DiskPin; }
         return Renewal.Run(context, f, () => now, hash => {
             if(!f.Committed) {
-                if(hash!=Renewal.Digest("clued_bnd_fixture_old")) throw new BrokerRefusal("RENEW_PROOF_REFUSED");
+                if(hash!=Renewal.Digest("whimwren_bnd_fixture_old")) throw new BrokerRefusal("RENEW_PROOF_REFUSED");
                 return old;
             }
             if(hash==f.IssuedHash) return next;
@@ -347,7 +347,7 @@ public static class RenewalTests {
         Check(disk.Writes==0 && disk.Pending==null && disk.Token==original && renews==0,mode+": a usable connection was touched");
     }
     static void Review(string[] args) {
-        const string original="clued_bnd_fixture_old";
+        const string original="whimwren_bnd_fixture_old";
         if(args[0]=="turing-key-admission") { TuringKeyAdmission(args[1]); return; }
         if(args[0]=="key-open-failure") { KeyOpenFailure(); return; }
         if(args[0]=="key-admit-failure") { KeyAdmissionFailure(); return; }
@@ -436,9 +436,9 @@ public static class RenewalTests {
             case "changed-local":
                 f.Break=1;
                 try { Run(f,kind,1,false); } catch(Exception e) { if(e.Message!="fixture interrupt") throw; }
-                f.Token="clued_bnd_other_fixture";
+                f.Token="whimwren_bnd_other_fixture";
                 Denies(()=>Run(f,kind,1,false),"RENEW_INTENT_CHANGED");
-                Check(f.Pending!=null && f.Calls==0 && f.Token=="clued_bnd_other_fixture","discovery cleared a persisted intent");
+                Check(f.Pending!=null && f.Calls==0 && f.Token=="whimwren_bnd_other_fixture","discovery cleared a persisted intent");
                 break;
             case "pin":
                 Run(f,"upgrade",1,false);
@@ -502,7 +502,7 @@ public static class RenewalTests {
         Directory.CreateDirectory(Path.Combine(root,"install"));
         Func<RenewalFiles> open=()=>new RenewalFiles(root,kind,controller,parents,create,descriptor);
         var files=open();
-        const string original="clued_bnd_disk_fixture";
+        const string original="whimwren_bnd_disk_fixture";
         files.Put("token",original);
         var now=DateTime.UtcNow;
         var old=new Renewal.Connection{Project=Project,Node=Node,Binding=Binding,Generation=1,Expires=now,WindowOpens=now};
@@ -723,7 +723,7 @@ public static class RenewalTests {
             var committed = new Fixture();
             try { Run(committed,"ci",2,true); } catch(Exception e) { if(e.Message!="lost reply") throw; }
             Run(committed,"ci",2,false,false);
-            Check(committed.Pending==null && committed.Token!="clued_bnd_fixture_old","committed intent failed to recover");
+            Check(committed.Pending==null && committed.Token!="whimwren_bnd_fixture_old","committed intent failed to recover");
             Check(committed.Token.Trim().StartsWith("whimwren_bnd_",StringComparison.Ordinal),"a renewed token carries the whimwren_bnd_ prefix");
             var body=RenewalGateway.Unsigned(Node,Node,"ci",new string('a',64),Binding,1,new string('b',64),null,"2026-11-19T00:00:00.000Z");
             Check(string.Join(",",body.Keys)=="contract,generation,identity_fingerprint,issued_at,kind,new_token_hash,node_id,old_binding_id,old_token_hash,project_id","signed fields");
@@ -733,7 +733,7 @@ public static class RenewalTests {
             Check(discovery.Count==10 && discovery["node_id"]==null && discovery["generation"]==null &&
                 discovery["new_token_hash"]==null && discovery["old_binding_id"]==null,"signed cold-start lookup");
             body["signature"]="test-signature";
-            Check(body.Count==11 && !Renewal.Json(body).Contains("clued_bnd_") && !Renewal.Json(body).Contains("whimwren_bnd_"),"wire shape");
+            Check(body.Count==11 && !Renewal.Json(body).Contains("whimwren_bnd_"),"wire shape");
             Denies(()=>Renewal.Object("{\"a\":1,\"\\u0061\":2}"),"RENEW_DOCUMENT_REFUSED");
             bool swapped=false;
             Func<Dictionary<string,object>> swap=delegate {swapped=true;return new Dictionary<string,object>{{"ok",true}};};
@@ -751,7 +751,7 @@ public static class RenewalTests {
                     try { Run(f,kind,-1,point == 4); } catch(Exception e) { if (e.Message != "fixture interrupt" && e.Message != "lost reply") throw; }
                     f.Break = 0;
                     if (f.Pending != null) Run(f,kind,-1,false);
-                    Check(f.Committed && f.Pending == null && f.Token != "clued_bnd_fixture_old", "recover");
+                    Check(f.Committed && f.Pending == null && f.Token != "whimwren_bnd_fixture_old", "recover");
                     Check(f.Record != null, "target count");
                 }
                 foreach(string refusal in new[]{"RENEW_GATEWAY_REFUSED","RENEW_IDENTITY_KEY_UNAVAILABLE","RENEW_SIGNATURE_INVALID",
@@ -759,11 +759,11 @@ public static class RenewalTests {
                     "CI_REBIND_NOT_DRAINED","RENEW_REPLAY_CONFLICT","RENEW_RATE_LIMITED",null}) {
                     var f = new Fixture { Refusal = refusal, InvalidSelf = refusal==null };
                     Denies(()=>Run(f,kind,9,false),refusal??"RENEW_CONNECTION_MISMATCH");
-                    Check(f.Record == null && f.Token == "clued_bnd_fixture_old", "refusal changed live bytes");
+                    Check(f.Record == null && f.Token == "whimwren_bnd_fixture_old", "refusal changed live bytes");
                 }
             }
             foreach(string kind in new[]{"ci","upgrade"}) {
-                const string legacy="clued_bnd_fixture_old\r\n";
+                const string legacy="whimwren_bnd_fixture_old\r\n";
                 var failed=new Fixture{BadReadback=true,Token=legacy};
                 Denies(()=>Run(failed,kind,-1,false),"RENEW_READBACK_FAILED");
                 Check(Renewal.Digest(failed.Token)==failed.IssuedHash && failed.Record!=null && failed.Pending!=null,"failed readback restored revoked bytes");

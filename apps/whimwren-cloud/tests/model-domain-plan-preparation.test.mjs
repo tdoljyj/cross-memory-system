@@ -124,7 +124,7 @@ test('actual Worker call captures one current Binding, exposes a proposal and ne
     assert.equal(target.pathname, '/rest/v1/rpc/whimwren_model_dataset_split_owner_anchor_refs_candidate');
     assert.equal(options.method, 'POST');
     const body = JSON.parse(options.body);
-    assert.deepEqual(body, { p_token_hash: tokenHash, p_input: { schema: 'clued.model-owner-anchor-refs/1' } });
+    assert.deepEqual(body, { p_token_hash: tokenHash, p_input: { schema: 'whimwren.model-owner-anchor-refs/1' } });
     calls.push(target.pathname);
     return Response.json(anchors());
   };

@@ -209,7 +209,7 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "memory-publication-gate.yml": {
-        "control_sha256": "b268b3d9eaf338e5b21844fa880ce6798d4447cb2bb08b18fc1db33fd86649d3",
+        "control_sha256": "c7009b65c05e9330fddc754c3e902169a0ceb79de902778a869af9918925cc7c",
         "jobs": {
             "untrusted-hosted": "857932fb1712267e116dbe02552fa7242aa1aeedbfee8a758e2ea385cd9a7942"
         }
@@ -446,7 +446,7 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "0d950acff5b89d7a32e0ec6c4679f88ad54186fe4e918e7e4895e4f1880a9f3e",
         "jobs": {
             "gitleaks": "d4447600e4c010be12e5c70174c44d26f1138fe39490297baa2cc2d0d0186b05",
-            "trivy": "b5e8b4bc340126b2ea3aa30658139b24116808ab9999123d1baf3e54c3159a17",
+            "trivy": "0f7c1f97c834ea9085c62cac5b4aa30d8c9d395dc1337a982aae78f79ec8fa65",
             "contract-placement": "c8ad2da6006a34ee923e4b16f84a682a07df19b5e2521693f84a33a5c25b5d9a",
             "affected-plan": "5d41b35bd3f6893f2ab7c24088a4027380feb9ea7705944d46790b6bffe62b75",
             # Task 1829cb40: affected-part and affected-part-windows bound with timeout-minutes 90 (Prepare declared Git step 10)
@@ -464,7 +464,7 @@ LONG_TERM_HOSTED_JOBS = {
     # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 whimwren-release 环境、
     # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
     "whimwren-cloud-release-recover.yml": {
-        "control_sha256": "86bf5d4b03e90aef752b1706da236a8d6e31ba469c0dc5a196f8c290ce4e4983",
+        "control_sha256": "b9cd637aed2d6f70df8b9ba9c7627cf31b6966d0acdd70d776a6c2252ce07055",
         "jobs": {
             "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
             "recover": "6981f3ff88314609aacae9b095e346279414fa2bba2985bbcf79ae44747b700f",

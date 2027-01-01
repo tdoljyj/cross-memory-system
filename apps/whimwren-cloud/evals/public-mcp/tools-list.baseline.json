@@ -1564,7 +1564,7 @@
                     "properties": {
                       "contract": {
                         "type": "string",
-                        "const": "clued.task-goal-delivery/1"
+                        "const": "whimwren.task-goal-delivery/1"
                       },
                       "goal": {
                         "type": "string",
@@ -3609,7 +3609,7 @@
         "properties": {
           "schema": {
             "type": "string",
-            "const": "clued.model-owner-anchor-refs/1"
+            "const": "whimwren.model-owner-anchor-refs/1"
           }
         },
         "additionalProperties": false

@@ -9,7 +9,7 @@ const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/,
 const task = 'd2c137ad-405c-43f1-a8f2-757e318369d9';
 const goalVersion = '3'.repeat(64);
 const definition = {
-  contract: 'clued.task-goal-delivery/1', goal: '交付约定的报告版本', scope: '本次报告文件',
+  contract: 'whimwren.task-goal-delivery/1', goal: '交付约定的报告版本', scope: '本次报告文件',
   completion_level: 'artifact', input_versions: [], acceptance_mode: 'machine',
   conditions: [{ id: 'archive', kind: 'file_integrity', text: '约定字节版本已归档', deliverable_id: 'report' }],
   deliverables: [{ id: 'report', label: '报告', required: true }], delivery_refs: [],

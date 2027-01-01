@@ -42,5 +42,7 @@
   { "file": "20261231180000_whimwren_drop_old_names_v1.sql",
     "reason": "改名收尾：库只认、只回 whimwren 名（发送方自 #2191 起都用新名；节点上没有读这些回执的常驻程序），节点不需要先升级" },
   { "file": "20270101140000_independent_review_train_recheck_v1.sql",
-    "reason": "独立审核门批3：列车成员复核在 enforce 时重查审核 verdict，准入绿后改判 fail 或作废 pass 的成员组不了批、落不了地，拒绝仍是 ci_work_lease_stale，只多带 independent_review_block 原因字段；入队行多记一份服务端审核证据。只补 ci_train_batch_members_v2、ci_train_batch_command_v2、ci_train_command_v2、ci_train_executor_enqueue_v1 的函数体并加三个私有函数，请求格式不变，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
+    "reason": "独立审核门批3：列车成员复核在 enforce 时重查审核 verdict，准入绿后改判 fail 或作废 pass 的成员组不了批、落不了地，拒绝仍是 ci_work_lease_stale，只多带 independent_review_block 原因字段；入队行多记一份服务端审核证据。只补 ci_train_batch_members_v2、ci_train_batch_command_v2、ci_train_command_v2、ci_train_executor_enqueue_v1 的函数体并加三个私有函数，请求格式不变，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
+  { "file": "20270101170000_whimwren_one_switch_v1.sql",
+    "reason": "改名一次切换：库只认 whimwren 名；节点发来的请求早已全用新名（#2191 起）；回复里只有扫描开始许可的 contract 值变了。发布时没有在跑的节点（两台登记的机器都没有节点服务），节点重新装上时用的就是这次发布的包，所以不用先升级" }
 ]

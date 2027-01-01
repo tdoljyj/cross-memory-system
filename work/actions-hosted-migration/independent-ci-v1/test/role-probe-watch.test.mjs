@@ -56,9 +56,9 @@ test('parseRoleProbe with a watch: only exactly one holder bound to that PR is t
 // The entry over a real holders reply; tokens and paths are faked as in github-read-retry.test.mjs.
 function entryRecord(token) {
   return { config: { repository: REPO, scope: `project:${randomUUID()}`, supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', publishableKey: 'sb_publishable_test' },
-    accepted: { node: { controllerSid: 'S-1-5-21-1' }, ciTokenPinSha256: digest('clued.independent-ci.ci-binding-pin/1\0' + token) } };
+    accepted: { node: { controllerSid: 'S-1-5-21-1' }, ciTokenPinSha256: digest('whimwren.independent-ci.ci-binding-pin/1\0' + token) } };
 }
-const token = 'clued_bnd_testtoken';
+const token = 'whimwren_bnd_testtoken';
 const reply = body => new Response(JSON.stringify(body), { status: 200 });
 
 test('the entry: a watch asks the same one holders read and answers the watched head; without one the answer is unchanged', async () => {

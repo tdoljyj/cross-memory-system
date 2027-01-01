@@ -12,9 +12,9 @@ assert.ok(typeof mcpServerVersion === "string" && mcpServerVersion.length > 0
   && mcpServerVersion.trim() === mcpServerVersion, "mcp.server version must be a nonempty string");
 
 const url = process.env.MCP_ISOLATED_URL ?? "http://127.0.0.1:8787/mcp";
-// 489152fa B8-J: whimwren_bnd_ is the only Binding prefix; clued_bnd_ is retired.
+// 489152fa B8-J: whimwren_bnd_ is the only Binding prefix; any other is refused.
 const BINDING_TOKEN = `whimwren_bnd_${"a".repeat(43)}`;
-const RETIRED_BINDING_TOKEN = `clued_bnd_${"a".repeat(43)}`;
+const RETIRED_BINDING_TOKEN = `other_bnd_${"a".repeat(43)}`;
 async function rpc(id, method, params = {}, authenticated = true, token = BINDING_TOKEN) {
   const headers = { "content-type": "application/json" };
   if (authenticated) headers.authorization = `Bearer ${token}`;
@@ -83,14 +83,14 @@ const retiredEnvelope = await retiredCall.json();
 assert.match(retiredEnvelope.error?.message ?? "", /Unknown Whimwren continuity tool/);
 assert.deepEqual(retiredEnvelope, await unknownCall.json(), "a retired name must get the same error as any unknown name");
 
-// 489152fa B8-J: the clued_bnd_ prefix is retired. The same 43-character token
+// 489152fa B8-J: another prefix is refused. The same 43-character token
 // under it must be refused before any lookup, with the OAuth challenge.
 for (const [id, method, params] of [
   [6, "initialize", { protocolVersion: "2025-06-18", capabilities: {} }],
   [7, "tools/call", { name: "whimwren_session_resume", arguments: { context_key: "accept-pos-project" } }],
 ]) {
   const retired = await rpc(id, method, params, true, RETIRED_BINDING_TOKEN);
-  assert.equal(retired.status, 401, `a clued_bnd_ token must be refused on ${method}`);
+  assert.equal(retired.status, 401, `an other_bnd_ token must be refused on ${method}`);
   assert.match(retired.headers.get("www-authenticate") ?? "", /^Bearer realm="Whimwren", resource_metadata=/);
 }
 
@@ -103,5 +103,5 @@ console.log(JSON.stringify({
   retired_tool_name_status: retiredCall.status,
   initialization_challenge_status: anonymousInitialize.status,
   challenge_present: true,
-  binding_prefix_retired: "clued_bnd_",
+  binding_prefix_refused: "other_bnd_",
 }));

@@ -26,9 +26,7 @@ const appRequire = createRequire(new URL('package.json', cloud));
 const repositoryId = 12345;
 const appId = 5368905;
 const policyVersion = 'slice-7-drill';
-const checkName = 'kooyumi-work-admission';
-// 新发出的发布身份只认 whimwren 名；数据库 v2 路径登记的检查名仍是旧名，改它要数据库迁移，留给单独一批。
-const publicationCheckName = 'whimwren-work-admission';
+const checkName = 'whimwren-work-admission';
 const paths = ['work/ci-scheduling-fixture/s7.mjs'];
 const leaseOf = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 export const batchOf = ({ batchId, generation }) => ({ batchId, generation });
@@ -58,6 +56,13 @@ export async function drill(t, { through, activateExecution = true } = {}) {
       "select pg_get_functiondef('public.whimwren_ci_node_command_v1(text,jsonb,jsonb,jsonb)'::regprocedure) body");
     assert.ok(body.includes("'clued.ci-node-command/1'"));
     await admin.query(body.replace("'clued.ci-node-command/1'", "'whimwren.ci-node-command/1'"));
+  }
+  if (through && through < '20270101210000') {
+    // The CI derives its keys with the new label only: the same for this historical key function.
+    const { rows: [{ body }] } = await admin.query(
+      "select pg_get_functiondef('whimwren_private.ci_train_key_v2(jsonb)'::regprocedure) body");
+    assert.ok(body.includes("'clued.merge-train/2'"));
+    await admin.query(body.replace("'clued.merge-train/2'", "'whimwren.merge-train/2'"));
   }
   const atomicLandingQualificationRef = uuid();
   const scope = `project:${project}`;
@@ -218,11 +223,18 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.equal((await command(node, 'publication_send', effect)).state, 'sent');
     return { acquired, effect, check: checkFor(subject) };
   }
-  const postCheck = (node, check) => github.write('v2 check POST', () => {
-    const result = { ...check, checkName, checkRunId: checks.size + 100, state: 'published', must_revoke: false };
-    checks.set(result.checkRunId, result);
-    return result;
-  }, result => ['checkCreates', result, node.id]);
+  // A chain stopped before 20270101170000 still derives the check's earlier name.
+  const checkNameNow = async () => (await one(admin, `select case when strpos(prosrc, 'kooyumi-work-admission') > 0
+    then 'kooyumi-work-admission' else 'whimwren-work-admission' end value
+    from pg_proc where proname = 'ci_train_wire_v2' and pronamespace = 'whimwren_private'::regnamespace`)).value;
+  const postCheck = async (node, check) => {
+    const checkName = await checkNameNow();
+    return github.write('v2 check POST', () => {
+      const result = { ...check, checkName, checkRunId: checks.size + 100, state: 'published', must_revoke: false };
+      checks.set(result.checkRunId, result);
+      return result;
+    }, result => ['checkCreates', result, node.id]);
+  };
   async function finishCheck(node, effect, observation) {
     const settled = await command(node, 'publication_finish', { ...effect, observation });
     assert.equal(settled.state, 'settled', JSON.stringify(settled));
@@ -423,7 +435,7 @@ async function legacyPublisher(d, node, subject) {
     testSha: subject.head_sha, sourceManifestSha256: d.source, createdAt: new Date(d.clock.now()).toISOString(), attempt: 1 });
   const identity = makeIndependentPublicationIdentity({ job, controller_id: d.uuid(), claim: {
     claim_id: subject.claim_id, fence: subject.claim_fence, execution_epoch: subject.execution_epoch } });
-  const context = { identity, scope: d.scope, paths, payload: { name: publicationCheckName, head_sha: subject.head_sha,
+  const context = { identity, scope: d.scope, paths, payload: { name: checkName, head_sha: subject.head_sha,
     external_id: `independent-ci:${job.id}`, status: 'completed', conclusion: 'success', output: { title: 'fixture', summary: 'fixture' } } };
   const replies = [];
   const published = new Map();

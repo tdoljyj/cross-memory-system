@@ -15,7 +15,7 @@ const TOOL = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const pkcs1 = privateKey.export({ type: 'pkcs1', format: 'pem' });
-const token = 'clued_bnd_' + randomBytes(24).toString('base64url');
+const token = 'whimwren_bnd_' + randomBytes(24).toString('base64url');
 
 // entry-runtime.mjs#controllerPrincipal, verbatim: the value the record's appPublicKeySha256Base64 is compared with.
 const runtimeKeyFingerprint = appKey => createHash('sha256').update(createPublicKey(appKey).export({ type: 'spki', format: 'der' })).digest('base64');
@@ -40,20 +40,17 @@ test('the app-key fingerprint is the runtime formula over the public half, for P
 });
 
 test('the token fingerprint is the runtime pin formula, over the trimmed token', () => {
-  const pin = digest('clued.independent-ci.ci-binding-pin/1\0' + token);
-  assert.equal(CI_TOKEN_DOMAIN, 'clued.independent-ci.ci-binding-pin/1\0');
+  const pin = digest('whimwren.independent-ci.ci-binding-pin/1\0' + token);
+  assert.equal(CI_TOKEN_DOMAIN, 'whimwren.independent-ci.ci-binding-pin/1\0');
   assert.equal(fingerprintCiToken(token), pin);
   for (const wrapped of [token + '\n', token + '\r\n', '﻿' + token, '  ' + token + ' \t\n']) assert.equal(fingerprintCiToken(wrapped), pin);
-  // both Binding prefixes are CI tokens (20261224231000 issues whimwren_bnd_)
-  const renamed = token.replace('clued_bnd_', 'whimwren_bnd_');
-  assert.equal(fingerprintCiToken(renamed), digest(CI_TOKEN_DOMAIN + renamed));
 });
 
 test('anything that is not a private RSA key or a ci-admission token is refused with one code', () => {
   const publicPem = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' });
   const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' });
   for (const bad of [publicPem, ec, 'not a key', '', pem.slice(0, 120)]) assert.throws(() => fingerprintAppKey(bad), { code: 'SECRET_FINGERPRINT_REFUSED' });
-  for (const bad of ['', 'clued_bnd_short', 'bnd_' + token, token + 'x y', token.replace('clued_bnd_', 'whimwren_xyz_')]) assert.throws(() => fingerprintCiToken(bad), { code: 'SECRET_FINGERPRINT_REFUSED' });
+  for (const bad of ['', 'whimwren_bnd_short', 'bnd_' + token, token + 'x y', token.replace('whimwren_bnd_', 'whimwren_xyz_')]) assert.throws(() => fingerprintCiToken(bad), { code: 'SECRET_FINGERPRINT_REFUSED' });
 });
 
 test('as a process: the secret comes on stdin, only the fingerprint comes out, nothing of the secret is printed', async () => {
@@ -63,9 +60,9 @@ test('as a process: the secret comes on stdin, only the fingerprint comes out, n
   const tok = await run('ci-token', token + '\r\n');
   assert.equal(tok.code, 0); assert.equal(tok.stderr, '');
   assert.deepEqual(JSON.parse(tok.stdout), { kind: 'ci-token', fingerprint: digest(CI_TOKEN_DOMAIN + token) });
-  for (const out of [key.stdout, tok.stdout]) assert.doesNotMatch(out, /PRIVATE KEY|clued_bnd_/);
+  for (const out of [key.stdout, tok.stdout]) assert.doesNotMatch(out, /PRIVATE KEY|whimwren_bnd_/);
   const body = pem.split('\n').find(l => l.length > 40);
-  for (const bad of [await run('app-key', pem.slice(0, 200)), await run('ci-token', 'clued_bnd_x'), await run('app-key', ''), await run('app-key', 'x'.repeat(70000)),
+  for (const bad of [await run('app-key', pem.slice(0, 200)), await run('ci-token', 'whimwren_bnd_x'), await run('app-key', ''), await run('app-key', 'x'.repeat(70000)),
     await run('other', pem), await run(null, pem), await run('ci-token', Buffer.from([0xff, 0xfe, 0x00]))]) {
     assert.equal(bad.code, 2);
     assert.equal(bad.stdout, '');
@@ -74,10 +71,10 @@ test('as a process: the secret comes on stdin, only the fingerprint comes out, n
   assert.ok(body && !(await run('app-key', pem.slice(0, 200))).stderr.includes(body.slice(0, 30)));
 });
 
-// Task 293a092a: the heartbeat connection's token (clued_hbt_) has its own kind; neither kind accepts the other's prefix.
-test('heartbeat-token: only clued_hbt_ tokens, under their own domain; a CI token is never one', async () => {
+// Task 293a092a: the heartbeat connection's token (whimwren_hbt_) has its own kind; neither kind accepts the other's prefix.
+test('heartbeat-token: only whimwren_hbt_ tokens, under their own domain; a CI token is never one', async () => {
   const { HEARTBEAT_TOKEN_DOMAIN, fingerprintHeartbeatToken } = await import('../tools/secret-fingerprint.mjs');
-  const hbt = 'clued_hbt_' + 'HeartbeatFixtureValue0123456789abcdefghijkl';
+  const hbt = 'whimwren_hbt_' + 'HeartbeatFixtureValue0123456789abcdefghijkl';
   assert.equal(fingerprintHeartbeatToken(hbt + '\r\n'), createHash('sha256').update(HEARTBEAT_TOKEN_DOMAIN + hbt).digest('hex'));
   assert.notEqual(HEARTBEAT_TOKEN_DOMAIN, CI_TOKEN_DOMAIN);
   assert.throws(() => fingerprintHeartbeatToken(token), { code: 'SECRET_FINGERPRINT_REFUSED' });

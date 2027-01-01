@@ -155,9 +155,10 @@ const RAW_EXEMPT_PREFIXES = [
   "apps/whimwren-cloud/supabase/migrations/", // history, never rewritten
   "apps/whimwren-cloud/supabase/ledger/",
   "apps/whimwren-cloud/supabase/production-schema/", // production catalog snapshot (role check constraint, migration-owned)
-  // B8-A1 已归档：这 3 棵树在 archive/ 下；artifacts/clued-two-level-snapshots 挪不动，留在原处照旧豁免。
+  // B8-A1 已归档：这 3 棵树在 archive/ 下；记忆发布的快照按原字节保存，正从 clued 目录挪到 whimwren 目录。
   "archive/artifacts/",
   "artifacts/clued-two-level-snapshots/",
+  "artifacts/whimwren-two-level-snapshots/",
   "archive/docs/execution-plans/",
   "archive/docs/clued-two-level-views/",
   "scripts/ci/fixtures/", // frozen profile snapshots
@@ -175,7 +176,7 @@ const RAW_EXEMPT_FILES = [
   "apps/whimwren-cloud/tests/work-claims-binding-roles-db.test.mjs",
   "apps/whimwren-cloud/tests/owner-grants-release-door-db.test.mjs",
   "scripts/ci/whimwren-release-door.test.mjs",
-  "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs", // frozen upgrader channel: still calls the door by its old name (the one shell B8 keeps) until the nodes reinstall
+  "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs", // the nodes' upgrader channel: names the door it consumes its grant through
 ];
 
 test("release door v1: no tracked file still names the retired token, switch, grant script or release-door role", () => {

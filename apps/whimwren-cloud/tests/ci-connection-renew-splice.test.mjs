@@ -31,7 +31,7 @@ const windows = path.join(repo, 'work/independent-ci-resident-v1/windows');
 const v2 = path.join(repo, 'work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows');
 const fleetTest = path.join(repo, 'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1');
 const contractFile = path.join(repo, 'apps/whimwren-cloud/worker/ci-connection-renew.contract.json');
-const pin = token => createHash('sha256').update('clued.independent-ci.ci-binding-pin/1\0' + token).digest('hex');
+const pin = token => createHash('sha256').update('whimwren.independent-ci.ci-binding-pin/1\0' + token).digest('hex');
 
 // ReinstallOnce as written in SwapBroker.cs, with each machine-bound piece replaced exactly once.
 function reinstallOnce(source) {

@@ -171,7 +171,7 @@ test('read retry: controllerPorts resets the budget on a write to /check-runs on
   const record = { config: { repository: REPO, scope: `project:${randomUUID()}`, supabaseUrl: 'https://example.invalid', publishableKey: 'sb_publishable_test' }, accepted: {}, ciTokenPinSha256: 'a'.repeat(64) };
   const s = scripted([502, 502, 502, 502, 502, 200, 502, 502, 502, 502, 502, 200]); const sleeps = [];
   const live = () => {}; live.deadlineAt = Date.now() + 3_600_000;
-  const ports = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live, log() {}, baseFetch: s.fn, readRetry: { sleep: async ms => { sleeps.push(ms); } } });
+  const ports = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live, log() {}, baseFetch: s.fn, readRetry: { sleep: async ms => { sleeps.push(ms); } } });
   await ports.fetchImpl('https://api.github.com/repos/x/y/pulls/1');
   assert.deepEqual(sleeps, [1000, 2000, 4000, 8000]);
   await ports.fetchImpl('https://api.github.com/repos/x/y/check-runs/9', { method: 'PATCH', body: '{}' }); // a withdrawal also ends the phase
@@ -183,7 +183,7 @@ test('read retry: controllerPorts resets the budget on a write to /check-runs on
 test('controllerPorts: every GitHub read of the controller is retried; its writes and the Native RPC are not', async () => {
   const record = { config: { repository: REPO, scope: `project:${randomUUID()}`, supabaseUrl: 'https://example.invalid', publishableKey: 'sb_publishable_test' }, accepted: {}, ciTokenPinSha256: 'a'.repeat(64) };
   const s = scripted([502, 503, 200, 502, 200, 502]); const logged = [], sleeps = [];
-  const ports = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log: (k, d) => logged.push([k, d]),
+  const ports = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log: (k, d) => logged.push([k, d]),
     baseFetch: s.fn, readRetry: { sleep: async ms => { sleeps.push(ms); } } });
   assert.equal((await ports.fetchImpl('https://api.github.com/repos/x/y/pulls/1')).status, 200);
   assert.deepEqual(sleeps, [1000, 2000]);
@@ -566,17 +566,17 @@ test('controllerPorts: the Native claim verification, the list actions and the h
   // through the controller's fetch: a cut native.current read is asked again; a publication_begin is sent once
   const record = { config: { repository: REPO, scope: `project:${randomUUID()}`, supabaseUrl: SUPA, publishableKey: 'sb_publishable_test' }, accepted: {}, ciTokenPinSha256: 'a'.repeat(64) };
   const s = scripted([netFault('ECONNRESET'), 502, 200]); const sleeps = [];
-  const ports = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log() {},
+  const ports = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log() {},
     baseFetch: s.fn, readRetry: { sleep: async ms => { sleeps.push(ms); } } });
   const logged = [];
-  const named = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log: (k) => logged.push(k),
+  const named = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log: (k) => logged.push(k),
     baseFetch: scripted([netFault('ECONNRESET'), 200]).fn, readRetry: { sleep: async () => {} } });
   assert.equal((await named.fetchImpl(VERIFY, { method: 'POST', body: rpcBody({ scope: record.config.scope, claim_id: 'c' }) })).status, 200);
   assert.deepEqual(logged, ['native_read_retry']);
   assert.equal((await ports.fetchImpl(VERIFY, { method: 'POST', body: rpcBody({ scope: record.config.scope, claim_id: 'c' }) })).status, 200);
   assert.deepEqual(sleeps, [1000, 2000]);
   const w = scripted([502]);
-  const writes = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log() {},
+  const writes = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log() {},
     baseFetch: w.fn, readRetry: { sleep: async () => {} } });
   assert.equal((await writes.fetchImpl(VERIFY, { method: 'POST', body: rpcBody({ action: 'publication_begin_independent', scope: record.config.scope }) })).status, 502);
   assert.equal(w.calls.length, 1, 'a Native write is sent once');
@@ -584,8 +584,8 @@ test('controllerPorts: the Native claim verification, the list actions and the h
 
 test('role probe: the holders read cut by the network is asked again inside the entry deadline', async () => {
   const record = { config: { repository: REPO, scope: `project:${randomUUID()}`, supabaseUrl: SUPA, publishableKey: 'sb_publishable_test' }, accepted: { node: { controllerSid: 'S-1-5-21-1' } } };
-  const token = 'clued_bnd_testtoken';
-  record.accepted.ciTokenPinSha256 = digest('clued.independent-ci.ci-binding-pin/1\0' + token);
+  const token = 'whimwren_bnd_testtoken';
+  record.accepted.ciTokenPinSha256 = digest('whimwren.independent-ci.ci-binding-pin/1\0' + token);
   // the third read answers definitely (the binding is not authorized): a reply, not a network fault
   const answered = new Response(JSON.stringify({ code: '42501', message: 'binding_not_authorized' }), { status: 401 });
   const s = scripted([netFault('ECONNRESET'), 503, answered]); const sleeps = [];

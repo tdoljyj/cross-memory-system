@@ -20,9 +20,9 @@ def blob(value, mode="100644"):
 
 
 def manifest():
-    return {"schema": "clued.components/1", "components": [
-        {"id": "skill.clued", "kind": "skill", "root": "skills/clued", "version": "1.0.13", "files": ["**/*"]},
-        {"id": "agent-contract", "kind": "contract", "root": "skills/clued/references", "files": ["agent-contract.md"], "version": "41"},
+    return {"schema": "whimwren.components/1", "components": [
+        {"id": "skill.whimwren", "kind": "skill", "root": "skills/whimwren", "version": "1.0.13", "files": ["**/*"]},
+        {"id": "agent-contract", "kind": "contract", "root": "skills/whimwren/references", "files": ["agent-contract.md"], "version": "41"},
         {"id": "mcp.server", "kind": "service", "version": "0.4.4"},
     ]}
 
@@ -30,7 +30,7 @@ def manifest():
 def legacy():
     source = blob("# Contract\n\nContract version: 41\n\n## Start\nRules.\n")
     return {checker.MANIFEST: blob(json.dumps(manifest())), checker.LEGACY: source, checker.COPY: source,
-            "skills/clued/SKILL.md": blob("Read agent-contract §1.6 through clued_agent_bootstrap.\n")}
+            "skills/whimwren/SKILL.md": blob("Read agent-contract §1.6 through whimwren_agent_bootstrap.\n")}
 
 
 def change_manifest(tree, change):
@@ -56,27 +56,11 @@ class PlacementTests(unittest.TestCase):
     def check(self, base, head, reader=None, floor=None):
         return checker.check_placement(base, head, read_production=reader, minimum_service_version=floor)
 
-    def test_real_pre_split_layout_passes(self):
-        tree = checker.git_tree(checker.ROOT, "7888979c7e6a7e467aaa062aa84934918a024722")
-        failures, notices = self.check(tree, tree)
-        self.assertEqual(failures, [])
-        self.assertTrue(any("pending-split" in notice for notice in notices))
-
-    def test_whimwren_rename_reads_a_base_with_the_old_identity(self):
-        # Whimwren rename (Task 489152fa): the base before the rename has the old schema and Skill id; the head the new.
-        base = split(legacy())
-        head = copy.deepcopy(base)
-        head["skills/whimwren/SKILL.md"] = head.pop("skills/clued/SKILL.md")
-
-        def rename(m):
-            m["schema"] = "whimwren.components/1"
-            m["components"][0].update(id="skill.whimwren", root="skills/whimwren")
-        change_manifest(head, rename)
-        self.assertEqual(checker.components(base)["skill.clued"]["root"], "skills/clued")
+    def test_only_the_whimwren_identity_is_accepted(self):
+        head = split(legacy())
         self.assertEqual(checker.components(head)["skill.whimwren"]["root"], "skills/whimwren")
-        self.assertEqual(self.check(base, head, lambda: production(legacy()))[0], [])
-        for broken in (lambda m: m["components"].append({"id": "skill.clued", "kind": "skill", "root": "skills/clued"}),
-                       lambda m: m["components"][0].update(root="skills/clued"),
+        for broken in (lambda m: m["components"][0].update(id="skill.other"),
+                       lambda m: m["components"][0].update(root="skills/other"),
                        lambda m: m.update(schema="other.components/1")):
             tree = copy.deepcopy(head)
             change_manifest(tree, broken)
@@ -114,8 +98,8 @@ class PlacementTests(unittest.TestCase):
     def test_other_skill_contract_files_and_markers_fail(self):
         for path, content in (
             ("skills/other/agent-contract.md", "text"),
-            ("integrations/other/skills/clued/agent-contract.md", "text"),
-            ("skills/clued/references/hidden.txt", "Contract version: 42\n"),
+            ("integrations/other/skills/whimwren/agent-contract.md", "text"),
+            ("skills/whimwren/references/hidden.txt", "Contract version: 42\n"),
             ("integrations/other/skills/a/reference.md", "Contract version: 42\n"),
         ):
             with self.subTest(path=path):
@@ -128,7 +112,7 @@ class PlacementTests(unittest.TestCase):
                       "`contract_version` 42", "contract (v42)", "v42 of the contract"):
             with self.subTest(value=value):
                 head = legacy()
-                head["skills/clued/references/engineering.md"] = blob(value)
+                head["skills/whimwren/references/engineering.md"] = blob(value)
                 self.assertTrue(any("rule 3" in failure for failure in self.check(legacy(), head)[0]))
 
     def test_exempt_forms_pass(self):
@@ -136,16 +120,16 @@ class PlacementTests(unittest.TestCase):
                       "metadata.version: 1.0.13", "contract_version and agent-contract", "contract's §1.6"):
             with self.subTest(value=value):
                 head = legacy()
-                head["skills/clued/references/engineering.md"] = blob(value)
+                head["skills/whimwren/references/engineering.md"] = blob(value)
                 self.assertEqual(self.check(legacy(), head)[0], [])
 
     def test_non_markdown_skill_reference_pin_fails(self):
         head = legacy()
-        head["skills/clued/references/version-policy.txt"] = blob("Use contract v42.")
+        head["skills/whimwren/references/version-policy.txt"] = blob("Use contract v42.")
         self.assertTrue(any("rule 3" in failure for failure in self.check(legacy(), head)[0]))
 
     def test_manifest_identity_cannot_enable_exemption(self):
-        for field, value in (("kind", "skill"), ("root", "skills/clued"), ("files", ["*.md"]),
+        for field, value in (("kind", "skill"), ("root", "skills/whimwren"), ("files", ["*.md"]),
                              ("files", ["agent-contract.md", "hidden.md"])):
             with self.subTest(field=field, value=value):
                 head = legacy()

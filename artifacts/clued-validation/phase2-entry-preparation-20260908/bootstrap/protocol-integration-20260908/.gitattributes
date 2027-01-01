@@ -1,2 +1,0 @@
-# Retain exact integration observation bytes, including host-produced CRLF.
-* -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

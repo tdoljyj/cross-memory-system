@@ -130,7 +130,7 @@ export function createGoogleDriveNativeCreateEffect({
     const textMime = textCreateMimeType(name);
     const metadata = { id, name, parents: [before.destination_parent_id],
       mimeType: directory ? "application/vnd.google-apps.folder" : ref ? ref.mime_type : textMime,
-      appProperties: { clued_intent_id: started.intent_id, clued_request_sha256: requestHash } };
+      appProperties: { whimwren_intent_id: started.intent_id, whimwren_request_sha256: requestHash } };
     const attempt = Object.freeze({ contract: "whimwren.resource-center-provider-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, provider_file_id: id,
       destination_path: bound.destination_path, parent_id: before.destination_parent_id,
@@ -149,7 +149,7 @@ export function createGoogleDriveNativeCreateEffect({
       // so the redirect guard stays intact). The session URI lives only in this closure; it is
       // never persisted, logged or returned. A lost reply on either request is an unknown
       // outcome: the Host marks the journal uncertain and recovery only reads (by the
-      // generated ID and appProperties.clued_intent_id); nothing here retries or re-uploads.
+      // generated ID and appProperties.whimwren_intent_id); nothing here retries or re-uploads.
       const session = await request(`${UPLOAD}?uploadType=resumable&fields=${FIELDS}`, { method: "POST",
         headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": ref.mime_type,
           "x-upload-content-length": String(ref.size) }, body: JSON.stringify(metadata) }, admission.expires_at_ms, { raw: true });

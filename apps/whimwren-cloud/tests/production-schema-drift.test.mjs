@@ -491,7 +491,7 @@ test('migration-verify blocks an undeclared breaking pending migration and passe
   assert.ok(lines.some((line) => line.includes('20261101000000_pending.sql') && line.includes('drop column expires_at') && line.includes('previous Worker')), lines.join('\n'));
   const judged = (repo, base) => pendingBreakingFindings(productionChain({ applied: snapshotFor(repo).applied, ...repo }).pending
     .filter((step) => !base.has(step.file.slice('migrations/'.length))));
-  const declared = withPending('-- clued-release: breaking Worker 41 no longer reads expires_at' + String.fromCharCode(10) + drop);
+  const declared = withPending('-- whimwren-release: breaking Worker 41 no longer reads expires_at' + String.fromCharCode(10) + drop);
   assert.deepEqual(judged(declared, baseFiles), []);
   const additive = withPending('alter table public.whimwren_agent_bindings add column note text;' + String.fromCharCode(10));
   assert.deepEqual(judged(additive, baseFiles), []);

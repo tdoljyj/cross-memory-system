@@ -29,7 +29,7 @@ function Use-FixtureClock([string]$source) {
 
 function Read-CiPrivateBytes([string]$file, [string]$sid) {
   if ($sid -cne $ControllerSid) { throw 'FIXTURE_CONTROLLER_SID' }
-  if ($file -ceq $TokenFile) { return ,$U8.GetBytes('clued_bnd_reinstall_fixture_only') }
+  if ($file -ceq $TokenFile) { return ,$U8.GetBytes('whimwren_bnd_reinstall_fixture_only') }
   if ($file -ceq $RecordFile) { return ,[IO.File]::ReadAllBytes($file) }
   throw 'FIXTURE_UNEXPECTED_PRIVATE_PATH'
 }
@@ -40,7 +40,7 @@ function Invoke-RestMethod($Uri, $Method, $ContentType, $MaximumRedirection, $Ti
   $expected = if ($script:AfterLinuxB) { $candidateInstallation } else { $installation }
   if ($Uri -cne ($expected.supabaseUrl + '/rest/v1/rpc/whimwren_ci_connection_self_v1') -or $Method -cne 'Post' -or
       $MaximumRedirection -ne 0 -or $TimeoutSec -ne 15 -or $Headers.apikey -cne $expected.publishableKey -or
-      $request.p_input.scope -cne $expected.scope -or $request.p_token_hash -cne (Sha256Text 'clued_bnd_reinstall_fixture_only') -or
+      $request.p_input.scope -cne $expected.scope -or $request.p_token_hash -cne (Sha256Text 'whimwren_bnd_reinstall_fixture_only') -or
       @($request.PSObject.Properties.Name).Count -ne 2 -or @($request.p_input.PSObject.Properties.Name).Count -ne 1) {
     $script:BadRequests++
     throw 'FIXTURE_SERVER_REQUEST_CHANGED'
@@ -450,7 +450,7 @@ switch -CaseSensitive ($Scenario) {
     $reportFile = Join-Path $Out 'ci-connection-after-install.json'
     foreach ($file in @($CiReinstallProof, $CiReinstallApplyProof, $reportFile)) {
       $body = [IO.File]::ReadAllText($file)
-      foreach ($secret in @('clued_bnd_reinstall_fixture_only', (Sha256Text 'clued_bnd_reinstall_fixture_only'), 'p_token_hash', 'identity_fingerprint')) {
+      foreach ($secret in @('whimwren_bnd_reinstall_fixture_only', (Sha256Text 'whimwren_bnd_reinstall_fixture_only'), 'p_token_hash', 'identity_fingerprint')) {
         if ($body.Contains($secret)) { throw 'FIXTURE_CREDENTIAL_MATERIAL_IN_EVIDENCE' }
       }
     }

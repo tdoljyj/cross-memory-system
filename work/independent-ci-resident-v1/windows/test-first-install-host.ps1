@@ -168,7 +168,7 @@ Yes ($main -match "'--exec'" -or $text -match "'--exec'") 'wsl:exec-not-the-shel
 Yes ($main -match '\$RegistrarSha256' -and $text -notmatch '(?im)^\s*\$(?:script:)?RegistrarSha256\s*=') 'l2:registrar-pin-from-the-archive'
 
 # ---- token fingerprints: the same as tools/secret-fingerprint.mjs (synthetic tokens of each shape, not credentials)
-$ciTok = 'clued_bnd_' + ('Ab9_-' * 6); $hbTok = 'clued_hbt_' + ('x' * 43)
+$ciTok = 'whimwren_bnd_' + ('Ab9_-' * 6); $hbTok = 'whimwren_hbt_' + ('x' * 43)
 $fpMod = ([Uri](Join-Path $res 'tools\secret-fingerprint.mjs')).AbsoluteUri
 $want = & $Node --input-type=module -e ("import { fingerprintCiToken, fingerprintHeartbeatToken } from '" + $fpMod + "'; console.log(fingerprintCiToken(process.argv[1]) + ' ' + fingerprintHeartbeatToken(process.argv[2]))") $ciTok $hbTok | Out-String
 $w2 = $want.Trim().Split(' ')

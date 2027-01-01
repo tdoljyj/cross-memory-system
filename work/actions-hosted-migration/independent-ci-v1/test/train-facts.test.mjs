@@ -54,13 +54,13 @@ test('holders: Task and complete validated PR projection are authoritative; lega
 
 test('holders: one read-only POST with the token hash, the scope and the repository; a transport failure is unreadable', async () => {
   const seen = [];
-  const port = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co/', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'clued_bnd_secret',
+  const port = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co/', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'whimwren_bnd_secret',
     fetchImpl: async (url, opts) => { seen.push({ url, body: JSON.parse(opts.body), method: opts.method }); return { status: 200, json: async () => ({ status: 'ok', repository: REPO, holders: [] }) }; } });
   assert.deepEqual(await port.holders(), { onDuty: true, holders: [] });
   assert.equal(seen[0].url, `https://x.supabase.co/rest/v1/rpc/${HOLDERS_RPC}`);
   assert.deepEqual([seen[0].method, seen[0].body.p_input], ['POST', { scope: 'project:p', repository: REPO }]);
   assert.match(seen[0].body.p_token_hash, /^[0-9a-f]{64}$/);
-  assert.ok(!JSON.stringify(seen).includes('clued_bnd_secret'), 'the token itself never leaves the process');
+  assert.ok(!JSON.stringify(seen).includes('whimwren_bnd_secret'), 'the token itself never leaves the process');
   const down = createMergeSlotNative({ config: { supabaseUrl: 'https://x', publishableKey: 'pk', scope: 's', repository: REPO }, nativeToken: 't', fetchImpl: async () => { throw new Error('ECONNRESET'); } });
   await assert.rejects(down.holders(), e => e.code === 'MERGE_SLOT_HOLDERS_UNREADABLE');
 });
@@ -258,7 +258,7 @@ test('wiring: the real GitHub and Whimwren ports, a fetch that refuses every wri
     throw new Error(`unexpected ${where}`);
   };
   const github = createGitHubChecksPort({ repository: REPO, repositoryId: 41, appId: 77, installationId: 99, includeModeRead: true, privateKeyProvider: async () => privateKey, fetchImpl, clock: () => now });
-  const native = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'clued_bnd_secret', fetchImpl });
+  const native = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'whimwren_bnd_secret', fetchImpl });
   const f = await readTrainFacts({ job, github, native, ledger: null, clock: () => now });
   assert.deepEqual([f.onDuty, f.front.pr, f.front.headSha, f.mainSha, f.wouldDo], [true, 910, H, T, 'OPEN_FRONT_BATCH']);
   assert.ok(seen.every(w => w.startsWith('GET ') || w === 'POST api.github.com/app/installations/99/access_tokens' || w === `POST x.supabase.co/rest/v1/rpc/${HOLDERS_RPC}`), seen.join('\n'));

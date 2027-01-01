@@ -81,7 +81,7 @@ export async function testStorageClientCapability(t, admin, server, user, decisi
     return { input, result, binding: b, ...(await row(lineage, result.committed_versions[lineage])) };
   };
   const qualificationInput = async (registration, version = 0) => ({ action: "qualify", ...common(await evidence(JSON.stringify({
-    contract: "isolated-client-qualification/1", lineage_id: registration.lineage_id, protocol: "clued.storage-agent/1", result: "PASS" }))),
+    contract: "isolated-client-qualification/1", lineage_id: registration.lineage_id, protocol: "whimwren.storage-agent/1", result: "PASS" }))),
     lineage_id: registration.lineage_id, registration_generation: Number(registration.generation),
     expected_metadata_digest: registration.metadata_digest, expected_source_digest: registration.source_metadata_digest,
     expected_capability_version: version });
