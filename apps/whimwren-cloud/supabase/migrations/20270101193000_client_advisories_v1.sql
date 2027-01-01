@@ -76,7 +76,7 @@ alter table whimwren_private.client_component_releases_v1 enable row level secur
 revoke all on whimwren_private.client_installations_v1,
   whimwren_private.client_advisories_v1,
   whimwren_private.client_component_releases_v1
-  from public,anon,authenticated,service_role,clued_worker_gateway;
+  from public,anon,authenticated,service_role;
 do $acl$ begin
   if exists(select 1 from pg_catalog.pg_roles where rolname='whimwren_worker_gateway') then
     revoke all on whimwren_private.client_installations_v1,
@@ -430,10 +430,6 @@ revoke all on function public.whimwren_client_advisories_sync_v1(text,jsonb),
   public.whimwren_client_advisory_notify_due_v1(text,jsonb),
   public.whimwren_client_advisory_notify_report_v1(text,jsonb)
   from public,anon,authenticated,service_role;
-grant execute on function public.whimwren_client_advisories_sync_v1(text,jsonb),
-  public.whimwren_client_advisory_notify_due_v1(text,jsonb),
-  public.whimwren_client_advisory_notify_report_v1(text,jsonb)
-  to clued_worker_gateway;
 do $grant$ begin
   if exists(select 1 from pg_catalog.pg_roles where rolname='whimwren_worker_gateway') then
     grant execute on function public.whimwren_client_advisories_sync_v1(text,jsonb),
@@ -443,7 +439,7 @@ do $grant$ begin
   end if;
 end $grant$;
 revoke all on function public.whimwren_client_advisories_owner_v1(jsonb)
-  from public,anon,authenticated,service_role,clued_worker_gateway;
+  from public,anon,authenticated,service_role;
 do $grant$ begin
   if exists(select 1 from pg_catalog.pg_roles where rolname='whimwren_worker_gateway') then
     revoke all on function public.whimwren_client_advisories_owner_v1(jsonb)
