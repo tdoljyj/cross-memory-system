@@ -31,11 +31,18 @@ returns boolean language sql stable set search_path='' as $$
     )
 $$;
 
--- Deleting a session clears the reference on its events and checkpoints; without these every delete scans both tables.
-create index if not exists whimwren_context_events_session_idx
-  on public.whimwren_context_events (session_id) where session_id is not null;
-create index if not exists whimwren_context_checkpoints_session_idx
-  on public.whimwren_context_checkpoints (session_id) where session_id is not null;
+-- Events and checkpoints keep the id of a deleted session. With the former "on delete set null" references, deleting
+-- a session would rewrite them, and legacy events are listed only while session_id is set.
+do $refs$
+declare v record;
+begin
+  for v in select c.conrelid::regclass as tbl, c.conname from pg_catalog.pg_constraint c
+     where c.contype = 'f' and c.confrelid = 'public.whimwren_continuity_sessions'::regclass
+       and c.conrelid in ('public.whimwren_context_events'::regclass, 'public.whimwren_context_checkpoints'::regclass)
+  loop
+    execute pg_catalog.format('alter table %s drop constraint %I', v.tbl, v.conname);
+  end loop;
+end $refs$;
 
 create or replace function whimwren_private.retention_rule_expired_sessions_v1(p_at timestamptz)
 returns integer language sql set search_path='' as $$
@@ -50,19 +57,3 @@ $$;
 
 revoke all on function whimwren_private.retention_rule_expired_sessions_v1(timestamptz)
   from public, anon, authenticated, service_role;
-
--- Stock: run both rules now, until nothing is left or the time runs out. Neither may hold up the release.
-do $stock$
-declare v_rule text; v_count integer; v_round integer;
-begin
-  foreach v_rule in array array['retention_rule_expired_sessions_v1','retention_rule_audit_receipts_v1'] loop
-    begin
-      for v_round in 1..20 loop
-        execute pg_catalog.format('select whimwren_private.%I($1)', v_rule) into v_count using clock_timestamp();
-        exit when v_count = 0;
-      end loop;
-    exception when query_canceled or others then
-      raise warning 'retention stock not cleared by %: % %', v_rule, sqlstate, sqlerrm;
-    end;
-  end loop;
-end $stock$;

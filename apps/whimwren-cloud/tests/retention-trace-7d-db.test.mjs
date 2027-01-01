@@ -77,25 +77,24 @@ test('retention: machine trace receipts and expired sessions are kept 7 days', {
       values($1,'global',$2,$3,'note','{"marker":"retention"}') returning id`, [owner, due, binding])).id;
     await admin.query('set session_replication_role=origin');
 
-    // The release workflow's migrate mode clears the stock once.
     await migrate(admin, await fs.readFile(path.join(migrations, SEVEN_DAY_MIGRATION), 'utf8'));
 
-    await t.test('the release clears what is older than 7 days and keeps the rest', async () => {
+    await t.test('the release itself deletes nothing', async () => {
+      for (const id of [due, expiredNeverEnded, recent, active]) assert.equal(await count('whimwren_continuity_sessions', id), 1);
+      for (const id of [oldTrace, oldTrain, recentTrace, evidence]) assert.equal(await count('whimwren_audit_receipts', id), 1);
+    });
+
+    await t.test('the daily sweep clears what is older than 7 days and keeps the rest', async () => {
+      const result = (await one('select whimwren_private.retention_sweep_v1(clock_timestamp()) v')).v;
+      assert.equal(result.retention_rule_expired_sessions_v1, 2, JSON.stringify(result));
       for (const id of [due, expiredNeverEnded]) assert.equal(await count('whimwren_continuity_sessions', id), 0);
       for (const id of [recent, active]) assert.equal(await count('whimwren_continuity_sessions', id), 1);
       for (const id of [oldTrace, oldTrain]) assert.equal(await count('whimwren_audit_receipts', id), 0);
       for (const id of [recentTrace, evidence]) assert.equal(await count('whimwren_audit_receipts', id), 1);
     });
 
-    await t.test('the event of a deleted session stays, without the session reference', async () => {
-      assert.deepEqual(await one('select session_id from public.whimwren_context_events where id=$1', [event]), { session_id: null });
-    });
-
-    await t.test('the daily sweep runs the session rule and reports it', async () => {
-      const later = await session(8, 8);
-      const result = (await one('select whimwren_private.retention_sweep_v1(clock_timestamp()) v')).v;
-      assert.equal(result.retention_rule_expired_sessions_v1, 1, JSON.stringify(result));
-      assert.equal(await count('whimwren_continuity_sessions', later), 0);
+    await t.test('the event of a deleted session is unchanged', async () => {
+      assert.deepEqual(await one('select session_id from public.whimwren_context_events where id=$1', [event]), { session_id: due });
     });
 
     await t.test('a young trace receipt still cannot be deleted by hand', async () => {
