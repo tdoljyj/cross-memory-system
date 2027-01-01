@@ -10,12 +10,12 @@ import { detectResourceCenterBoundaryViolations, evaluateResourceCenterMutation 
 const profile = {
   managed_root: "G:/我的云端硬盘/Whimwren_资料中心",
   allowed_root_children: [
-    "00_从这里开始",
+    "Start-Here",
     "10_E_工程与平台",
     "20_P_产品与体验",
     "30_R_基础研究",
     "40_B_商业与增长",
-    "90_待归类",
+    "Inbox",
   ],
 };
 
@@ -115,7 +115,7 @@ test("normal track to topic organization is admitted", () => {
   const result = check({
     operation: "move",
     artifact_role: "whimwren_resource",
-    source_path: "G:/我的云端硬盘/Whimwren_资料中心/90_待归类/a.md",
+    source_path: "G:/我的云端硬盘/Whimwren_资料中心/Inbox/a.md",
     destination_path: "G:/我的云端硬盘/Whimwren_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.status, "allow");
@@ -619,7 +619,7 @@ test("guarded Host wrapper consumes one exact admission and freezes effect input
   const mutation = {
     operation: "move",
     artifact_role: "whimwren_resource",
-    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/90_\u5f85\u5f52\u7c7b/a.md",
+    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/Inbox/a.md",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   };
   const result = await adapter.guardedMutation(mutation);
@@ -882,13 +882,11 @@ test("a file written into an existing status-named folder is allowed; a new stat
   }
 });
 
-// Whimwren rename B8-T: a resource center set up before the rename keeps its old-name navigation entry (folders and
-// files of existing users are never renamed), and one set up after names it Whimwren_资料中心使用前必读.md. Both exact
-// names stay the one maintainable slot under 00_从这里开始 (adopt/replace only); every other name, operation or
-// directory there is still refused.
-test("navigation entry: the old-name and the new-name guide file are both the maintainable slot", () => {
-  const nav = `${profile.managed_root}/00_从这里开始`;
-  for (const name of ["Clued_资料中心使用前必读.md", "Whimwren_资料中心使用前必读.md"]) {
+// Whimwren_资料中心使用前必读.md is the one maintainable slot under Start-Here (adopt/replace only); every other name
+// (the pre-rename one included), operation or directory there is refused.
+test("navigation entry: only the Whimwren guide file is the maintainable slot", () => {
+  const nav = `${profile.managed_root}/Start-Here`;
+  for (const name of ["Whimwren_资料中心使用前必读.md"]) {
     const entry = `${nav}/${name}`;
     const adopt = check({ operation: "adopt", artifact_role: "whimwren_resource", target_kind: "file", source_path: entry });
     assert.equal(adopt.status, "allow", JSON.stringify({ name, adopt }));
@@ -905,7 +903,7 @@ test("navigation entry: the old-name and the new-name guide file are both the ma
       assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ name, request }));
     }
   }
-  for (const name of ["whimwren_资料中心使用前必读.md", "Whimwren_资料中心使用前必读_v2.md", "Kooyumi_资料中心使用前必读.md",
+  for (const name of ["Clued_资料中心使用前必读.md", "whimwren_资料中心使用前必读.md", "Whimwren_资料中心使用前必读_v2.md", "Kooyumi_资料中心使用前必读.md",
     "Whimwren_资料中心使用前必读.md.bak"]) {
     for (const request of [
       { operation: "adopt", source_path: `${nav}/${name}` },

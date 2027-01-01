@@ -164,7 +164,7 @@ test("layout input is frozen and rejects external, missing-parent, duplicate, co
   const good=fixture(),probe=createGoogleDriveDirectoryProbe(good.config);
   good.config.trusted_layout.directories[1].path="/outside";assert.equal((await probe()).status,"metadata_observed");
   for(const mutate of [d=>d.directories[2].path="/outside",d=>d.directories.splice(1,1),
-    d=>d.directories[2].provider_file_id="root",d=>d.allowed_root_children.push("00_从这里开始"),
+    d=>d.directories[2].provider_file_id="root",d=>d.allowed_root_children.push("Start-Here"),
     d=>d.directories[1].token="injected"]) {
     const f=fixture();mutate(f.config.trusted_layout);assert.throws(()=>createGoogleDriveDirectoryProbe(f.config),/LAYOUT_INVALID/);
   }

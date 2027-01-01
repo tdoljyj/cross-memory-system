@@ -6,16 +6,15 @@ Canonical decision, a grant or proof that a production update completed.
 
 ## Reserved target
 
-`00_从这里开始/Whimwren_资料中心使用前必读.md`, relative to the authenticated
+`Start-Here/Whimwren_资料中心使用前必读.md`, relative to the authenticated
 connection's managed root, is the single existing live navigation projection.
-A root set up before the rename keeps its existing
-`00_从这里开始/Clued_资料中心使用前必读.md`; the policy accepts either name as that entry.
+The reserved folder was named `00_从这里开始` until `20270101060000`; no other name is accepted.
 Its stable filename is a layout rule, not an account or provider identifier.
 It points to authoritative material and cannot itself replace Canonical truth.
 
 The shared mutation policy permits only `target_kind=file` with `adopt` or
 `replace` at that exact two-segment path. It does not create an entry, initialize
-a directory, register a root or turn `00_从这里开始` into a track. Existing profile,
+a directory, register a root or turn `Start-Here` into a track. Existing profile,
 onboarding, directory qualification and allowed track lists stay unchanged.
 
 Every other operation involving that directory is refused with

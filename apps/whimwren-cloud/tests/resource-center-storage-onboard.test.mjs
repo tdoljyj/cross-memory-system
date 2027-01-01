@@ -184,7 +184,7 @@ test("master onboarding requests the full scope under its own disclosure and ret
   assert.equal(disclosure_version, "whimwren.storage-onboard-disclosure/3");
   assert.equal(flow.stored.disclosure_text, renderVersionedOnboardDisclosure(choice));
   // The fixture's root keeps an old-style name; apart from the name the Owner chose, the text never says Whimwren.
-  assert.doesNotMatch(flow.stored.disclosure_text.replaceAll("Clued_资料中心", ""), /Clued/);
+  assert.doesNotMatch(flow.stored.disclosure_text, /Clued/);
   assert.match(flow.stored.disclosure_text, /^点击“确认并连接 Google Drive”即表示你确认：Whimwren 使用你/);
   assert.match(flow.stored.disclosure_text, /Whimwren 服务端将操作限制在这个目录内/);
   assert.equal(flow.stored.disclosure_sha256, sha(flow.stored.disclosure_text));

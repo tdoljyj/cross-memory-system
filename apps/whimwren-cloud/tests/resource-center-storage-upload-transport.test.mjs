@@ -19,7 +19,7 @@ const tokenHash = createHash("sha256").update(token).digest("hex");
 const issuer = "synthetic-fixed-issuer-".repeat(3);
 const issuerHash = createHash("sha256").update(issuer).digest("hex");
 const CONNECTION = "20000000-0000-4000-8000-000000000031", OWNER = "30000000-0000-4000-8000-000000000031", BINDING = "40000000-0000-4000-8000-000000000031";
-const ROOT = "G:/My Drive/Clued_资料中心/20_P_产品与体验";
+const ROOT = "G:/My Drive/Whimwren_资料中心/20_P_产品与体验";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const baseEnv = () => ({ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true",
   WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_BINARY_V1: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
@@ -223,16 +223,16 @@ test("upload_begin refuses types before any RPC and maps gate refusals to fixed 
 
 test("upload_begin takes a root-relative path, returns the full path the database stored, and refuses bad paths with fixed codes", async () => withDatabase(async db => {
   const env = baseEnv(); put.env = env;
-  database.root = "G:/我的云端硬盘/Clued_资料中心";
+  database.root = "G:/我的云端硬盘/Whimwren_资料中心";
   const bytes = pngBytes(4096);
-  const started = await begin(env, bytes, { destination_path: "90_待归类/照片.png" });
+  const started = await begin(env, bytes, { destination_path: "Inbox/照片.png" });
   assert.equal(started.isError, false, JSON.stringify(started));
-  assert.equal(db.calls[0].body.p_input.destination_path, "90_待归类/照片.png", "the Worker sends the path as given");
-  assert.equal(started.structuredContent.destination_path, database.root + "/90_待归类/照片.png");
+  assert.equal(db.calls[0].body.p_input.destination_path, "Inbox/照片.png", "the Worker sends the path as given");
+  assert.equal(started.structuredContent.destination_path, database.root + "/Inbox/照片.png");
   assert.equal((await put(started.structuredContent, bytes)).status, 200);
   // Syntax refusals before any RPC.
   const calls = db.calls.length;
-  for (const bad of ["90_待归类/../照片.png", "./照片.png", "90_待归类//照片.png", "a\\照片.png"]) {
+  for (const bad of ["Inbox/../照片.png", "./照片.png", "Inbox//照片.png", "a\\照片.png"]) {
     const refused = await begin(env, bytes, { destination_path: bad });
     assert.equal(refused.isError, true, bad); assert.equal(refused.structuredContent.error, "storage_path_invalid", bad);
   }
@@ -244,7 +244,7 @@ test("upload_begin takes a root-relative path, returns the full path the databas
   assert.equal(JSON.stringify(outside).includes("Users"), false);
   // A stored path naming another target is never accepted.
   database.pathRefusal = null; database.wrongPath = true;
-  assert.equal((await begin(env, bytes, { destination_path: "90_待归类/照片2.png" })).structuredContent.error, "storage_upload_unavailable");
+  assert.equal((await begin(env, bytes, { destination_path: "Inbox/照片2.png" })).structuredContent.error, "storage_upload_unavailable");
 }));
 
 test("missing R2 binding or keys fail closed", async () => withDatabase(async db => {

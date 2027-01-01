@@ -73,8 +73,8 @@ test("onboarding closed or outside the allowlist shows a fixed message and no co
 
 test("default new root: pre-ticked options, the exact Worker disclosure, one begin and a Google redirect", async () => {
   const f = fixture(); await f.settle(); f.respond(0, config()); await f.settle();
-  // A new onboarding proposes Whimwren_资料中心 (existing roots keep their names and are found by root_folder_id).
-  const choice = { root: { mode: "new", name: "Whimwren_资料中心" }, tracks: ["资料", "项目", "归档"], normal_use: true, default_refresh: true };
+  // A new onboarding proposes Whimwren Library (existing roots keep their names and are found by root_folder_id).
+  const choice = { root: { mode: "new", name: "Whimwren Library" }, tracks: ["资料", "项目", "归档"], normal_use: true, default_refresh: true };
   assert.ok(f.text().includes(disclosure.renderOnboardDisclosure(choice)), "the page shows the text the Worker binds");
   assert.match(f.text(),/连接后开启全部 Agent 文件操作（默认）/);assert.match(f.text(),/完整授权后，总开关默认全开/);
   assert.match(f.text(),/查看、修改、创建和删除你 Google 云端硬盘中的所有文件/);
@@ -147,7 +147,7 @@ test("Picker token: a scope superset is discarded with no revoke and no Picker; 
 });
 
 test("failed attempts list their orphans; retry resumes without a new consent", async () => {
-  const attempt = { onboard_attempt_id: "11111111-1111-4111-8111-111111111111", state: "failed", root: { name: "Whimwren_资料中心" },
+  const attempt = { onboard_attempt_id: "11111111-1111-4111-8111-111111111111", state: "failed", root: { name: "Whimwren Library" },
     failure_code: "activation_unconfirmed", orphans: [{ role: "root", provider_file_id: "r" }, { role: "track:资料", provider_file_id: "t" }],
     expires_at: "2099-01-01T00:00:00Z", retryable: true };
   // No retry when the server says resume cannot succeed (credential dropped, or another run holds the attempt).
@@ -161,7 +161,7 @@ test("failed attempts list their orphans; retry resumes without a new consent", 
   assert.equal(f.calls[1].url, "/v1/storage/onboard/resume");
   assert.deepEqual(JSON.parse(f.calls[1].init.body), { onboard_attempt_id: attempt.onboard_attempt_id });
   f.respond(1, { status: "completed", receipt_id: "r-1" }); await f.settle();
-  assert.match(f.text(), /已连接「Whimwren_资料中心」/);
+  assert.match(f.text(), /已连接「Whimwren Library」/);
   // Unticking refresh says what happens.
   const g = fixture(); await g.settle(); g.respond(0, config({ refresh_available: false })); await g.settle();
   assert.match(g.text(), /连接约 1 小时后读写都不可用/);

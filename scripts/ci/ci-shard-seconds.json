@@ -362,6 +362,7 @@
   "apps/whimwren-cloud/tests/storage-google-redirect-cutover.test.mjs": 7,
   "apps/whimwren-cloud/tests/storage-legacy-create-registration-db.test.mjs": 20,
   "apps/whimwren-cloud/tests/storage-legacy-directory-recovery-db.test.mjs": 17,
+  "apps/whimwren-cloud/tests/storage-library-names-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/storage-master-control-db.test.mjs": 5,
   "apps/whimwren-cloud/tests/storage-native-recovery.test.mjs": 40,
   "apps/whimwren-cloud/tests/storage-oauth-cutover-route.test.mjs": 1,
