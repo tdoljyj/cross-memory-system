@@ -2,7 +2,8 @@
 // statement_timeout. Restore is a single RPC, so it is one transaction: a
 // statement timeout rolls back every write it made (context stream, earlier
 // session, new session row, audit receipt) and it has no effect outside the
-// database. Running it once more is therefore safe. Nothing else is retried.
+// database. Running it again is therefore safe, and it is sent again at most
+// twice. Nothing else is retried.
 
 // Only this exact PostgREST answer proves the transaction rolled back. A lost
 // response or an AbortError does not.
@@ -14,26 +15,32 @@ export function isStatementTimeout(error: unknown): boolean {
     error.message === "canceling statement due to statement timeout";
 }
 
-// The log lines are the acceptance count: first timeouts and the ones that
-// still failed after the retry. No token, input or message is logged.
+// The log lines are the acceptance count. There is one "retrying" line per send
+// that is repeated, and each request that had a first timeout ends with exactly
+// one "recovered" or "failed" line. No token, input or message is logged.
 function report(operation: string, outcome: "retrying" | "recovered" | "failed") {
   console.warn(JSON.stringify({ event: "statement_timeout_retry", operation, outcome }));
 }
 
-export async function retryOnceOnStatementTimeout<T>(operation: string, run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    if (!isStatementTimeout(error)) throw error;
-    report(operation, "retrying");
-  }
-  try {
-    const result = await run();
-    report(operation, "recovered");
-    return result;
-  } catch (error) {
-    // Any failure of the second attempt leaves the caller without a result.
-    report(operation, "failed");
-    throw error;
+const MAX_RETRIES = 2;
+
+export async function retryOnStatementTimeout<T>(operation: string, run: () => Promise<T>): Promise<T> {
+  for (let retries = 0; ; retries++) {
+    try {
+      const result = await run();
+      if (retries > 0) report(operation, "recovered");
+      return result;
+    } catch (error) {
+      if (retries < MAX_RETRIES && isStatementTimeout(error)) {
+        report(operation, "retrying");
+        continue;
+      }
+      // Any failure of a repeated send leaves the caller without a result.
+      if (retries > 0) report(operation, "failed");
+      throw error;
+    }
   }
 }
+
+// The name continuity.ts imports.
+export const retryOnceOnStatementTimeout = retryOnStatementTimeout;
