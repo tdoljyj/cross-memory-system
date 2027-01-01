@@ -1,7 +1,7 @@
 // Whimwren rename B8, the callers of the dropped old names: on the full migration chain (B8 included) every piece of
 // SQL the release and maintenance scripts generate runs as it is, the upgrader's grant-client still passes the Grant
-// door, now by its one name, and the execution_current read answers under the new name. The same
-// database holds no old schema, no old view and no old function.
+// door, now by its new name, and the execution_current read answers under the new name. The same database holds no old
+// schema, no old view and one old function: the door's alias, which the sealed node package before this one still calls.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -29,11 +29,11 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
   const { admin } = f;
   const one = async (text, values) => (await admin.query(text, values)).rows[0];
 
-  await t.test('no old schema, no old view, and no old function', async () => {
+  await t.test('no old schema, no old view, and one old function: the Grant door alias', async () => {
     assert.deepEqual((await admin.query(`select nspname from pg_namespace
       where nspname in ('clued_private', 'clued_watchdog', 'clued_storage_source')`)).rows, []);
     assert.deepEqual((await admin.query(`select oid::regprocedure::text f from pg_proc where proname like 'clued\\_%'`)).rows
-      .map((r) => r.f), []);
+      .map((r) => r.f), ['clued_owner_grant_door_consume_v1(text,jsonb)']);
     assert.equal((await one(`select count(*)::int n from pg_class where relkind in ('v', 'm') and relname like 'clued\\_%'`)).n, 0);
   });
 
