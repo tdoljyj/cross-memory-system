@@ -30,7 +30,7 @@ async function migrate(client, text) {
   }
 }
 
-test('retention: machine trace receipts and expired sessions are kept 7 days', { timeout: 600000 }, async t => {
+test('retention: machine trace receipts and expired sessions are kept 7 days', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-retention-7d-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -95,6 +95,16 @@ test('retention: machine trace receipts and expired sessions are kept 7 days', {
 
     await t.test('the event of a deleted session is unchanged', async () => {
       assert.deepEqual(await one('select session_id from public.whimwren_context_events where id=$1', [event]), { session_id: due });
+    });
+
+    await t.test('no reference to sessions is left on events or checkpoints, and the rollback restores both', async () => {
+      const refs = async () => (await one(`select count(*)::int n from pg_constraint where contype='f'
+        and confrelid='public.whimwren_continuity_sessions'::regclass and conrelid in
+        ('public.whimwren_context_events'::regclass,'public.whimwren_context_checkpoints'::regclass)`)).n;
+      assert.equal(await refs(), 0);
+      await migrate(admin, await fs.readFile(path.join(root, '../..', 'docs/maintenance/rollback',
+        SEVEN_DAY_MIGRATION.replace(/\.sql$/, '.rollback.sql')), 'utf8'));
+      assert.equal(await refs(), 2);
     });
 
     await t.test('a young trace receipt still cannot be deleted by hand', async () => {
