@@ -215,7 +215,13 @@ export async function testAccountPolicy(t, admin, server, user, decision) {
       const before=await counters();
       for(const action of ["delete","replace","move","rename","write","create","*","",null])
         await assert.rejects(evaluate(bindingA,rootA,action),/storage_policy_denied/);
-      await assert.rejects(evaluate(contextOnly,rootA),/storage_policy_denied/);
+      // Decision 07e3dff5: an authorized client of the account needs no registration, under the same fixed actions.
+      const unregistered=await evaluate(contextOnly,rootA);
+      assert.deepEqual([unregistered.binding_id,unregistered.owner_id,unregistered.registration_generation,unregistered.capability_id],
+        [contextOnly.binding,user,0,null]);
+      assert.deepEqual(unregistered.actions.slice().sort(),ACTIONS);
+      for(const action of ["delete","replace","move","rename","write","create","*","",null,"modify","overwrite","destructive"])
+        await assert.rejects(evaluate(contextOnly,rootA,action),/storage_policy_denied/);
       await assert.rejects(evaluate({...bindingA,token:hash("unknown")},rootA),/storage_policy_denied/);
       await assert.rejects(evaluate(bindingA,{...rootA,connection:randomUUID()}),/storage_policy_denied/);
       await assert.rejects(evaluate(bindingA,rootA,"inspect",evaluator,null),/storage_policy_denied/);
@@ -247,7 +253,7 @@ export async function testAccountPolicy(t, admin, server, user, decision) {
         ["update whimwren_private.resource_center_profiles_v1 set version=version+1 where id=$1",[rootA.profile]],
       ]) await rollbackOnly(async client=>{await client.query(...change);await assert.rejects(evaluate(bindingA,rootA,"inspect",client),/storage_policy_denied/);});
     });
-    await t.test("wrong owner, registration metadata drift, unlinked re-registration and revoked issuer are denied",async()=>{
+    await t.test("wrong owner, registration metadata drift, and revoked issuer are denied; an unlinked re-registration gets its own account lineage",async()=>{
       const before=await counters(), other=randomUUID();
       await admin.query("insert into auth.users(id,email) values($1,'policy-other@example.invalid')",[other]);
       await rollbackOnly(async client=>{
@@ -264,8 +270,11 @@ export async function testAccountPolicy(t, admin, server, user, decision) {
         await client.query("update whimwren_private.authorization_issuers_v12 set revoked_at=clock_timestamp() where token_hash=$1",[issuer]);
         await assert.rejects(evaluate(bindingA,rootA,"inspect",client),/storage_policy_denied/);
       });
+      // Same client authorized again: admitted without a link, never under the reviewed lineage or its capability.
       const replacement=await createBinding(bindingA.client);
-      await assert.rejects(evaluate(replacement,rootA),/storage_policy_denied/);
+      const relinked=await evaluate(replacement,rootA);
+      assert.deepEqual([relinked.registration_generation,relinked.capability_id],[0,null]);
+      assert.notEqual(relinked.registration_lineage,bindingA.lineage);
       assert.equal((await admin.query("select count(*)::int n from whimwren_private.storage_jobs_v1")).rows[0].n,before.jobs);
       assert.equal((await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1")).rows[0].n,before.intents);
     });

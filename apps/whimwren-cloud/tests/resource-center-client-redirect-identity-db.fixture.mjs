@@ -11,7 +11,9 @@ const SCOPES = ["audit:read", "context:read", "context:write"];
 
 // AccountStorageInheritance.v0.1 §4.2 (rev. 2026-09-30): an approved request
 // without a reviewed link inherits the one active qualified lineage with the
-// same redirect identity. Synthetic, disposable PostgreSQL only.
+// same redirect identity. A request that cannot inherit is still admitted as an
+// account client with its own lineage (Decision 07e3dff5). Synthetic,
+// disposable PostgreSQL only.
 export async function testStorageClientRedirectIdentity(t, admin, server, user, decision) {
   await allowTestIssuerCredentials(admin);
   const clients = [], session = randomUUID(), issuer = sha(randomUUID()), clientIssuer = sha(randomUUID());
@@ -96,6 +98,16 @@ export async function testStorageClientRedirectIdentity(t, admin, server, user, 
     await assert.rejects(admit(client), /storage_read_denied/);
     assert.equal(await receipts(), before, "a denied admission leaves no receipt");
   };
+  // Admitted without inheriting: a derived lineage that is none of the reviewed ones, and nothing written.
+  const admittedOnItsOwn = async (client, ...reviewed) => {
+    const admitted = await admit(client);
+    const { lineage_id } = (await admin.query("select lineage_id from whimwren_private.storage_read_receipts_v1 where id=$1", [admitted.receipt_id])).rows[0];
+    for (const anchor of reviewed) assert.notEqual(lineage_id, anchor.lineage);
+    assert.deepEqual((await admin.query("select registration_generation::int g,review_receipt_id from whimwren_private.storage_client_request_link_v3($1)", [client.request])).rows,
+      [{ g: 0, review_receipt_id: null }]);
+    assert.equal((await admin.query("select count(*)::int n from whimwren_private.storage_client_request_links_v2 where request_id=$1", [client.request])).rows[0].n, 0);
+    return lineage_id;
+  };
   const owner = async input => (await native.query(`select ${OWNER}($1::jsonb) value`, [JSON.stringify(input)])).rows[0].value;
   const access = async input => (await native.query(`select ${ACCESS}($1::jsonb) value`, [JSON.stringify(input)])).rows[0].value;
 
@@ -141,15 +153,15 @@ export async function testStorageClientRedirectIdentity(t, admin, server, user, 
     });
 
     await t.test("a different redirect URI or scope set does not inherit", async () => {
-      await denied(await bind({ redirect: "https://client.example.com/oauth/other" }));
-      await denied(await bind({ redirect: "https://evil.example.net/oauth/callback" }));
-      await denied(await bind({ scopes: ["context:read", "context:write"] }));
+      await admittedOnItsOwn(await bind({ redirect: "https://client.example.com/oauth/other" }), anchor);
+      await admittedOnItsOwn(await bind({ redirect: "https://evil.example.net/oauth/callback" }), anchor);
+      await admittedOnItsOwn(await bind({ scopes: ["context:read", "context:write"] }), anchor);
     });
 
     await t.test("loopback clients never inherit, even from a reviewed loopback lineage", async () => {
       const loopback = await qualify(await bind({ redirect: "http://127.0.0.1:8765/callback" }));
       assert.ok((await admit(loopback)).receipt_id, "the reviewed loopback client itself keeps its exact contract");
-      await denied(await bind({ redirect: "http://127.0.0.1:8765/callback" }));
+      await admittedOnItsOwn(await bind({ redirect: "http://127.0.0.1:8765/callback" }), anchor, loopback);
     });
 
     await t.test("a reviewed link keeps its exact client-ID contract and is never replaced by inheritance", async () => {
@@ -181,7 +193,7 @@ export async function testStorageClientRedirectIdentity(t, admin, server, user, 
       const reconnect = await bind({ redirect: "https://second.example.com/cb" });
       assert.ok((await admit(reconnect)).receipt_id);
       const twin = await qualify(await bind({ redirect: "https://second.example.com/cb" }));
-      await denied(reconnect);
+      await admittedOnItsOwn(reconnect, first, twin);
       assert.ok((await admit(twin)).receipt_id, "reviewed clients are unaffected by ambiguity");
       await revokeCapability(twin);
       assert.ok((await admit(reconnect)).receipt_id, "one active anchor remains");
