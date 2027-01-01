@@ -56,7 +56,8 @@ export const BINARY_EXTENSION_MIME = Object.freeze({
   ods: ODF + "spreadsheet",
   odp: ODF + "presentation",
   // Text, so a large file can be PUT instead of written out in a tool call. The same MIME types
-  // as an inline text create (textCreateMimeType), so either kind of file can replace the other.
+  // as an inline text create (textCreateMimeType), so either kind of file can replace the other
+  // when the stored Drive MIME type equals the one declared here.
   md: "text/markdown",
   txt: "text/plain",
   csv: "text/csv",
