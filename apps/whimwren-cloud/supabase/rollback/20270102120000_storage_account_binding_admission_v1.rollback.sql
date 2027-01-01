@@ -54,7 +54,17 @@ begin
   loop
     edits := array[
       'runtime_decision uuid; runtime_version bigint;',
-      'runtime_decision uuid; runtime_version bigint; account_client boolean;',
+      'runtime_decision uuid; runtime_version bigint; account_client boolean; deny_keys uuid[]; deny_key uuid;',
+
+      'perform whimwren_private.storage_client_guard_v2(owner_key,lineage_key,false);',
+      'deny_keys:=whimwren_private.storage_client_deny_lineages_v1(request_key,lineage_key);
+  foreach deny_key in array deny_keys loop perform whimwren_private.storage_client_guard_v2(owner_key,deny_key,false); end loop;',
+
+      'storage_client_denies_v2 where owner_id=owner_key and lineage_id=lineage_key and denied',
+      'storage_client_denies_v2 where owner_id=owner_key and lineage_id=any(deny_keys) and denied',
+
+      '(lineage_id is null or lineage_id=lineage_key) and denied',
+      '(lineage_id is null or lineage_id=any(deny_keys)) and denied',
 
       format($a$  select * into cap from whimwren_private.storage_client_capabilities_v2 where lineage_id=lineage_key and state='active' for share;
   if not found or cap.state<>'active' then raise exception '%s' using errcode='42501'; end if;$a$, fn.code),
@@ -80,10 +90,16 @@ begin
       'or exists(select 1 from unnest(case when account_client then ''{}''::uuid[]
         else array[cap.receipt_id,registration.review_receipt_id,link.review_receipt_id] end) rid'
     ];
+    if fn.code = 'storage_read_denied' then
+      edits := edits || array[
+        'lineage_id=lineage_key and class=p_class and denied',
+        'lineage_id=any(deny_keys) and class=p_class and denied'];
+    end if;
     if fn.code = 'storage_policy_denied' then
       edits := edits || array[
         '''registration_generation'',cap.registration_generation,',
         '''registration_generation'',coalesce(cap.registration_generation,0),',
+        -- The snapshot, and so the connection list, offers a read-only account client no write level.
         '''actions'',to_jsonb(policy.actions));',
         '''actions'',to_jsonb(case when account_client and not coalesce(b.scopes && array[''context:write''],false)
       then array[''inspect''] else policy.actions end));'];
@@ -93,7 +109,17 @@ begin
 
   perform pg_temp.account_admission_patch_reversed('whimwren_private.storage_job_history_v2(text,uuid,uuid,text)', array[
     's jsonb; expected_request jsonb;',
-    's jsonb; expected_request jsonb; account_client boolean;',
+    's jsonb; expected_request jsonb; account_client boolean; deny_keys uuid[]; deny_key uuid;',
+
+    'perform whimwren_private.storage_client_guard_v2(owner_key,lineage_key,false);',
+    'deny_keys:=whimwren_private.storage_client_deny_lineages_v1(request_key,lineage_key);
+  foreach deny_key in array deny_keys loop perform whimwren_private.storage_client_guard_v2(owner_key,deny_key,false); end loop;',
+
+    'storage_client_denies_v2 where owner_id=owner_key and lineage_id=lineage_key and denied',
+    'storage_client_denies_v2 where owner_id=owner_key and lineage_id=any(deny_keys) and denied',
+
+    'root_folder_id=root_key and lineage_id=lineage_key and denied',
+    'root_folder_id=root_key and lineage_id=any(deny_keys) and denied',
 
     'if not found or req.owner_id is distinct from owner_key or req.binding_id is distinct from b.id',
     'account_client:=coalesce(link.registration_generation=0,false);
@@ -113,5 +139,9 @@ begin
 end $migration$;
 
 drop function pg_temp.account_admission_patch_reversed(text, text[]);
+
+drop function whimwren_private.storage_client_deny_lineages_v1(uuid,uuid);
+drop function whimwren_private.storage_account_lineage_v1(uuid);
+drop function whimwren_private.storage_account_redirect_v1(text);
 
 notify pgrst, 'reload schema';

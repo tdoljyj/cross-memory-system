@@ -7,6 +7,10 @@
 -- the evaluators check is unchanged: Binding, authorization and issuer lifecycle, account, master switch, connection,
 -- account policy actions and expiry, root, profile, decisions, read classes, and every lineage or root deny.
 --
+-- A deny stays in force across lineages: the evaluators apply every deny of the account on any lineage related to the
+-- request (its account lineages, and the reviewed lineages of the same client or hosted redirect URI, whoever
+-- reviewed them; deny rows are the account's own), and a request with such a deny inherits nothing.
+--
 -- The account link has a stable lineage so that an explicit deny stays in force when the client reconnects: by exact
 -- redirect URI for a public https redirect (hosted connectors register a new client on every reconnect), else by
 -- client ID. It is never a way around a registration of the same account for the same client or redirect URI: a
@@ -20,16 +24,59 @@
 set local lock_timeout = '5s';
 set local search_path = public, extensions;
 
+-- A redirect URI with the default https port written out is the same URI. Only the account lineage and the relation
+-- between lineages use this; stored digests and redirect identity keep the exact URI.
+create function whimwren_private.storage_account_redirect_v1(p_uri text)
+returns text language sql immutable set search_path='' as $$
+  select regexp_replace(p_uri,'^(https://[^/:?#]+):443/','\1/')
+$$;
+
+create function whimwren_private.storage_account_lineage_v1(p_request uuid)
+returns uuid language sql stable security definer set search_path='' as $$
+  select md5(jsonb_build_object('contract','whimwren.storage-account-client/1','owner',r.owner_id,
+    'issuer',r.issuer_hash,'resource',r.resource,
+    'redirect_uri',case when h.hosted then whimwren_private.storage_account_redirect_v1(r.redirect_uri) end,
+    'client_id',case when h.hosted then null else r.client_id end)::text)::uuid
+  from whimwren_private.authorization_requests_v12 r
+  cross join lateral (select whimwren_private.storage_client_redirect_eligible_v3(r.redirect_uri) hosted) h
+  where r.id=p_request
+$$;
+
+-- Every lineage whose deny applies to this request, sorted (the guard lock order).
+create function whimwren_private.storage_client_deny_lineages_v1(p_request uuid,p_lineage uuid default null)
+returns uuid[] language sql stable security definer set search_path='' as $$
+  with r as (select q.*,whimwren_private.storage_client_redirect_eligible_v3(q.redirect_uri) hosted,
+      whimwren_private.storage_account_redirect_v1(q.redirect_uri) uri
+    from whimwren_private.authorization_requests_v12 q where q.id=p_request),
+  same as (select q.id from r join whimwren_private.authorization_requests_v12 q
+    on q.issuer_hash=r.issuer_hash and q.resource=r.resource
+      and (q.client_id=r.client_id or (r.hosted and whimwren_private.storage_account_redirect_v1(q.redirect_uri)=r.uri)))
+  select coalesce(array_agg(x.id order by x.id),'{}') from (
+    select p_lineage id where p_lineage is not null
+    union select whimwren_private.storage_account_lineage_v1(q.id) from r
+      join whimwren_private.authorization_requests_v12 q on q.owner_id=r.owner_id
+        and q.id in (select id from same)
+    union select g.lineage_id from r join whimwren_private.storage_client_registrations_v2 g
+      on g.issuer_hash=r.issuer_hash and g.resource=r.resource
+        and (g.client_id=r.client_id or g.source_request_id in (select id from same))
+  ) x
+$$;
+
+revoke all on function whimwren_private.storage_account_redirect_v1(text),
+  whimwren_private.storage_account_lineage_v1(uuid),
+  whimwren_private.storage_client_deny_lineages_v1(uuid,uuid) from public,anon,authenticated,service_role;
+
 create or replace function whimwren_private.storage_client_request_link_v3(p_request uuid)
 returns setof whimwren_private.storage_client_request_links_v2
 language plpgsql stable security definer set search_path='' as $$
 declare reviewed whimwren_private.storage_client_request_links_v2; req whimwren_private.authorization_requests_v12;
-  identity text; hosted boolean; related uuid[]; lineage uuid;
+  identity text; hosted boolean; related uuid[]; lineage uuid; deny_keys uuid[];
 begin
   select * into reviewed from whimwren_private.storage_client_request_links_v2 where request_id=p_request;
   if found then return next reviewed; return; end if;
   select * into req from whimwren_private.authorization_requests_v12 where id=p_request;
   if not found or req.status is distinct from 'approved' then return; end if;
+  deny_keys:=whimwren_private.storage_client_deny_lineages_v1(p_request);
   identity:=whimwren_private.storage_client_redirect_identity_v3(p_request);
   if identity is not null then
     return query
@@ -40,7 +87,12 @@ begin
             and whimwren_private.storage_client_redirect_identity_v3(g.source_request_id)=identity)
       select p_request,anchor.lineage_id,anchor.generation,whimwren_private.storage_client_request_digest_v2(p_request),
         anchor.review_receipt_id,anchor.source_metadata_digest,anchor.source_snapshot_sha256,anchor.source_evidence_id,anchor.source_snapshot
-      from anchor where (select count(distinct lineage_id) from anchor)=1;
+      from anchor where (select count(distinct lineage_id) from anchor)=1
+        -- A deny of this account on another related lineage: inherit nothing.
+        and not exists(select 1 from unnest(deny_keys) k(id) where k.id<>anchor.lineage_id and (
+          exists(select 1 from whimwren_private.storage_client_denies_v2 d where d.owner_id=req.owner_id and d.lineage_id=k.id and d.denied)
+          or exists(select 1 from whimwren_private.storage_root_denies_v2 d where d.owner_id=req.owner_id and d.lineage_id=k.id and d.denied)
+          or exists(select 1 from whimwren_private.storage_read_client_denies_v1 d where d.owner_id=req.owner_id and d.lineage_id=k.id and d.denied)));
     if found then return; end if;
   end if;
   hosted:=whimwren_private.storage_client_redirect_eligible_v3(req.redirect_uri);
@@ -49,7 +101,8 @@ begin
     from whimwren_private.storage_client_registrations_v2 g
     where g.issuer_hash=req.issuer_hash and g.resource=req.resource
       and (g.client_id=req.client_id or (hosted and exists(select 1 from whimwren_private.authorization_requests_v12 s
-        where s.id=g.source_request_id and s.redirect_uri=req.redirect_uri)))
+        where s.id=g.source_request_id and whimwren_private.storage_account_redirect_v1(s.redirect_uri)
+          =whimwren_private.storage_account_redirect_v1(req.redirect_uri))))
       and (exists(select 1 from whimwren_private.authorization_requests_v12 s
           where s.id=g.source_request_id and s.owner_id=req.owner_id)
         or exists(select 1 from whimwren_private.storage_client_request_links_v2 l
@@ -62,7 +115,7 @@ begin
     return;
   end if;
   -- A related lineage with a deny stays the lineage, so that the evaluators apply that deny.
-  select x.id into lineage from unnest(related) x(id)
+  select x.id into lineage from unnest(deny_keys) x(id)
     cross join lateral (select case
       when exists(select 1 from whimwren_private.storage_client_denies_v2 d
         where d.owner_id=req.owner_id and d.lineage_id=x.id and d.denied) then 1
@@ -72,10 +125,7 @@ begin
         where d.owner_id=req.owner_id and d.lineage_id=x.id and d.denied) then 3 end as rank) k
     where k.rank is not null order by k.rank,x.id limit 1;
   if lineage is null then
-    lineage:=md5(jsonb_build_object('contract','whimwren.storage-account-client/1','owner',req.owner_id,
-      'issuer',req.issuer_hash,'resource',req.resource,
-      'redirect_uri',case when hosted then req.redirect_uri end,
-      'client_id',case when hosted then null else req.client_id end)::text)::uuid;
+    lineage:=whimwren_private.storage_account_lineage_v1(p_request);
   end if;
   return query select p_request,lineage,0::bigint,whimwren_private.storage_client_request_digest_v2(p_request),
     null::uuid,null::text,null::text,null::uuid,null::jsonb;
@@ -109,7 +159,17 @@ begin
   loop
     edits := array[
       'runtime_decision uuid; runtime_version bigint;',
-      'runtime_decision uuid; runtime_version bigint; account_client boolean;',
+      'runtime_decision uuid; runtime_version bigint; account_client boolean; deny_keys uuid[]; deny_key uuid;',
+
+      'perform whimwren_private.storage_client_guard_v2(owner_key,lineage_key,false);',
+      'deny_keys:=whimwren_private.storage_client_deny_lineages_v1(request_key,lineage_key);
+  foreach deny_key in array deny_keys loop perform whimwren_private.storage_client_guard_v2(owner_key,deny_key,false); end loop;',
+
+      'storage_client_denies_v2 where owner_id=owner_key and lineage_id=lineage_key and denied',
+      'storage_client_denies_v2 where owner_id=owner_key and lineage_id=any(deny_keys) and denied',
+
+      '(lineage_id is null or lineage_id=lineage_key) and denied',
+      '(lineage_id is null or lineage_id=any(deny_keys)) and denied',
 
       format($a$  select * into cap from whimwren_private.storage_client_capabilities_v2 where lineage_id=lineage_key and state='active' for share;
   if not found or cap.state<>'active' then raise exception '%s' using errcode='42501'; end if;$a$, fn.code),
@@ -135,6 +195,11 @@ begin
       'or exists(select 1 from unnest(case when account_client then ''{}''::uuid[]
         else array[cap.receipt_id,registration.review_receipt_id,link.review_receipt_id] end) rid'
     ];
+    if fn.code = 'storage_read_denied' then
+      edits := edits || array[
+        'lineage_id=lineage_key and class=p_class and denied',
+        'lineage_id=any(deny_keys) and class=p_class and denied'];
+    end if;
     if fn.code = 'storage_policy_denied' then
       edits := edits || array[
         '''registration_generation'',cap.registration_generation,',
@@ -149,7 +214,17 @@ begin
 
   perform pg_temp.account_admission_patch('whimwren_private.storage_job_history_v2(text,uuid,uuid,text)', array[
     's jsonb; expected_request jsonb;',
-    's jsonb; expected_request jsonb; account_client boolean;',
+    's jsonb; expected_request jsonb; account_client boolean; deny_keys uuid[]; deny_key uuid;',
+
+    'perform whimwren_private.storage_client_guard_v2(owner_key,lineage_key,false);',
+    'deny_keys:=whimwren_private.storage_client_deny_lineages_v1(request_key,lineage_key);
+  foreach deny_key in array deny_keys loop perform whimwren_private.storage_client_guard_v2(owner_key,deny_key,false); end loop;',
+
+    'storage_client_denies_v2 where owner_id=owner_key and lineage_id=lineage_key and denied',
+    'storage_client_denies_v2 where owner_id=owner_key and lineage_id=any(deny_keys) and denied',
+
+    'root_folder_id=root_key and lineage_id=lineage_key and denied',
+    'root_folder_id=root_key and lineage_id=any(deny_keys) and denied',
 
     'if not found or req.owner_id is distinct from owner_key or req.binding_id is distinct from b.id',
     'account_client:=coalesce(link.registration_generation=0,false);
