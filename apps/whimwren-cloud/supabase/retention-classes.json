@@ -415,6 +415,10 @@
       "class": "rule",
       "rule": "retention_rule_imprint_history_v1"
     },
+    "whimwren_private.independent_review_gate_settings_v1": {
+      "class": "state",
+      "reason": "配置或策略：每个对象（用户、项目、节点、连接）一行，原地更新，随对象数有界"
+    },
     "whimwren_private.independent_review_settings_v1": {
       "class": "state",
       "reason": "配置或策略：每个对象（用户、项目、节点、连接）一行，原地更新，随对象数有界"
@@ -1125,6 +1129,10 @@
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
+    "whimwren_private.work_review_receipts_v1": {
+      "class": "ledger",
+      "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
     "whimwren_private.worker_request_probe_lifecycle_v1": {
       "class": "state",
       "reason": "当前指针、水位、心跳或计数：每个键一行，原地更新"
@@ -1399,6 +1407,7 @@
     "imprint_bulk": "evidence",
     "imprint_extraction_prepare": "evidence",
     "imprint_organization": "evidence",
+    "independent_review_gate_set": "evidence",
     "independent_review_setting_set": "evidence",
     "intake_submit": "evidence",
     "intake_withdraw": "evidence",
@@ -1522,7 +1531,8 @@
     "work_claim_publication_finish": "evidence",
     "work_claim_publication_reconcile": "evidence",
     "work_claim_publication_retired": "evidence",
-    "work_claim_takeover": "evidence"
+    "work_claim_takeover": "evidence",
+    "work_review_void": "evidence"
   },
   "receiptWriters": {
     "whimwren_private.ci_train_batch_command_v2": ["ci_train_landing_reconcile", "ci_train_landing_invalidate"],

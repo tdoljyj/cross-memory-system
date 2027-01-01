@@ -72,6 +72,10 @@ test('the tool is advertised only behind WHIMWREN_OWNER_REQUESTS_V1, with contex
   assert.match(tool.description, /does not include shared projects automatically/);
   assert.match(tool.description, /Existing exact restrictions and revocations remain/);
   assert.match(tool.description, /Other actions require context:write\./);
+  // The two exact-head exception actions are door-only, like repo.protected_change.
+  assert.match(tool.description, /repo\.pr_size_exception, repo\.independent_review_waiver/);
+  assert.match(tool.description, /repo\.protected_change, repo\.pr_size_exception and repo\.independent_review_waiver are opened only by the admission check/);
+  assert.match(tool.description, /each covering exactly one item for one exact head and never another item/);
   assert.match(tool.description, /cannot approve/);
   assert.equal(tool.annotations.readOnlyHint, false);
   assert.equal(tool.annotations.destructiveHint, false);

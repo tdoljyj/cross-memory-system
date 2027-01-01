@@ -190,6 +190,12 @@ function noticeOf(request: Json | null): Notice | null {
 }
 
 const MERGE_ACTION = "project.merge";
+// Door-only exact-head exceptions (20261231230000): like project.merge they are
+// approved once for the one head named, never as a time-limited grant, so the
+// page offers no duration or wider scope for them. Their labels come from the
+// action registry in the view, not from here.
+const ONCE_ONLY_ACTIONS = new Set([MERGE_ACTION, "repo.pr_size_exception", "repo.independent_review_waiver"]);
+const isOnceOnlyAction = (action: unknown) => typeof action === "string" && ONCE_ONLY_ACTIONS.has(action);
 const PERMISSION_ACTION = "connection.permission";
 const ACTION_LABELS: Record<string, string> = { read: "读取", write: "新增和修改", close: "关闭和归档", restore: "恢复", audit: "查看审计回执", feedback_submit: "提交反馈", reader: "只读", developer: "可编辑（新上下文策略）", full: "全部操作（本次可用）" };
 const ENVIRONMENT_LABELS: Record<string, string> = { test: "测试环境", preview: "预览环境", production: "生产环境" };
@@ -300,7 +306,7 @@ export default function OwnerConfirmPage() {
       const others = bundleOthers(value.request, id).filter(member => member.status === "pending");
       const datasetSplitBootstrap = value.request.action === "model.dataset_split.bootstrap";
       const offered = others.length || datasetSplitBootstrap ? [] : scopeRows(value.resource_options);
-      const once = value.request.action === MERGE_ACTION || value.default_choice === "once";
+      const once = isOnceOnlyAction(value.request.action) || value.default_choice === "once";
       const initial: Options = { choice: datasetSplitBootstrap ? "grant" : once ? "once" : "grant",
         seconds: datasetSplitBootstrap ? 3600 : Number.isInteger(seconds) && seconds >= 60 ? seconds : 14400,
         anyAgent: false, scope: offered.map(row => row.resource), datasetSplitBootstrap };
@@ -545,6 +551,7 @@ export default function OwnerConfirmPage() {
   const kept = options.scope.filter(Boolean).length;
   const permission = request?.action === PERMISSION_ACTION;
   const merge = request?.action === MERGE_ACTION;
+  const onceOnly = isOnceOnlyAction(request?.action);
   const pairs = view && Array.isArray(view.project_merge) ? view.project_merge.filter(object)
     .map(pair => ({ source: object(pair.source) ? pair.source : {}, target: object(pair.target) ? pair.target : {} })) : [];
   const movedOn = pairs.some(pair => [pair.source, pair.target].some(side => side.version !== side.pinned_version));
@@ -634,7 +641,7 @@ export default function OwnerConfirmPage() {
             setOptions({ ...options, datasetSplitCorrection: false }); }}>返回原批准</button>
         </section>}
         {!done && status === "pending" && <>
-          {!permission && !merge && <section aria-label="选择" className="owner-choice"><h2>怎么批</h2>
+          {!permission && !onceOnly && <section aria-label="选择" className="owner-choice"><h2>怎么批</h2>
             {options.datasetSplitBootstrap ? <p>仅给发起请求的 Agent，在 1 小时内使用 1 次，范围保持这份请求列出的对象。</p> : <>
             <div className="context-row">
               <button type="button" aria-pressed={options.choice === "once"} disabled={working}
@@ -739,7 +746,7 @@ export default function OwnerConfirmPage() {
             <p className="context-muted">这段话是 Agent 自己写的，不改变上面要批准的内容。</p><p>{note}</p></section>}
           {!pending && <div className="owner-actions">
             <button type="button" disabled={working || incompleteCoverage || (items.length ? !picked.length || picked.some(item => !item.view) : !issued)}
-              onClick={() => void approve()}>{merge ? "批准一次" : "批准"}</button>
+              onClick={() => void approve()}>{onceOnly ? "批准一次" : "批准"}</button>
             <button type="button" disabled={working} onClick={() => void reject()}>拒绝</button>
           </div>}
         </>}
