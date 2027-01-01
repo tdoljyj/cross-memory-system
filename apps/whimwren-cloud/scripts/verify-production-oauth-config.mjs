@@ -1,7 +1,7 @@
 // Task 99015598: the static gate of the delegated OAuth configuration, run first in wrangler's build.command so a
 // release uploads nothing when the configuration is wrong.
 //
-// The two names checked here were console plain-text vars of the predecessor Worker (clued-cloud) and travelled with
+// The two names checked here were console plain-text vars of the predecessor Worker and travelled with
 // neither the secrets (the migration carries secret_text only) nor wrangler.production.jsonc, so the new Worker
 // whimwren-cloud started with both empty: the delegated OAuth flag read `false` and the issuer address was undefined.
 // The contract they are held to is the one the Worker reads:
@@ -12,9 +12,9 @@
 //                                     selectOAuthOrigin fills from a slot only; the configuration may not declare
 //                                     those names itself (489152fa B8-I retired the slot that used them)
 // Four more console plain-text vars were lost the same way, and with them whole MCP tool groups (publicMcpTools in
-// worker/continuity.ts filters on them): PROJECT_VIEWS_V2 (clued_record_list/record_mutate),
-// WHIMWREN_DEVELOPMENT_CONTEXT_V14 (clued_context*), WHIMWREN_OWNER_REQUESTS_V1 (clued_owner_request) and
-// WHIMWREN_STORAGE_BINARY_V1 (clued_storage_upload_begin). Each must be the exact string 'true'.
+// worker/continuity.ts filters on them): PROJECT_VIEWS_V2 (whimwren_record_list/record_mutate),
+// WHIMWREN_DEVELOPMENT_CONTEXT_V14 (whimwren_context*), WHIMWREN_OWNER_REQUESTS_V1 (whimwren_owner_request) and
+// WHIMWREN_STORAGE_BINARY_V1 (whimwren_storage_upload_begin). Each must be the exact string 'true'.
 // Every message is production_release_blocked:<code>:<name> and carries names only, never a value.
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
@@ -44,7 +44,7 @@ export function verifyProductionOAuthConfig(text) {
     ? config.kv_namespaces.filter(item => item && typeof item === 'object').map(item => item.binding) : [];
   if (vars[FLAG] !== 'true') throw block('delegated_oauth_flag_missing', FLAG);
   // 489152fa B8-I: the selected-issuer names are filled in memory from a slot; declaring them here
-  // would bring back the retired clued.pixelgrav.com slot's configuration.
+  // would bring back the retired slot's configuration.
   if (Object.hasOwn(vars, SELECTED_ISSUER.origin)) throw block('retired_oauth_origin_present', SELECTED_ISSUER.origin);
   if (bindings.includes(SELECTED_ISSUER.kv)) throw block('retired_oauth_kv_present', SELECTED_ISSUER.kv);
   const seen = [];

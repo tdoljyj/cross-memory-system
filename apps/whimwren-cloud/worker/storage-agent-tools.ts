@@ -414,6 +414,6 @@ export function storageAgentResult(value: unknown, input: Data): Data {
   }
   // A fixed Worker-side hint for reasons the Agent must act on (never database text).
   const hint = typeof value.reason_code === "string" ? reasonHints[value.reason_code] : undefined;
-  // 489152fa B8-G: the hint names the public whimwren_* tool, never a retired clued_ name.
+  // 489152fa B8-G: the hint names the public whimwren_* tool.
   return hint ? { ...projected, hint: publicToolText(hint) } : projected;
 }
