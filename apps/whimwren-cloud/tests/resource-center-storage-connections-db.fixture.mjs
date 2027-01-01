@@ -70,7 +70,7 @@ export async function testStorageConnections(t, admin, server) {
     } catch (error) { await admin.query("rollback"); throw error; }
     return { ...target, policy };
   };
-  // storage: false makes an ordinary Binding with no storage client registration.
+  // storage: false makes an authorized Binding with no storage client registration.
   const bind = async (target, { storage = true } = {}) => {
     const token = sha(randomUUID()), clientId = `connections-client-${randomUUID()}`;
     const prepared = (await native.query("select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
@@ -114,8 +114,11 @@ export async function testStorageConnections(t, admin, server) {
       await assert.rejects(list(revoked), /storage_connections_denied/);
     });
 
-    await t.test("a Binding that is no storage client lists nothing", async () => {
-      assert.deepEqual(await list(plain), { contract: "whimwren.storage-connections/1", connections: [], complete: true });
+    await t.test("an authorized Binding with no storage client registration lists the same connections", async () => {
+      const result = await list(plain);
+      assert.deepEqual(result, await list(client));
+      assert.deepEqual(result.connections.map(item => item.connection_id), [target.connection]);
+      assert.deepEqual(entry(result, target).write_levels, ["create_file", "create_topic"]);
     });
 
     await t.test("an active connection is listed with its root, project, tracks and write levels, and nothing is written", async () => {

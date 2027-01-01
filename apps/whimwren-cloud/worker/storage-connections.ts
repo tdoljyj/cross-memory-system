@@ -24,8 +24,9 @@ export const storageConnectionsTool = {
     "the read classes (read: whimwren_storage_browse; read_content: whimwren_storage_read) and normal_use. " +
     "Pick the connection whose name or managed_root matches the storage the user named; when several match, ask the user to choose by name, never by ID. " +
     "Address files with paths relative to the root (for example Inbox/note.md), which every storage tool accepts. " +
-    "An empty list means the Owner has not authorized this client for any storage, and a missing level means the Owner has not granted it: " +
-    "tell the user what to turn on, and for which storage, on the Whimwren storage page. " +
+    "Every authorized client of the account uses its connections by the account's permission; there is no per-client registration to ask for. " +
+    "An empty list means no storage connection of the account is usable by this client now (none is connected and enabled, or this client was explicitly blocked), " +
+    "and a missing level means the Owner has not granted it: tell the user what to turn on, and for which storage, on the Whimwren storage page. " +
     "The list is not an admission: each storage call still checks its own grant. Reads only; writes nothing.",
   inputSchema: { type: "object", additionalProperties: false, properties: {} },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

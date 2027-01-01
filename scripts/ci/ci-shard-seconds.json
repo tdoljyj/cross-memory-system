@@ -351,6 +351,7 @@
   "apps/whimwren-cloud/tests/stage5-legacy-dry-run.test.mjs": 1,
   "apps/whimwren-cloud/tests/stage6-contract.test.mjs": 1,
   "apps/whimwren-cloud/tests/storage-access-digest-backfill.test.mjs": 8,
+  "apps/whimwren-cloud/tests/storage-account-binding-db.test.mjs": 12,
   "apps/whimwren-cloud/tests/storage-admin-refresh.test.mjs": 1,
   "apps/whimwren-cloud/tests/storage-admission-retry-db.test.mjs": 7,
   "apps/whimwren-cloud/tests/storage-automatic-recovery-transport.test.mjs": 1,
