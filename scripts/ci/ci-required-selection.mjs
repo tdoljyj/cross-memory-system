@@ -220,6 +220,8 @@ const AUTHORIZATION_DB_TESTS = [
   'whimwren-internal-strings-db',
   // 改名：删掉三个旧名数据库角色（20261231233000）。
   'whimwren-drop-old-roles-db',
+  // 资料中心改名：存储函数里的保留目录和自动改放目录换成 Start-Here、Inbox（20270101060000）。
+  'storage-library-names-db',
   // 改名 B8：资料中心 artifact_role 新旧值都认，权限回显请求所带的值（20261226002000）。
   'whimwren-b8-resource-role-dual-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。

@@ -62,7 +62,7 @@ export function createGoogleDriveDirectoryProbe({trusted_layout: raw, trusted_sc
       layout.allowed_root_children.length > 32 ||
       new Set(layout.allowed_root_children).size !== layout.allowed_root_children.length ||
       layout.allowed_root_children.some(name => typeof name !== "string" || !name || name.length > 160 ||
-        name.trim() !== name || /[/\\]/.test(name) || [".","..","00_从这里开始"].includes(name)) ||
+        name.trim() !== name || /[/\\]/.test(name) || [".","..","Start-Here"].includes(name)) ||
       !Array.isArray(directories) || !directories.length || directories.length > 1024 ||
       (batched ? typeof getFiles !== "function" || typeof listFolders !== "function"
         : typeof getFile !== "function" || typeof listFolder !== "function") ||

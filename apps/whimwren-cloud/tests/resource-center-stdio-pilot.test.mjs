@@ -26,7 +26,7 @@ function profileFor(root) {
     profile_id: "resource-center-stdio-pilot-test",
     profile_version: "pilot/1",
     managed_root: path.join(root, "Whimwren_资料中心"),
-    allowed_root_children: ["20_P_产品与体验", "90_待归类"],
+    allowed_root_children: ["20_P_产品与体验", "Inbox"],
     boundary_scan_roots: [root],
   };
 }

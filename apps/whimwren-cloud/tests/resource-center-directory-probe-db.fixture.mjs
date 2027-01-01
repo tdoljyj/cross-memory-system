@@ -17,7 +17,7 @@ export async function testDirectoryProbe(t, admin, server, user, decision) {
   };
   const profile = (await register({action:"profile_register",project_id:project,profile_version:"directory-probe/1",managed_root:"/probe/Whimwren_资料中心",
     root_folder_id:"probe-root",root_parent_id:"probe-parent",root_folder_version:"1"})).target_refs.find(r=>r.role==="primary").id;
-  for (const [path,id] of [["20_P_产品与体验","probe-track"],["20_P_产品与体验/主题","probe-topic"],["00_从这里开始","probe-start"]]) {
+  for (const [path,id] of [["20_P_产品与体验","probe-track"],["20_P_产品与体验/主题","probe-topic"],["Start-Here","probe-start"]]) {
     await register({action:"artifact_register",profile_id:profile,path:"/probe/Whimwren_资料中心/"+path,provider_file_id:id,
       provider_file_version:"1",target_kind:"directory",governance_class:"ordinary",delete_authority:false});
   }
