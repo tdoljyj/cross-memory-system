@@ -194,7 +194,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the counter was removed): 924e2876fa931536cf0132d85ef9c49113126e7b68e92a4c50a77659e76fbbaa.
   // Independent review gate batch 1 (22c5a0ff) registers the work review tools; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the review tools): 07cc1f1d07564f076a088d6c267f3a2fbe1b0f032d68e5c6b2efa22f45865176.
-  assert.equal(hash(workerSource),'8a7d1b868401a03c3f79bcd7983b2be9edaa59d6db8d967d9b1976c27a75545a');
+  // M2 qualification issuance only registers the model-domain M2 issue tool, its feature gating and its error projection in
+  // continuity.ts; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the M2 issue tool): 8a7d1b868401a03c3f79bcd7983b2be9edaa59d6db8d967d9b1976c27a75545a.
+  assert.equal(hash(workerSource),'6e27cb862bbceeab6751e823c522373c699e9e0641ce1c1399b2a1b8af48897a');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
