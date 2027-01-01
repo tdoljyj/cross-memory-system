@@ -1306,6 +1306,13 @@ export function mechanicalGit(workspace, token) {
       if (git(['rev-parse', '--is-shallow-repository']) === 'true') git(['fetch', '--quiet', '--no-tags', '--unshallow', 'origin', 'main'], auth);
     },
     async treeOf(sha) { return git(['rev-parse', `${sha}^{tree}`]); },
+    // Is this commit in main's history as it is now. A commit that is not here at all is not.
+    async onMain(sha) {
+      if (!/^[0-9a-f]{40}$/.test(sha ?? '')) return false;
+      const shallow = git(['rev-parse', '--is-shallow-repository']) === 'true';
+      git(['fetch', '--quiet', '--no-tags', ...(shallow ? ['--unshallow'] : []), 'origin', 'main'], auth);
+      return spawnSync('git', ['-C', workspace, 'merge-base', '--is-ancestor', sha, 'FETCH_HEAD'], { timeout: 120_000 }).status === 0;
+    },
     async precheck(input) { return precheck(workspace, input); },
     async needsNumber(input) { return needsNumber(workspace, input); },
     async verify(input) { return verifyCandidate(workspace, input); },

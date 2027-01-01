@@ -43,6 +43,10 @@ export function createMechanicalOn({ config, git, actions, landing, log = () => 
     return all;
   }
 
+  // The title and the conclusion of a run are whatever its own workflow file says, and any branch can carry this file: only a
+  // dispatch of main's copy is a result (a tag may be named main, so the commit is checked too, where the run is used).
+  const dispatched = run => run?.event === 'workflow_dispatch' && run.head_branch === 'main';
+
   // -> the candidate in the run's job log (no artifact is stored); null when the log has expired.
   async function candidate(run) {
     const read = await actions.getJson(`/actions/runs/${run.id}/jobs?per_page=100`, limit());
@@ -67,7 +71,8 @@ export function createMechanicalOn({ config, git, actions, landing, log = () => 
     const name = mechanicalOnRunName({ pr, head, tree: await git.treeOf(previous), trigger });
     const all = await runs();
     let found = null;
-    for (const run of all.filter(r => r?.display_title === name)) {
+    for (const run of all.filter(r => dispatched(r) && r.display_title === name)) {
+      if (!await git.onMain(run.head_sha)) continue;
       if (run.status !== 'completed') {
         if (clock() - Date.parse(run.created_at ?? '') > MECHANICAL_RUN_TIMEOUT_MS) return { state: 'refused', reason: 'run_timeout' };
         return { state: 'pending' };
@@ -79,7 +84,7 @@ export function createMechanicalOn({ config, git, actions, landing, log = () => 
     }
     if (!found) {
       if (sent.has(name)) return { state: 'pending' };
-      const attempts = all.filter(r => String(r?.display_title).startsWith(`train-mechanical-on #${pr} `)).length;
+      const attempts = all.filter(r => dispatched(r) && String(r?.display_title).startsWith(`train-mechanical-on #${pr} `)).length;
       const plan = planMechanical({ config, trigger, attempts });
       if (!plan.run) return { state: 'refused', reason: plan.reason };
       const inputs = { pr: String(pr), head, previous, main, trigger, tree: await git.treeOf(previous) };
@@ -87,7 +92,7 @@ export function createMechanicalOn({ config, git, actions, landing, log = () => 
       sent.add(name);
       const response = await actions.post(`${route}/dispatches`, { ref: 'main', inputs }, limit());
       if (response?.status === 204) return { state: 'pending' };
-      if (busy(response?.status) || response?.headers?.get?.('retry-after')) return { state: 'pending', reason: 'dispatch_unanswered' };
+      if (busy(response?.status) || response?.headers?.get?.('retry-after')) return { state: 'pending', unreadable: true, reason: 'dispatch_unanswered' };
       return { state: 'refused', reason: 'dispatch_failed' };
     }
     if (found.ok !== true) return { state: 'refused', reason: String(found.reason ?? 'result_invalid') };
@@ -131,7 +136,7 @@ export function createMechanicalOn({ config, git, actions, landing, log = () => 
     async step(input) {
       let out;
       try { out = await attempt(input); } catch (error) {
-        out = { state: transientError(error) ? 'pending' : 'refused', reason: why(error) };
+        out = transientError(error) ? { state: 'pending', unreadable: true, reason: why(error) } : { state: 'refused', reason: why(error) };
       }
       if (out.state !== 'ready') say({ pr: input.member.pr, head: input.member.headSha, previous: input.previous, ...out });
       return out;

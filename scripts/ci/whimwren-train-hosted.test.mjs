@@ -3,12 +3,15 @@
 // 修前：hostedBeat 不写摘要，第一条用例红；护栏两条修前修后都绿。
 // 补缺口（#1652 合入后首拍 48724145928：check-run 的 output 为空，步骤摘要只有网页能看，经 API 读不到）：拍末经 log 输出恰好一条
 // ::notice title=列车拍每步结论::，各步同一行 JSON 以 %0A 连接（工作流命令转义），check-run annotations 能读到。修前这两条红。
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as hostedEntry from './whimwren-train-hosted.mjs';
+import { runTrain } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-maintenance.mjs';
+import { TRAIN_PROTOCOL_VERSION } from '../../work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs';
 import { openHostedTransport } from './whimwren-train-hosted.mjs';
 import { REPO, REPOSITORY_ID, SOURCE, EXECUTOR, NOW, MEMBERS, boardingRun, world, trainJob, clock }
   from '../../work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs';
@@ -696,7 +699,7 @@ async function onBeat({ mechanical = { mode: 'on', maxAttemptsPerPr: 3 }, answer
     async collides() { calls.push('collides'); return collides; },
     async step(input) {
       steps.push(input);
-      if (input.member.pr !== b.pr || answer !== 'ready') return { state: answer ?? 'refused' };
+      if (input.member.pr !== b.pr || answer !== 'ready') return typeof answer === 'object' ? answer : { state: answer ?? 'refused' };
       return { state: 'ready', sha: (await merge({ batchId: input.batchId, generation: input.generation, headSha: b.headSha, message: 'step' })).sha };
     },
   };
@@ -717,7 +720,6 @@ test('打开档：候选还没出结果时批停在组批中，不退回不推�
   assert.deepEqual([steps[0].member.pr, steps[0].trigger, steps[0].tip], [b.pr, 'conflict', steps[0].previous]);
   assert.deepEqual([w.effects.returned, w.effects.staging, w.effects.cleanups], [[], [], []]);
   await beat();
-  if (process.env.DBG) console.log('DBG', calls, steps.length, JSON.stringify(w.effects), w.log?.slice?.(-40));
   assert.ok(steps.length > asked, '同一批下一拍接着组');
   assert.deepEqual([w.effects.returned, w.effects.staging], [[], []]);
 });
@@ -761,5 +763,97 @@ test('log 档和关：打开档端口一次都不碰，行为同没有它', asyn
     const { w, b, calls, steps } = await onBeat({ mechanical, answer: 'ready', collides: true });
     assert.deepEqual([calls.filter(c => c !== 'conflict'), steps], [[], []], JSON.stringify(mechanical));
     assert.ok(w.effects.returned.includes(b.pr), JSON.stringify(mechanical));
+  }
+});
+
+// 打开档端到端：真实的拍从组批走到 main 前进。托管路 trainV2 !== null，publishPair 直接走 landOneV2（按批链核对），
+// 不经过单成员的 GitHub 试合并核对（trainFacts / testMergeDecision）：冲突成员 mergeable=false、没有试合并提交也能落地。
+async function landMechanical({ picks, conflict, firstVerdict = 'green' }) {
+  const chosen = picks.map(i => MEMBERS[i]);
+  const target = chosen.at(-1);
+  const w = world({ app: EXECUTOR, members: chosen, fresh: true });
+  const read = w.github.readPullRequest;
+  if (conflict) w.github.readPullRequest = async pr => ({ ...await read(pr),
+    ...(pr === target.pr ? { mergeable: false, merge_commit_sha: null } : {}) });
+  const merge = w.landing.mergeIntoBatchTmp.bind(w.landing), stepShas = [], triggers = [];
+  const landing = { ...w.landing, async mergeIntoBatchTmp(input) {
+    return conflict && input.headSha === target.headSha ? { status: 409, sha: null } : merge(input);
+  } };
+  // 步骤提交按列车自己的形状：父提交是“上一步 + PR head”，树与 GitHub 的试合并提交不同（版本号改过）。
+  const committed = new Map(), readCommit = w.github.readGitCommit;
+  w.github.readGitCommit = async sha => (committed.has(sha) ? structuredClone(committed.get(sha)) : readCommit(sha));
+  const mechanicalOn = {
+    async prepare() {},
+    async admits() { return true; },
+    async collides({ head }) { return head === target.headSha; },
+    async step({ member, previous, trigger }) {
+      if (member.pr !== target.pr) return { state: 'refused' };
+      triggers.push(trigger);
+      const sha = createHash('sha1').update(`step ${previous} ${member.headSha}`).digest('hex');
+      committed.set(sha, { sha, tree: createHash('sha1').update(`tree ${sha}`).digest('hex'), parents: [previous, member.headSha] });
+      stepShas.push(sha);
+      return { state: 'ready', sha };
+    },
+  };
+  const rpc = async (name, input) => (input.action === 'ci_flaky_pending' ? { status: 'ok', pending: [] } : w.server(input.command));
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  const results = [], done = new Set();
+  let verdict = firstVerdict;
+  for (let n = 0; n < 16 && !w.effects.main.some(s => stepShas.includes(s)); n++) {
+    results.push(await hostedEntry.hostedBeat({ transport, github: w.github, landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
+      clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log: () => {}, env: {},
+      mechanical: { mode: 'on', maxAttemptsPerPr: 3 }, mechanicalOn }));
+    const staged = w.effects.staging.at(-1);
+    if (staged && !done.has(staged)) { done.add(staged); w.finish(staged, verdict); verdict = 'green'; }
+  }
+  return { w, target, stepShas, triggers, results };
+}
+
+const landed = ({ w, stepShas }) => w.effects.main.some(s => stepShas.includes(s));
+const trail = ({ w, results }) => JSON.stringify([w.effects, results.map(r => [r?.stage10, r?.stage8, r?.reason])]);
+
+for (const [title, conflict, trigger] of [['冲突', true, 'conflict'], ['版本号撞号', false, 'version_collision']]) {
+  test(`打开档端到端：单成员${title}，步骤提交从组批一直落到 main`, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
+    const run = await landMechanical({ picks: [0], conflict });
+    assert.ok(landed(run), trail(run));
+    assert.equal(run.triggers[0], trigger);
+    assert.equal(run.w.effects.main.at(-1), run.w.effects.staging.at(-1), '落地的就是测过的那个提交');
+    assert.deepEqual(run.w.effects.returned, []);
+  });
+  test(`打开档端到端：两成员批红了二分，${title}成员的单成员子批也落到 main`, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
+    const run = await landMechanical({ picks: [0, 1], conflict, firstVerdict: 'red' });
+    assert.equal(run.w.effects.bisects, 1, trail(run));
+    assert.ok(landed(run), trail(run));
+    assert.ok(run.w.effects.batches.some(b => b.length === 2) && run.w.effects.main.length >= 2, trail(run));
+    assert.deepEqual(run.w.effects.returned, []);
+  });
+}
+
+// github-merge 路线下步骤提交的树对不上 GitHub 的试合并树，落不了地：列车整拍不组批，机械端口一次也不调用，照旧交给人。
+test('打开档：落地路线不是 push（或读不出）时不做任何机械步骤', async () => {
+  for (const trainLanding of [{ landing: 'github-merge', batchMax: 1, unreadable: false }, { landing: 'push', batchMax: 1, unreadable: true }]) {
+    const calls = [];
+    const mechanical = Object.fromEntries(['prepare', 'admits', 'collides', 'step'].map(name => [name, async () => { calls.push(name); return true; }]));
+    const out = await runTrain({ job: trainJob(SOURCE), trainLanding, clock,
+      trainV2: { mechanical, protocolVersion: TRAIN_PROTOCOL_VERSION, scope: { repositoryId: REPOSITORY_ID, targetBranch: 'main' },
+        command: async () => { calls.push('command'); return {}; } } });
+    assert.equal(out.sideEffects, 0);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('打开档：一直读不到时批超过十次接手后这一拍判红并写明 PR，人不被退回', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  for (const [answer, red] of [[{ state: 'pending', unreadable: true }, true], [{ state: 'pending' }, false]]) {
+    const { w, beat, calls } = await onBeat({ answer });
+    const reasons = [];
+    for (let n = 0; n < 14; n++) { const r = await beat(); console.error(JSON.stringify([r?.stage10, r?.stage8, r?.reason, calls.length, r?.facts?.reason, r?.steps?.length, r?.facts?.wait])); reasons.push(r?.reason ?? null); }
+    const first = reasons.findIndex(r => String(r).startsWith('TRAIN_MECHANICAL_UNREADABLE:pr='));
+    if (red) assert.ok(first > 0 && reasons.at(-1) === reasons[first], JSON.stringify(reasons));
+    else assert.equal(first, -1, JSON.stringify(reasons));
+    assert.ok(calls.length);
+    assert.deepEqual(w.effects.returned, []);
   }
 });

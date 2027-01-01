@@ -283,10 +283,12 @@ test('the command line refuses to run without --main', () => {
 // and stand-ins for the Actions API and the landing port.
 const ON = Object.freeze({ mode: 'on', maxAttemptsPerPr: 3 });
 const NOW = Date.parse('2027-01-01T00:00:00Z');
+const ON_MAIN = repo => ({ event: 'workflow_dispatch', head_branch: 'main', head_sha: repo.base });
 
 function onTrain(repo, { config = ON, tamper = out => out } = {}) {
   repo.git('remote', 'add', 'origin', repo.root);
   repo.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+  repo.git('branch', '-f', 'main', repo.base);
   const runs = [], dispatches = [], commits = [], lines = [], outputs = new Map();
   let now = NOW;
   const actions = {
@@ -297,7 +299,7 @@ function onTrain(repo, { config = ON, tamper = out => out } = {}) {
     },
     async post(route, { inputs }) {
       dispatches.push(inputs);
-      runs.unshift({ id: runs.length + 1, status: 'queued', created_at: new Date(now).toISOString(),
+      runs.unshift({ id: runs.length + 1, ...ON_MAIN(repo), status: 'queued', created_at: new Date(now).toISOString(),
         display_title: mechanicalOnRunName({ pr: Number(inputs.pr), head: inputs.head, tree: inputs.tree, trigger: inputs.trigger }) });
       return { status: 204 };
     },
@@ -507,7 +509,7 @@ test('on: attempts are counted per pull request over its heads, and a cancelled 
   const repo = repository(t);
   const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2');
   const train = onTrain(repo), input = stepInput(repo, { head, previous: main, main });
-  for (let n = 0; n < 3; n++) train.runs.push({ id: 100 + n, status: 'completed', conclusion: 'success',
+  for (let n = 0; n < 3; n++) train.runs.push({ id: 100 + n, ...ON_MAIN(repo), status: 'completed', conclusion: 'success',
     display_title: mechanicalOnRunName({ pr: 7, head: repo.base, tree: repo.base, trigger: n ? 'conflict' : 'version_collision' }) });
   assert.deepEqual(await train.port.step(input), { state: 'refused', reason: 'attempt_limit' });
   assert.equal(train.dispatches.length, 0);
@@ -518,6 +520,26 @@ test('on: attempts are counted per pull request over its heads, and a cancelled 
   next.runs.push(...train.runs);
   assert.deepEqual(await next.port.step(again), { state: 'pending' });
   assert.equal(next.dispatches.length, 1);
+});
+
+test('on: a run that is not a dispatch of main is not a result, whatever its title says', async t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2');
+  const input = stepInput(repo, { head, previous: main, main });
+  for (const forged of [{ event: 'push' }, { event: 'pull_request' }, { head_branch: 'fix/forged' },
+    { head_sha: head } /* a tag named main on a commit main does not have */, { head_sha: 'e'.repeat(40) }, { head_sha: undefined }]) {
+    const train = onTrain(repo);
+    assert.deepEqual(await train.port.step(input), { state: 'pending' });
+    train.finish();
+    Object.assign(train.runs[0], forged);
+    // The next tick neither reads it nor waits for it: it dispatches its own run.
+    const next = onTrain({ ...repo, git: () => '' });
+    next.runs.push(...train.runs);
+    assert.deepEqual(await next.port.step(input), { state: 'pending' }, JSON.stringify(forged));
+    assert.equal(next.dispatches.length, 1);
+    assert.equal(next.commits.length, 0);
+    repo.git('remote', 'remove', 'origin');
+  }
 });
 
 test('on: an unreadable collision check is not recorded as not_a_collision', t => {

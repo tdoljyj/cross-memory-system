@@ -158,6 +158,8 @@ export async function runTrain(ports) {
   catch (e) { if (fx.n > 0) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { sideEffects: fx.n }); throw e; }
 }
 
+// Mechanical mode 'on': after this many takings of one forming batch, an answer still not read turns the tick red.
+const MECHANICAL_UNREADABLE_GENERATIONS = 10;
 // The kinds of pending work one tick may walk (activate, compose, stage, reconcile, adopt): T2's step cap per tick.
 const MAINTENANCE_STEPS_MAX = 5;
 // 组批一拍最多按名次过门的成员数（任务 30cd4cbe；与 held 前 N 项同取 20，长队列不放大本拍读量）。
@@ -1229,12 +1231,18 @@ async function formSharedChain({ batch, members, testMergeSha, github, landing, 
     // Mechanical mode 'on': a conflict, or a plugin number the previous step already has, may be finished by a verified step
     // commit with the same two parents. A refusal leaves what the train does without it.
     const collides = conflict || (mechanical ? await mechanical.collides({ previous, head: member.headSha }) : false);
-    if (collides === 'unknown') return { pending: true };
+    // Waiting for an answer is not a refusal, but a batch that has been taken up this often and still gets none holds the queue:
+    // the tick goes red and says whom it is waiting on (`unreadable`: no answer, not a run that is still going).
+    const unanswered = () => {
+      if (batch.generation > MECHANICAL_UNREADABLE_GENERATIONS) fx.stall = `TRAIN_MECHANICAL_UNREADABLE:pr=${member.pr}`;
+      return { pending: true };
+    };
+    if (collides === 'unknown') return unanswered();
     const step = mechanical && collides
       ? await mechanical.step({ ...batchHandle(batch), main: batch.baseSha, member, previous,
         tip: conflict ? previous : merged.sha, trigger: conflict ? 'conflict' : 'version_collision' })
       : null;
-    if (step?.state === 'pending') return { pending: true };
+    if (step?.state === 'pending') return step.unreadable ? unanswered() : { pending: true };
     if (step?.state === 'ready') { fx.n++; shas.push(step.sha); continue; }
     if (conflict) return { conflict: member };
     shas.push(merged.sha);

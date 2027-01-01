@@ -37,13 +37,13 @@ permissions:
 
 concurrency:
   # A skipped run must not displace the tick waiting in the group.
-  group: whimwren-train-hosted${{ github.event.workflow_run.name == 'whimwren-train-mechanical' && !startsWith(github.event.workflow_run.display_title, 'train-mechanical-on ') && '-skipped' || '' }}
+  group: whimwren-train-hosted${{ startsWith(github.event.workflow_run.path, '.github/workflows/whimwren-train-mechanical.yml') && !startsWith(github.event.workflow_run.display_title, 'train-mechanical-on ') && '-skipped' || '' }}
   cancel-in-progress: false
 
 jobs:
   tick:
     name: whimwren-train-hosted
-    if: github.ref == 'refs/heads/main' && !(github.event.workflow_run.name == 'whimwren-train-mechanical' && !startsWith(github.event.workflow_run.display_title, 'train-mechanical-on '))
+    if: github.ref == 'refs/heads/main' && !(startsWith(github.event.workflow_run.path, '.github/workflows/whimwren-train-mechanical.yml') && !startsWith(github.event.workflow_run.display_title, 'train-mechanical-on '))
     runs-on: ubuntu-slim
     timeout-minutes: 10
     environment: whimwren-admission
