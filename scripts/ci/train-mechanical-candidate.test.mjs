@@ -326,7 +326,7 @@ function onTrain(repo, { config = ON, tamper = out => out } = {}) {
     },
   };
   const port = createMechanicalOn({ config, git: mechanicalGit(repo.root, 'unused'), actions,
-    landing, log: line => lines.push(line), clock: () => now });
+    landing, log: line => lines.push(line), clock: () => now, pause: async ms => { now += ms; } });
   return {
     port, runs, dispatches, commits, lines, actions, landing,
     wait(ms) { now += ms; },
@@ -470,11 +470,37 @@ test('on: a fetch that fails is not a refusal of the pull request', async t => {
   const repo = repository(t);
   const head = repo.pr('two', '1.0.2'), gone = 'f'.repeat(40);
   const train = onTrain(repo);
-  assert.equal(await train.port.admits({ member: { pr: 7, headSha: head }, mainSha: gone }), 'unknown');
+  // No run is dispatched for a member that cannot be checked, so it is returned after a few reads, not skipped for good.
+  assert.equal(await train.port.admits({ member: { pr: 7, headSha: head }, mainSha: gone, boarding: true }), false);
+  assert.equal(train.lines.filter(line => line.includes('"unread"')).length, 2);
+  assert.equal(train.lines.filter(line => line.includes('"refused"')).length, 1);
   assert.equal(await train.port.collides({ previous: gone, head }), 'unknown');
   assert.equal((await train.port.step(stepInput(repo, { head, previous: gone, main: gone }))).state, 'pending');
   assert.equal(train.dispatches.length, 0);
   await train.port.prepare();
+});
+
+test('on: an admission that fails once is read again, and a slow one is not', async t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2');
+  const train = onTrain(repo);
+  const git = mechanicalGit(repo.root, 'unused');
+  let fail = 1, slow = 0, reads = 0;
+  const port = createMechanicalOn({ config: ON, actions: train.actions, landing: train.landing, clock: () => reads * slow,
+    pause: async () => {}, git: { ...git, async fetch(shas) {
+      reads++;
+      if (fail-- > 0) throw Object.assign(new Error('fetch'), { transient: true });
+      return git.fetch(shas);
+    } } });
+  assert.equal(await port.admits({ member: { pr: 7, headSha: head }, mainSha: main, boarding: true }), true);
+  assert.equal(reads, 2);
+  fail = 9; reads = 0; slow = 120_000;
+  assert.equal(await port.admits({ member: { pr: 7, headSha: head }, mainSha: main, boarding: true }), false);
+  assert.equal(reads, 1);
+  // Already in a batch: one read, and the member waits.
+  fail = 9; reads = 0; slow = 0;
+  assert.equal(await port.admits({ member: { pr: 7, headSha: head }, mainSha: main }), 'unknown');
+  assert.equal(reads, 1);
 });
 
 test('on: the candidate in a job log — the last complete set wins, a cut log has none', () => {

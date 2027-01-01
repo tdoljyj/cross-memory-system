@@ -583,9 +583,9 @@ class RealRequestCallChains(unittest.TestCase):
                 shutil.copy2(ROOT / name, repo / name)
             shutil.copytree(ROOT / "memory", repo / "memory")
             shutil.copytree(ROOT / "config", repo / "config")
-            pointer_dir = repo / "artifacts" / "clued-two-level-snapshots"
+            pointer_dir = repo / "artifacts" / "whimwren-two-level-snapshots"
             pointer_dir.mkdir(parents=True)
-            shutil.copy2(ROOT / "artifacts" / "clued-two-level-snapshots" / "current.json", pointer_dir / "current.json")
+            shutil.copy2(ROOT / "artifacts" / "whimwren-two-level-snapshots" / "current.json", pointer_dir / "current.json")
             endpoint = temp / "endpoint-memory"
             endpoint_ps = str(endpoint).replace("'", "''")
             python_ps = str(python_dir).replace("'", "''")

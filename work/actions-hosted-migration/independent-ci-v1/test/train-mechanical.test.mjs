@@ -8,9 +8,9 @@ import { parseMechanicalTrainConfig, planMechanical, mechanicalNotice, MECHANICA
 const root = new URL('../../../../', import.meta.url);
 const config = mode => parseMechanicalTrainConfig(JSON.stringify({ schema: 1, mode, max_attempts_per_pr: 3 }));
 
-test('the committed switch records only', () => {
+test('the committed switch is on', () => {
   const committed = parseMechanicalTrainConfig(fs.readFileSync(new URL(MECHANICAL_CONFIG, root), 'utf8'));
-  assert.deepEqual({ ...committed }, { mode: 'log', maxAttemptsPerPr: 3 });
+  assert.deepEqual({ ...committed }, { mode: 'on', maxAttemptsPerPr: 3 });
 });
 
 test('a missing, broken or unknown switch is off', () => {

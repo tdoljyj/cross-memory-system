@@ -1828,7 +1828,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
 
     // F29: Canonical mutation succeeds atomically; retired local Markdown/Git write path is fail-closed.
     const memoryDigestBefore = await treeDigest(path.join(REPO_ROOT, 'memory'));
-    const snapshotDigestBefore = await treeDigest(path.join(REPO_ROOT, 'artifacts', 'clued-two-level-snapshots'));
+    const snapshotDigestBefore = await treeDigest(path.join(REPO_ROOT, 'artifacts', 'whimwren-two-level-snapshots'));
     const gitBefore = execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: REPO_ROOT, encoding: 'utf8' });
     const canonicalF29 = await rpc(owner, 'whimwren_p5_mutate', TOKENS.owner,
       mutation(ownerCtx, IDS.recordF29, 1, 'f29-canonical-control', 'canonical-only-v2'));
@@ -1845,7 +1845,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(retiredExit, 2);
     check(retiredStderr.includes('local_snapshot_is_read_only'), 'retired local write reports fail-closed error');
     equal(await treeDigest(path.join(REPO_ROOT, 'memory')), memoryDigestBefore);
-    equal(await treeDigest(path.join(REPO_ROOT, 'artifacts', 'clued-two-level-snapshots')), snapshotDigestBefore);
+    equal(await treeDigest(path.join(REPO_ROOT, 'artifacts', 'whimwren-two-level-snapshots')), snapshotDigestBefore);
     equal(execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: REPO_ROOT, encoding: 'utf8' }), gitBefore);
     record('git_canonical_conflict_evidence.jsonl', 'F29_canonical_only_and_projection_fail_closed', {
       canonical_result: canonicalF29, retired_entry_exit: retiredExit,
