@@ -181,6 +181,7 @@
   "apps/whimwren-cloud/tests/model-domain-ref-resolver.test.mjs": 1,
   "apps/whimwren-cloud/tests/model-domain-successor-db.test.mjs": 7,
   "apps/whimwren-cloud/tests/model-domain-successor-rpc-source.test.mjs": 1,
+  "apps/whimwren-cloud/tests/model-m2-qualification-issue-db-repro.test.mjs": 13,
   "apps/whimwren-cloud/tests/model-reference-owner-source.test.mjs": 1,
   "apps/whimwren-cloud/tests/mtpe-frontier-eligibility-v2-1-db.test.mjs": 4,
   "apps/whimwren-cloud/tests/mtpe-frontier-eligibility-v2-db.test.mjs": 5,
