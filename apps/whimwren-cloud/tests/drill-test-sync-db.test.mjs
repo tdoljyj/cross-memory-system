@@ -502,7 +502,7 @@ test('hosted platform on a database: PUBLIC SELECT on the platform\'s cron seque
     assert.equal(caught.state, 'in-sync');
     assert.deepEqual(caught.applied, production.slice(gatewayAt).map((r) => `${r.version}_${r.name}`));
     assert.deepEqual(identity(await readTestHistory(admin)), identity(production));
-    assert.equal((await admin.query(`select pg_catalog.has_sequence_privilege('clued_worker_gateway', 'cron.job_jobid_seq', 'SELECT') as reads`)).rows[0].reads, true,
+    assert.equal((await admin.query(`select pg_catalog.has_sequence_privilege('whimwren_worker_gateway', 'cron.job_jobid_seq', 'SELECT') as reads`)).rows[0].reads, true,
       'the platform\'s grant is still there: the row was not let through by removing it');
   });
 });

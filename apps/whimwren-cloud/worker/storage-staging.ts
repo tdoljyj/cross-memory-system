@@ -548,7 +548,7 @@ const uploadMessage: Record<StorageUploadCode, string> = {
   storage_upload_unavailable: "Storage upload unavailable.",
   ...storagePathMessages,
 };
-// 489152fa B8-G: the message names the public whimwren_* tool, never a retired clued_ name.
+// 489152fa B8-G: the message names the public whimwren_* tool.
 export function uploadErrorBody(code: StorageUploadCode) { return { error: code, message: publicToolText(uploadMessage[code]) }; }
 
 export async function handleStagingPut(request: Request, runtime: StagingRuntime | null, stagingId: string): Promise<Response> {

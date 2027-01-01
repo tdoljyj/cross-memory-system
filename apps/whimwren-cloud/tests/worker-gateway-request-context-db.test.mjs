@@ -10,6 +10,8 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// The probe grants to the role by its earlier name, which this migration removes: it is left out of the replay.
+const dropOldRole = '20270101220000_whimwren_drop_old_gateway_role_v1.sql';
 const openMigration = '20261009160000_worker_gateway_request_context_probe_v1.sql';
 const closeMigration = '20261009160100_close_worker_gateway_request_context_probe_v1.sql';
 const signature = 'public.clued_worker_request_context_probe_v1()';
@@ -60,7 +62,8 @@ test('temporary gateway probe reports real invoker settings and closes permanent
         grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
       const migrations = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter(n => n.endsWith('.sql')).sort();
       assert.ok(migrations.indexOf('20261009070001_issuer_identity_credentials_v1.sql') < migrations.indexOf(openMigration));
-      for (const name of migrations.filter(n => n !== openMigration && n !== closeMigration)) {
+      assert.ok(migrations.includes(dropOldRole));
+      for (const name of migrations.filter(n => n !== openMigration && n !== closeMigration && n !== dropOldRole)) {
         try { await admin.query(await sql(name)); }
         catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       }
