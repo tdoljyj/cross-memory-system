@@ -292,7 +292,7 @@ function env(overrides = {}) {
     GITHUB_REPOSITORY: "o/r",
     GITHUB_TOKEN: "ghs_test",
     GITHUB_API_URL: "https://api.test",
-    WHIMWREN_CONTEXT_READ_TOKEN: "clued_bnd_test",
+    WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_test",
     GITHUB_RUN_ID: "9001",
     GITHUB_WORKSPACE: ROOT,
     // Task 6c49037d: a passing fault of a Whimwren call is retried at once here (the pause is 1s, 2s otherwise).
@@ -363,13 +363,13 @@ const COMMIT = `GET https://api.test/repos/o/r/commits/`;
 const COMPARE = `GET https://api.test/repos/o/r/compare/`;
 const RUNS = `GET https://api.test/repos/o/r/actions/runs`;
 const VERIFY = `POST ${RPC_URL}`;
-const files = { body: [{ filename: "apps/clued-cloud/worker/index.ts" }, { filename: "docs/new.md", previous_filename: "docs/old.md" }] };
+const files = { body: [{ filename: "apps/whimwren-cloud/worker/index.ts" }, { filename: "docs/new.md", previous_filename: "docs/old.md" }] };
 const admittedPayload = { status: "ok", verdict: "ADMITTED", reasons: [], paths_outside_write_set: [], current_fence: 1,
   independent_review: { gate: "off", effective_gate: "off", version: 1, default: "off", verdict: "required",
     reviewer_label: null, receipt_seq: null, reviewed_head: null },
   execution_epoch: 1, claim: { claim_id: CLAIM, task_id: TASK, context_key: 'global', status: "ACTIVE", fence: 1,
     execution_epoch: 1, lease_version: 1, expires_at: "2026-10-01T13:00:00Z", base_commit: CLAIM_BASE,
-    write_set: ["apps/clued-cloud/**", "docs/**"], holder_binding_id: "should-not-leak" } };
+    write_set: ["apps/whimwren-cloud/**", "docs/**"], holder_binding_id: "should-not-leak" } };
 function bindingPayload(input, changes = {}) {
   const split = input.pr_ref.lastIndexOf('#');
   return { status: 'ok', binding_status: 'bound', reason: null, repository: input.pr_ref.slice(0, split),
@@ -429,15 +429,15 @@ test("enforced: the RPC is called on PostgREST with the publishable key and the 
   assert.match(PUBLIC.key, /^sb_publishable_[A-Za-z0-9_-]+$/);
   assert.match(PUBLIC.url, /^https:\/\/[a-z]+\.supabase\.co$/);
   assert.deepEqual(call.body, {
-    p_token_hash: sha256Hex("clued_bnd_test"),
-    p_input: { scope: "global", claim_id: CLAIM, changed_paths: ["apps/clued-cloud/worker/index.ts", "docs/new.md", "docs/old.md"], head_sha: HEAD, base_sha: BASE, pr_ref: "o/r#452", target_branch: "main",
+    p_token_hash: sha256Hex("whimwren_bnd_test"),
+    p_input: { scope: "global", claim_id: CLAIM, changed_paths: ["apps/whimwren-cloud/worker/index.ts", "docs/new.md", "docs/old.md"], head_sha: HEAD, base_sha: BASE, pr_ref: "o/r#452", target_branch: "main",
       // The trusted list goes to Native with every main verification; Native reads only it.
       mechanical_paths_proven: [], mechanical_policy: admissionModule.trustedMechanicalPolicy(),
       // Merge Admission v0.1 §10 (step 3): the mode goes into the Receipts.
       admission_mode: { state: "normal", layer: "code", reruns_per_head: outcome.admission_mode.rules.reruns_per_head } },
   });
-  assert.equal(sha256Hex("clued_bnd_test").length, 64);
-  assert.ok(!JSON.stringify(call.body).includes("clued_bnd_test"), "only the hash leaves the runner");
+  assert.equal(sha256Hex("whimwren_bnd_test").length, 64);
+  assert.ok(!JSON.stringify(call.body).includes("whimwren_bnd_test"), "only the hash leaves the runner");
   assert.ok(calls.find((c) => c.url.includes("/compare/") && !c.url.includes(`/compare/${TIP}...`)).url.endsWith(`/compare/${CLAIM_BASE}...${BASE}`));
 });
 
@@ -633,7 +633,7 @@ test("workflow filters: parser reads this repository and globs follow GitHub sem
   assert.equal(workflowApplies(byFile["whimwren-ci-runner-heartbeat.yml"].pull_request, ["x"]).applies, false);
   assert.equal(byFile["memory-publication-gate.yml"].pull_request.paths.length > 0, true, "pull_request_target filters are read");
 
-  assert.ok(globToRegExp("apps/clued-cloud/**").test("apps/clued-cloud/a/b/c.ts"));
+  assert.ok(globToRegExp("apps/whimwren-cloud/**").test("apps/whimwren-cloud/a/b/c.ts"));
   assert.ok(!globToRegExp("*.md").test("docs/a.md"));
   assert.ok(globToRegExp("**/*.md").test("docs/a.md"));
   assert.ok(globToRegExp("**/*.md").test("a.md"));
@@ -1390,7 +1390,7 @@ test("dispatch admission: verifies the claim on the default branch only, against
   const verify = calls.find((c) => c.method === "POST");
   assert.deepEqual(verify.body.p_input, { scope: "global", claim_id: CLAIM, head_sha: HEAD, ci_dispatch: true,
     repository: "o/r", target_branch: "feature/x", workflow: "whimwren-g4-database.yml" });
-  assert.equal(verify.body.p_token_hash, sha256Hex("clued_bnd_test"));
+  assert.equal(verify.body.p_token_hash, sha256Hex("whimwren_bnd_test"));
 
   ({ fetchImpl } = fakeFetch({ ...script, [VERIFY]: { body: { ...admittedPayload, verdict: "REJECTED", reasons: ["claim_not_current"] } } }));
   outcome = await dispatchAdmit({ env: base, fetchImpl, workspace: ROOT });
@@ -2096,7 +2096,7 @@ test("enforced: a PR that unties a heavy job from the gate is REJECTED even with
   const b64 = (text) => ({ body: { content: Buffer.from(text).toString("base64"), encoding: "base64" } });
   const CONTENTS = "GET https://api.test/repos/o/r/contents/.github/workflows/whimwren-g4-database.yml";
   const workflowFiles = { body: [{ filename: ".github/workflows/whimwren-g4-database.yml", status: "modified" },
-    { filename: ".github/workflows/old.yml", status: "removed" }, { filename: "apps/clued-cloud/package.json", status: "modified" }] };
+    { filename: ".github/workflows/old.yml", status: "removed" }, { filename: "apps/whimwren-cloud/package.json", status: "modified" }] };
   const OLD = "GET https://api.test/repos/o/r/contents/.github/workflows/old.yml";
   const oldWorkflow = b64("name: old\non: pull_request\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n");
   const { fetchImpl, calls } = fakeFetch({ [FILES]: workflowFiles, [VERIFY]: { body: admittedPayload }, [COMPARE]: { body: { status: "ahead" } },
@@ -2130,7 +2130,7 @@ test("enforced: a PR that unties a heavy job from the gate is REJECTED even with
 // --- App-posted check (Owner Decision 37e01bb1).
 
 test("efficiency claimless code and docs still publish only through Native's existing no-publication decision", async () => {
-  for (const filename of ['apps/clued-cloud/worker/example.ts', 'docs/example.md']) {
+  for (const filename of ['apps/whimwren-cloud/worker/example.ts', 'docs/example.md']) {
     const unbound = call => ({ body: bindingPayload(call.body.p_input, { binding_status: 'unbound', scope: null,
       task_id: null, claim: null, head_authorization_id: null }) });
     const actualPR = freshPull({ body: '', head: { sha: HEAD }, changed_files: 1 });
@@ -2236,7 +2236,7 @@ test("token and App settings: read from their WHIMWREN_ names; without them noth
     return calls.find((c) => c.url === RPC_URL && c.body?.p_input?.action !== 'resolve_pr_claim').body.p_token_hash;
   };
   assert.equal(await admitted({ WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_new" }), sha256Hex("whimwren_bnd_new"));
-  assert.equal(await admitted({}), sha256Hex("clued_bnd_test"));
+  assert.equal(await admitted({}), sha256Hex("whimwren_bnd_test"));
   const missing = /WHIMWREN_CONTEXT_READ_TOKEN is not set/;
   for (const overrides of [{ WHIMWREN_CONTEXT_READ_TOKEN: undefined }, { WHIMWREN_CONTEXT_READ_TOKEN: "" }]) {
     await assert.rejects(evaluateIn({ env: env(overrides), event: withClaim(), eventName: "pull_request",
@@ -3019,16 +3019,11 @@ test("owner review (re-review 7, MAJOR-3): environments, new secrets, self-hoste
   // Protected paths (re-review 8, Owner Decision f2bf949a): by path only,
   // including the admission job's own self-tests (MAJOR-1) and every workflow (MAJOR-2).
   const paths = ["scripts/ci/whimwren-work-admission.mjs", "scripts/ci/whimwren-work-admission.test.mjs", "scripts/ci/whimwren_release_tags.py",
-    "scripts/runner/README.md", ".github/workflows/anything.yml", ".github/actions/x/action.yml", "apps/clued-cloud/scripts/production-release-gate.mjs",
-    "apps/clued-cloud/package.json", "apps/clued-cloud/package-lock.json", "apps/clued-cloud/wrangler.production.jsonc",
-    "apps/clued-cloud/app/supabase-public-config.ts"];
-  assert.deepEqual(protectedPathFindings([...paths, "docs/x.md", "apps/clued-cloud/worker/index.ts", "scripts/hooks/x.py", "memory/x.md"]),
+    "scripts/runner/README.md", ".github/workflows/anything.yml", ".github/actions/x/action.yml", "apps/whimwren-cloud/scripts/production-release-gate.mjs",
+    "apps/whimwren-cloud/package.json", "apps/whimwren-cloud/package-lock.json", "apps/whimwren-cloud/wrangler.production.jsonc",
+    "apps/whimwren-cloud/app/supabase-public-config.ts"];
+  assert.deepEqual(protectedPathFindings([...paths, "docs/x.md", "apps/whimwren-cloud/worker/index.ts", "scripts/hooks/x.py", "memory/x.md"]),
     paths.map((p) => `protected_path:${p}`));
-  // Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 之后，同一批文件在新位置同样受保护，应用的其余文件同样不受保护。
-  const moved = paths.filter((p) => p.startsWith("apps/clued-cloud/")).map((p) => p.replace("apps/clued-cloud/", "apps/whimwren-cloud/"));
-  assert.equal(moved.length, 5);
-  assert.deepEqual(protectedPathFindings([...moved, "apps/whimwren-cloud/worker/index.ts", "apps/whimwren-cloud/tests/x.test.mjs"]),
-    moved.map((p) => `protected_path:${p}`));
 });
 
 test("owner review: the workflows on main that hold an environment are exactly the release, storage, attestation and admission ones", () => {
@@ -3067,7 +3062,7 @@ test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with 
   const asked = calls.find((c) => c.url.endsWith(OWNER_REVIEW_RPC));
   assert.deepEqual(asked.body.p_input, { action: "repo.protected_change", resources: [`repo:o/r/${HEAD}`],
     note: `o/r#452 @ aaaaaaaaaaaa: 1 protected path(s) changed, see https://github.com/o/r/compare/${TIP}...${HEAD} (scripts/ci/whimwren-work-admission.mjs)` });
-  assert.equal(asked.body.p_token_hash, sha256Hex("clued_bnd_test"));
+  assert.equal(asked.body.p_token_hash, sha256Hex("whimwren_bnd_test"));
   ({ outcome } = await run(pending, { WHIMWREN_CONFIRM_ORIGIN: "https://example.test/" }));
   assert.equal(outcome.owner_review.confirm_url, "https://example.test/confirm/r1");
   assert.equal(outcome.admitted, false, "an explicit legacy link still requires the Owner Grant");
@@ -3252,9 +3247,9 @@ test("owner review door (Task 2b2359da, 6c49037d): a passing fault (500 57014, a
 });
 
 test("owner review (re-review 9, MINOR-2): checkout attributes, submodules and npm configuration are protected", () => {
-  assert.deepEqual(protectedPathFindings([".gitattributes", "apps/clued-cloud/.gitattributes", ".gitmodules", "docs/.gitkeep", "apps/clued-cloud/.npmrc", ".npmrc"]),
-    ["protected_path:.gitattributes", "protected_path:apps/clued-cloud/.gitattributes", "protected_path:.gitmodules",
-      "protected_path:apps/clued-cloud/.npmrc", "protected_path:.npmrc"]);
+  assert.deepEqual(protectedPathFindings([".gitattributes", "apps/whimwren-cloud/.gitattributes", ".gitmodules", "docs/.gitkeep", "apps/whimwren-cloud/.npmrc", ".npmrc"]),
+    ["protected_path:.gitattributes", "protected_path:apps/whimwren-cloud/.gitattributes", "protected_path:.gitmodules",
+      "protected_path:apps/whimwren-cloud/.npmrc", "protected_path:.npmrc"]);
 });
 
 test("reverify (re-review 9, MINOR-4): an unavailable Owner review door leaves the check alone", async () => {
@@ -6217,7 +6212,7 @@ test("hosted identity: the token is sent only when the door answers that nothing
     assert.equal(w.calls.filter((c) => c.kind === "token").length, tokenCalls, JSON.stringify(hosted));
     assert.equal(w.calls.filter((c) => c.kind === "hosted").length, 1, JSON.stringify(hosted));
     assert.deepEqual(reply.body, tokenCalls ? { via: "token" } : hosted.body, JSON.stringify(hosted));
-    if (tokenCalls) assert.equal(w.calls.at(-1).body.p_token_hash, admissionModule.sha256Hex("clued_bnd_test"));
+    if (tokenCalls) assert.equal(w.calls.at(-1).body.p_token_hash, admissionModule.sha256Hex("whimwren_bnd_test"));
   }
   // An RPC outside the contract's list never goes to the door.
   const w = hostedWorld({ token: { body: { via: "token" } } });
@@ -6830,7 +6825,7 @@ test("whimwren B4 env whimwren-g4-database.yml: the renamed-env gate is register
     [`workflow_gate:${file}:admission_gate_changed`]);
 });
 
-// Whimwren 改名 B8-J：两个 public-mcp 工作流写死的测试令牌前缀 clued_bnd_ / clued_ses_ 改成 whimwren_*，别的字节不变。
+// Whimwren 改名 B8-J：两个 public-mcp 工作流写死的测试令牌前缀 whimwren_bnd_ / clued_ses_ 改成 whimwren_*，别的字节不变。
 // 新字节是登记过的 Source，就是盘上文件，唯一前一版是 B7 标签那一版，门不变；没有目录行，工作流 PR 会被拒。
 for (const [file, before, after] of [
   [".github/workflows/public-mcp-behavior.yml", "491cd992ff9af50b9719f3223c9c1dc766fdf79c", "ee63d664323e425fe05e6e7ec7dc647515893682"],

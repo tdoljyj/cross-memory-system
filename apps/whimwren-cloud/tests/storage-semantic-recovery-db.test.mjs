@@ -420,7 +420,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
     const job = await ctx.submitJob(target, client, ctx.replace(source.path, source.provider_file_version, { content: "new semantic bytes" }));
     const result = await ctx.executor(target, storage, undefined, undefined, null, { semantic: true }).run(job.reference);
     assert.equal(result.status, "committed", JSON.stringify({ result, cloudErrors }));assert.equal(storage.content(source.provider_file_id), "new semantic bytes");
-    assert.equal((await ctx.pins(source.id)).length, 1);assert.equal(storage.files.get(source.provider_file_id).appProperties.clued_intent_id, (await ctx.journal(job)).id);
+    assert.equal((await ctx.pins(source.id)).length, 1);assert.equal(storage.files.get(source.provider_file_id).appProperties.whimwren_intent_id, (await ctx.journal(job)).id);
    });
    await t.test("actual lost replace upload is verified and settled after I9 without another upload", async () => {
     const { target, client, storage } = await ctx.setup();const source = await ctx.createFile(target, client, storage, "replace.txt");

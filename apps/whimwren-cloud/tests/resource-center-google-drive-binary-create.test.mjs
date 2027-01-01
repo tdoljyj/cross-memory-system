@@ -74,7 +74,7 @@ test("binary up to 5 MiB: one multipart POST with the requested MIME and exact b
   assert.deepEqual(f.calls, ["generate", "persist", "multipart"]);
   assert.equal(drive.received.mediaType, "image/png");
   assert.equal(drive.received.metadata.mimeType, "image/png");
-  assert.equal(drive.received.metadata.appProperties.clued_intent_id, intent);
+  assert.equal(drive.received.metadata.appProperties.whimwren_intent_id, intent);
   assert.equal(Buffer.compare(drive.received.bytes, Buffer.from(bytes)), 0);
   assert.equal(f.attempt().size, String(bytes.length)); assert.equal(f.attempt().sha256, sha256Hex(bytes));
 });

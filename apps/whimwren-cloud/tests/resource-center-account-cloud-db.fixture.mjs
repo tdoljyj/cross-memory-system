@@ -156,7 +156,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
       if (init.method === "POST") {
         state.posts++;
         const raw = init.body, match = /\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw), metadata = JSON.parse(match?.[0] ?? raw);
-        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
+        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.whimwren_intent_id])).rows[0].provider_attempt;
         assert.equal(attempt.provider_file_id, metadata.id);
         const created = { ...metadata, version: "1", trashed: false, size: attempt.size, sha256Checksum: attempt.sha256 };
         files.set(metadata.id, created);

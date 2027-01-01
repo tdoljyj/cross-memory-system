@@ -49,7 +49,7 @@ def ps(args, **kw):
 
 
 def token():
-    return 'clued_hbt_' + ''.join(secrets.choice(ALPHABET) for _ in range(43))
+    return 'whimwren_hbt_' + ''.join(secrets.choice(ALPHABET) for _ in range(43))
 
 
 def tree(path):
@@ -169,9 +169,9 @@ class ReplaceHeartbeatToken(unittest.TestCase):
     def test_shape_refusals_and_zeroing(self):
         good = token()
         cases = {
-            'HEARTBEAT_TOKEN_IS_NOT_A_HEARTBEAT_TOKEN': ['clued_bnd_' + 'A' * 43, 'clued_bnd_' + 'A' * 8, 'whimwren_bnd_' + 'A' * 43],
+            'HEARTBEAT_TOKEN_IS_NOT_A_HEARTBEAT_TOKEN': ['whimwren_bnd_' + 'A' * 43, 'whimwren_bnd_' + 'A' * 8],
             'HEARTBEAT_TOKEN_SHAPE_REFUSED': [good[:-1], good + 'A', good + ' ', good + '\n\n', good + '\r\n\r\n', '\ufeff' + good, ' ' + good,
-                                              good[:-1] + '=', good[:-1] + '.', 'clued_hbt_' + 'A' * 42 + '!', good.replace('clued_hbt_', 'Whimwren_hbt_'), 'x' * 53],
+                                              good[:-1] + '=', good[:-1] + '.', 'whimwren_hbt_' + 'A' * 42 + '!', good.replace('whimwren_hbt_', 'Whimwren_hbt_'), 'x' * 53],
         }
         for code, texts in cases.items():
             for t in texts:

@@ -181,9 +181,9 @@ def validate_plan(plan, now):
 def command(plan, handle):
     require(type(handle) is int and handle > 0, "HANDLE")
     return legacy.command(plan) + [
-        "--clued-observation-handle", str(handle),
-        "--clued-input-token-limit", str(plan["budget"]["input_tokens"]),
-        "--clued-total-token-limit", str(plan["budget"]["total_tokens"])]
+        "--whimwren-observation-handle", str(handle),
+        "--whimwren-input-token-limit", str(plan["budget"]["input_tokens"]),
+        "--whimwren-total-token-limit", str(plan["budget"]["total_tokens"])]
 
 
 def _opened_identity(stream):

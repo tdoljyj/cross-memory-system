@@ -317,7 +317,7 @@ test('心跳可选键 fleet_facts：服务端键表里有，合契约的事实�
   assert.deepEqual(await readFleetFacts({ root, now: NOW }), value);
   // step()：端口 readFleetFacts 读到的事实随这一拍发出
   const sent = [];
-  const hb = new CompanionHeartbeat({ nodeName: 'node-a', scope: 'global', clock: () => NOW, readToken: async () => 'clued_hbt_FixtureHeartbeatToken0123456789abcdefghijkl',
+  const hb = new CompanionHeartbeat({ nodeName: 'node-a', scope: 'global', clock: () => NOW, readToken: async () => 'whimwren_hbt_FixtureHeartbeatToken0123456789abcdefghijkl',
     readStatus: async () => status(), serviceRunning: async () => true, readFleetFacts: ({ now }) => readFleetFacts({ root, now }),
     transport: async msg => { sent.push(msg.payload); return { ok: true, tokenRefused: false, notRegistered: false, autoHandovers: [], watchdogTickAt: NOW, watchdogStale: false }; },
     memory: { get: async () => 0, set: async () => {} } });

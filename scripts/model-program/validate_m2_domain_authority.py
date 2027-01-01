@@ -53,7 +53,9 @@ def common_checks(value, name):
 
 def validate_profile(value):
     common_checks(value, "PROFILE")
-    require(value.get("schema_version") == "clued.model-experiment-authorization-profile/2",
+    # Profiles issued before the rename are signed history under the old name; new ones are issued as whimwren.
+    require(value.get("schema_version") in ("whimwren.model-experiment-authorization-profile/2",
+                                            "clued.model-experiment-authorization-profile/2"),
             "PROFILE_SCHEMA")
     require(value.get("stage_id") == "MODEL-PROGRAM-M2", "PROFILE_STAGE")
     require(value.get("candidate_role") == "M2_REFERENCE_BASELINE", "PROFILE_ROLE")

@@ -54,7 +54,7 @@ export async function testCloudBridge(t,admin,server,{user,profile,decision,conn
     if(init.method==='POST'){
       posts++;const raw=init.body;const match=/\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw);
       const metadata=JSON.parse(match?.[0]??raw);
-      const intent=metadata.appProperties.clued_intent_id;
+      const intent=metadata.appProperties.whimwren_intent_id;
       const saved=(await admin.query('select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1',[intent])).rows[0];
       assert.equal(saved.provider_attempt.provider_file_id,metadata.id);assert.equal(saved.provider_attempt.size,String(Buffer.byteLength(mutation.content)));
       const created={...metadata,version:'1',trashed:false,size:String(Buffer.byteLength(mutation.content)),sha256Checksum:sha(mutation.content)};

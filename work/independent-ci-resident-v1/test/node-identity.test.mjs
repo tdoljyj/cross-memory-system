@@ -61,7 +61,7 @@ test('every refused case fails closed with its code (fields, acceptance pin, the
 test('the identity holds ids and fingerprints only: no private key, no token, no role claim', () => {
   for (const n of Object.values(cases.nodes)) {
     const text = JSON.stringify(n.identity);
-    assert.doesNotMatch(text, /BEGIN [A-Z ]*PRIVATE KEY|clued_bnd_|"[^"]*(?:secret|password)[^"]*"/i);
+    assert.doesNotMatch(text, /BEGIN [A-Z ]*PRIVATE KEY|whimwren_bnd_|"[^"]*(?:secret|password)[^"]*"/i);
     // ciPrincipalRoleRef is the Owner decision that the connection MAY hold ci-admission; nothing says it holds it now.
     assert.equal(Object.keys(n.identity).filter(k => /^(role|mode|holds|active|standby)$/i.test(k)).length, 0);
   }

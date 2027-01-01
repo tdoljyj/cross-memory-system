@@ -24,9 +24,9 @@ test("complete snapshot publication change set is accepted for byte verification
   assert.equal(
     requireAtomicPublication([
       "memory/manifest.json",
-      "artifacts/clued-two-level-snapshots/current.json",
-      "artifacts/clued-two-level-snapshots/published/snap_b/memory/manifest.json",
+      "artifacts/whimwren-two-level-snapshots/current.json",
+      "artifacts/whimwren-two-level-snapshots/published/snap_b/memory/manifest.json",
     ], base, next),
-    "artifacts/clued-two-level-snapshots/published/snap_b/memory",
+    "artifacts/whimwren-two-level-snapshots/published/snap_b/memory",
   );
 });

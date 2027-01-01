@@ -689,7 +689,7 @@ test('E3 + timing: controllerPorts serves a repeated SHA-fixed read from its cac
   const dir = await tmp(t, 'whimwren-timing-'), lines = [];
   const record = { config: { repository: REPO, scope: SCOPE, supabaseUrl: 'https://fixture.supabase.co', publishableKey: 'sb_publishable_test' }, accepted: {}, ciTokenPinSha256: 'a'.repeat(64) };
   const c = countingFetch(), log = observationLog(dir, 'f'.repeat(64));
-  const ports = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log, baseFetch: c.f });
+  const ports = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log, baseFetch: c.f });
   for (let i = 0; i < 3; i++) { await ports.fetchImpl(`${GH}/commits/${A40}`, { headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ghs_SECRET' } }); await settle(); }
   await ports.fetchImpl(`${GH}/pulls/888`, { headers: { authorization: 'Bearer ghs_SECRET' } });
   assert.equal(c.calls.length, 2, 'commits/<sha> once, the PR read every time');

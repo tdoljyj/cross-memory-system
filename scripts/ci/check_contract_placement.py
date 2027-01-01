@@ -21,14 +21,11 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "config/whimwren-components.json"
-# Commits before the Whimwren rename keep the manifest under its old name.
-LEGACY_MANIFEST = "config/clued-components.json"
-# The pre-split layout (contract inside the Skill) only exists in history, under the Skill's old path.
-LEGACY = "skills/clued/references/agent-contract.md"
-COPY = "integrations/claude-code/clued/skills/clued/references/agent-contract.md"
-# Whimwren rename (Task 489152fa): base trees before the rename carry the old schema and Skill identity.
-SCHEMAS = {"clued.components/1", "whimwren.components/1"}
-SKILLS = {"skill.whimwren": "skills/whimwren", "skill.clued": "skills/clued"}
+# The pre-split layout: the contract inside the Skill.
+LEGACY = "skills/whimwren/references/agent-contract.md"
+COPY = "integrations/claude-code/whimwren/skills/whimwren/references/agent-contract.md"
+SCHEMAS = {"whimwren.components/1"}
+SKILLS = {"skill.whimwren": "skills/whimwren"}
 NEW = "protocol/agent/agent-contract.md"
 BUDGET_BYTES = 76_000
 PRODUCTION_BOOTSTRAP = "https://whimwren.com/v1/continuity/bootstrap"
@@ -69,8 +66,6 @@ def under(path: str, root: str) -> bool:
 
 def components(tree: dict[str, Blob]) -> dict[str, dict]:
     blob = tree.get(MANIFEST)
-    if blob is None:
-        blob = tree.get(LEGACY_MANIFEST)
     if blob is None or blob.mode not in REGULAR:
         raise ValueError("component manifest missing or not a regular file")
     manifest = json.loads(blob.data)
@@ -100,7 +95,7 @@ def legacy_identity(tree: dict[str, Blob], manifest: dict[str, dict]) -> bool:
     contract = manifest["agent-contract"]
     source = tree.get(LEGACY)
     return (source is not None and source.mode in REGULAR and
-            contract.get("root") == "skills/clued/references" and
+            contract.get("root") == "skills/whimwren/references" and
             contract.get("files") == ["agent-contract.md"])
 
 
@@ -184,7 +179,7 @@ def check_placement(base: dict[str, Blob], head: dict[str, Blob], *,
             continue
         root = normalized_root(component["root"])
         if skill_path(root) or any(under(root, skill_root) for skill_root in skill_roots):
-            if not (transition and identity == "agent-contract" and root == "skills/clued/references"):
+            if not (transition and identity == "agent-contract" and root == "skills/whimwren/references"):
                 failures.append(f"rule 2: contract component root inside Skill: {identity}")
     if LEGACY in base and LEGACY not in head:
         if base[LEGACY].mode not in REGULAR:
@@ -224,7 +219,7 @@ def git_tree(root: Path, revision: str) -> dict[str, Blob]:
         mode, kind, oid = metadata.decode("ascii").split()
         path = path_bytes.decode("utf-8")
         # All Skill bytes are read independently of editable manifest globs.
-        if not (skill_path(path) or path in {MANIFEST, LEGACY_MANIFEST, NEW} or
+        if not (skill_path(path) or path in {MANIFEST, NEW} or
                 (mode not in REGULAR and path.split("/")[0] in {"skills", "integrations"})):
             continue
         data = subprocess.run(["git", "cat-file", "blob", oid], cwd=root,

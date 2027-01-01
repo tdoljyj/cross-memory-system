@@ -12,7 +12,7 @@
 
 当前品牌名称为 **Whimwren**（原 BeamingFace、Clued）。正式域名为 whimwren.com（网站、Connect 与 MCP 均在此）；上一版品牌域名 beamingface.com 与 dev.beamingface.com 没有上线，已不再作为配置目标。上一版品牌材料见[品牌展示与更名规范 v0.4（BeamingFace，固定，Google Drive）](https://drive.google.com/file/d/1g7G1OPK_CLT4f39whfWyIcQzVm0ygeP5/view)。
 
-`Kooyumi` / `KooYomi` / `Clued` / `clued` 还出现在两类地方：历史原件（已应用的数据库迁移、版本标签、归档与历史记录、固定版本的披露和确认摘要），以及少数还没换掉的技术标识（部分协议字串、数据库对象、读取旧数据或旧客户端的兼容代码）。产品目录 `apps/whimwren-cloud`、Skill/MCP 工具名（`whimwren_*`）、CI 工作流和自托管 runner 已改为 `whimwren`，旧域名已停用；历史原件不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
+`Kooyumi` / `KooYomi` / `Clued` / `clued` 还出现在两类地方：历史原件（已应用的数据库迁移、版本标签、归档与历史记录、固定版本的披露和确认摘要），以及读取这些历史原件的代码。产品目录 `apps/whimwren-cloud`、Skill/MCP 工具名（`whimwren_*`）、CI 工作流和自托管 runner 已改为 `whimwren`，旧域名已停用；历史原件不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
 
 ## Use Whimwren / 使用 Whimwren
 
@@ -21,7 +21,7 @@
 - 网站与 Connect 入口：<https://whimwren.com> · <https://whimwren.com/connect>；开发域名：<https://dev.whimwren.com>。kooyomi.com、beamingface.com、dev.beamingface.com 已不再作为入口。
 - Whimwren Skill：[Skill 入口](./skills/whimwren/SKILL.md) · [安装与更新说明](./skills/README.md)。供支持 Skill 的 Agent 读取和维护经授权的个人与项目上下文，也用于 Whimwren 的开发与维护。
 - 使用 Skill 前，先在客户端连接 Whimwren MCP 并完成授权，再启用 Skill。Skill 提供操作指引；安装 Skill 本身不会建立 MCP 连接、创建账户或增加访问权限。
-- MCP/OAuth 入口：`https://whimwren.com/mcp`。旧域名 `kooyomi.com`、`clued.pixelgrav.com`、`kooyumi.pixelgrav.com` 均已停用（改名 B8-I）；旧域上的既有连接改连新入口要走客户端正常 OAuth，不迁移旧 resource、issuer 和 Binding，不复制旧 token。
+- MCP/OAuth 入口：`https://whimwren.com/mcp`。改名前的旧域名均已停用；旧域上的连接要在新入口走客户端正常 OAuth，不迁移旧 resource、issuer 和 Binding，不复制旧 token。
 - 产品运行时通过正式的 App / Web / Agent / MCP 入口访问 Whimwren 服务。
 - Git/GitHub 仅参与开发、验证、构建、发布与治理，不作为普通用户请求中转层或产品可用性的前提。
 

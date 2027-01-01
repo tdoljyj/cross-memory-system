@@ -1,9 +1,10 @@
 // Whimwren rename B8, the callers of the dropped old names: on the full migration chain (B8 included) every piece of
 // SQL the release and maintenance scripts generate runs as it is, the upgrader's grant-client still passes the Grant
-// door by the one old name left, and the execution_current read answers under the new name. The same
-// database holds no old schema, no old view and no old function but that door.
+// door, now by its one name, and the execution_current read answers under the new name. The same
+// database holds no old schema, no old view and no old function.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import test from 'node:test';
 import { schedulingFixture, uuid, digest, sha } from './ci-scheduling-stage1-fixture.mjs';
 import { buildStateSql, buildStageSql, buildActivateSql, proofOf, verifierOf } from '../scripts/issuer-provision.mjs';
@@ -28,11 +29,11 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
   const { admin } = f;
   const one = async (text, values) => (await admin.query(text, values)).rows[0];
 
-  await t.test('no old schema, no old view, and one old function: the Grant door', async () => {
+  await t.test('no old schema, no old view, and no old function', async () => {
     assert.deepEqual((await admin.query(`select nspname from pg_namespace
       where nspname in ('clued_private', 'clued_watchdog', 'clued_storage_source')`)).rows, []);
     assert.deepEqual((await admin.query(`select oid::regprocedure::text f from pg_proc where proname like 'clued\\_%'`)).rows
-      .map((r) => r.f), ['clued_owner_grant_door_consume_v1(text,jsonb)']);
+      .map((r) => r.f), []);
     assert.equal((await one(`select count(*)::int n from pg_class where relkind in ('v', 'm') and relname like 'clued\\_%'`)).n, 0);
   });
 
@@ -82,7 +83,7 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
     assert.equal(await redirect(), WHIMWREN_CALLBACK);
   });
 
-  await t.test('the upgrader grant-client consumes a Grant through the kept door', async () => {
+  await t.test('the upgrader grant-client consumes a Grant through the door', async () => {
     const agent = 'b8-upgrader';
     const token = `clued_bnd_${crypto.randomBytes(24).toString('hex')}`;
     const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
@@ -106,7 +107,7 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
       confirmOrigin: 'https://confirm.example.invalid', fetchImpl, readToken: async () => token });
     const answer = await client.consume({ opId: uuid(), resource: `ci-resident:${agent}/${'d'.repeat(64)}` });
     assert.equal(answer.kind, 'consumed', JSON.stringify(answer));
-    assert.deepEqual(called, ['clued_owner_grant_door_consume_v1']);
+    assert.deepEqual(called, ['whimwren_owner_grant_door_consume_v1']);
   });
 
   // The server answers this read only with no token hash (20261011131755): the way the admission script asks
@@ -129,5 +130,24 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
     assert.equal(await executionEpochCurrent(fetchImpl, env, process.cwd(), { repository, head_sha: sha('b8-head'),
       pr_ref: `${repository}#1`, target_branch: 'main' }), true);
     assert.equal(asked, 1);
+  });
+
+  // Last, because it puts the old names back for a moment: the hand-run rollback works on the real chain, and the
+  // migration applies again after it.
+  await t.test('the one-switch rollback restores the earlier bodies, and the migration applies again', async () => {
+    const read = (path) => fs.readFile(new URL(`../supabase/${path}`, import.meta.url), 'utf8');
+    const migration = await read('migrations/20270101170000_whimwren_one_switch_v1.sql');
+    const state = async () => one(`select to_regprocedure('public.clued_owner_grant_door_consume_v1(text,jsonb)') is not null door,
+      strpos(pg_get_functiondef('whimwren_private.authorization_writer_gateway_hint_v2(text)'::regprocedure), 'clued_worker_gateway') > 0 gateway,
+      (select pg_get_constraintdef(oid) like '%kooyumi%' from pg_constraint where conname = 'ci_publish_keys_v1_check_name_check') names`);
+    const bodies = async () => (await one(`select md5(string_agg(oid::regprocedure::text || prosrc, '' order by oid::regprocedure::text)) h
+      from pg_proc where pronamespace in ('public'::regnamespace, 'whimwren_private'::regnamespace)`)).h;
+    const switched = await bodies();
+    assert.deepEqual(await state(), { door: false, gateway: false, names: false });
+    await admin.query(await read('rollback/20270101170000_whimwren_one_switch_v1.rollback.sql'));
+    assert.deepEqual(await state(), { door: true, gateway: true, names: true });
+    await admin.query(`begin;\n${migration}\ncommit;`);
+    assert.deepEqual(await state(), { door: false, gateway: false, names: false });
+    assert.equal(await bodies(), switched, 'every function body is the switched one again');
   });
 });

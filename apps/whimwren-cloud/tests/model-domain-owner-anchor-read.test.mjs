@@ -11,7 +11,7 @@ const source = stripTypeScriptTypes(readFileSync(dispatchUrl, 'utf8')).replace(/
   return `from ${JSON.stringify(local.href)}`;
 });
 const { dispatchModelDomainTool } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-const fixed = { schema: 'clued.model-owner-anchor-refs/1' };
+const fixed = { schema: 'whimwren.model-owner-anchor-refs/1' };
 const positive = () => ({ owner_adoption_server_ref: { id: OWNER_ANCHOR_IDS[0], version: 1, content_hash: 'a'.repeat(64) },
   final_recognizer_server_ref: { id: OWNER_ANCHOR_IDS[1], version: 1, content_hash: 'b'.repeat(64) },
   status: 'OWNER_ANCHOR_PROJECTION_REFS_ONLY', projection_only: true,

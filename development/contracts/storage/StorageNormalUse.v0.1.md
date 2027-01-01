@@ -323,7 +323,7 @@ C1阶段2后，无用户会话的Worker存储后台及manifest内Binding调用�
 
 ### 6.4 执行与核验
 
-- effect：≤ 5 MiB 用 multipart（`create-effect.mjs:86-88`，Content-Type 改为请求 MIME）；更大用 resumable upload，从 R2 流式解密分块上传。session URI 只在内存。中断且无法在同一执行内确认 → `uncertain`，按 `appProperties.clued_intent_id` GET 恢复，绝不重传。
+- effect：≤ 5 MiB 用 multipart（`create-effect.mjs:86-88`，Content-Type 改为请求 MIME）；更大用 resumable upload，从 R2 流式解密分块上传。session URI 只在内存。中断且无法在同一执行内确认 → `uncertain`，按 `appProperties.whimwren_intent_id` GET 恢复，绝不重传。
 - effect 前取回暂存并重算 sha256，不符 `STORAGE_CONTENT_STAGING_MISMATCH`，effect 为 0。
 - 核验（`kernel/host/resource-center-google-drive-postcondition.mjs:52-55, 98-113`）：size / sha256 取自 `content_ref`；`mimeType` 须等于请求值；最终 `sha256Checksum` 不符判 `attention_required`。合同名升为 `whimwren.storage-create-verified/3`，旧作业按 `/2` 结算。
 

@@ -38,7 +38,7 @@ def run_process_pids(produced, launch='launch'):
 
 
 def fingerprint(kind, token):
-    domain = {'ci-token': 'clued.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'whimwren.independent-ci.heartbeat-token-pin/1\0'}[kind]
+    domain = {'ci-token': 'whimwren.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'whimwren.independent-ci.heartbeat-token-pin/1\0'}[kind]
     return hashlib.sha256((domain + token.strip()).encode()).hexdigest()
 
 

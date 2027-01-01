@@ -17,7 +17,7 @@ import { tempRoot } from './helpers.mjs';
 const MIN = 60_000;
 const NOW = Date.parse('2026-11-01T10:00:00Z');
 const SRC = 'c'.repeat(64), H = '4'.repeat(40), RECEIPT = '0a1b2c3d-0000-4000-8000-0000000000bb';
-const TOKEN = 'clued_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
+const TOKEN = 'whimwren_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
 const ROTATED_TOKEN = TOKEN.slice(0, -1) + 'z';
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 const status = (o = {}) => ({ writtenAt: NOW - 10_000, executor: { state: 'IDLE' }, halt: null, paused: false, intakePause: null, current: null,
@@ -246,15 +246,14 @@ test('安装读取与凭据分别重试，诊断存储初始化待决时仍可�
   assert.equal(storeOpens, 1);
 });
 
-// B7: a heartbeat token with the new whimwren_hbt_ prefix is read and sent like a clued_hbt_ one.
-test('whimwren_hbt_ 前缀的心跳令牌照常读取并发送', async t => {
+// whimwren_hbt_ is the only heartbeat prefix: the same 43 characters behind another one are no token, so nothing is sent.
+test('别的前缀的心跳令牌不读取也不发送', async t => {
   const f = await productionHeartbeat(t, {});
-  const NEW_TOKEN = 'whimwren_hbt_' + TOKEN.slice('clued_hbt_'.length);
-  f.setToken(NEW_TOKEN);
+  f.setToken('other_hbt_' + TOKEN.slice('whimwren_hbt_'.length));
   f.start();
   await f.time.advance(2 * MIN);
-  assert.ok(f.confirmations.length >= 1);
-  assert.equal(f.confirmations.at(-1).tokenHash, createHash('sha256').update(NEW_TOKEN).digest('hex'));
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.confirmations.length, 0);
 });
 
 test('迟到的无效凭据立即停止缓存复用，停止时取消在途传输', async t => {
