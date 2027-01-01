@@ -5,6 +5,7 @@ import { drill, probe, landReadyBatch, batchOf } from './merge-train-rollout-db.
 import { limits } from './ci-scheduling-stage1-fixture.mjs';
 import { workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 import { membersOf, hostedVerify, subject, claimed, setup, LIVE_REPOSITORY, LIVE_REPOSITORY_ID, production } from './train-executor-db-fixtures.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 // 要落地的成员各用自己的任务与认领：落地后 claim_adopt 结清的是该成员自己的认领。
 // 一个没有 PR 绑定、没有头授权/准入行的认领：给激活用例自建“老认领”形状用。
@@ -403,6 +404,7 @@ test('自建 T2：自建之后发 work_pending 答 ok、批上限 5，执行开�
 // 回执、门开关与 waiver 直接写表（同 H7 撤授权的夹具手法）；入队证据由服务端在
 // hostedVerify 的入队里记录，测试只读它断言。
 async function reviewFixture(d) {
+  await allowRawTestBindings(d.admin);
   const reviewer = (await d.admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
     values($1,'synthetic','review-gate-reviewer',$2,array['context:read','context:write'],array['*']) returning id`,
     [d.user, d.digest('review gate reviewer token')])).rows[0].id;

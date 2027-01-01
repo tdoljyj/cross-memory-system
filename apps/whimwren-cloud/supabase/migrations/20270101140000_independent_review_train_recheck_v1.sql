@@ -178,8 +178,11 @@ select whimwren_private.ci_train_review_patch_v1(
 -- The rejection detail, at both member-check refusal sites of the batch command.
 select whimwren_private.ci_train_review_patch_v1(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
-  $old$  reason text:=payload->>'reason'; subject_proof jsonb;$old$,
-  $new$  reason text:=payload->>'reason'; subject_proof jsonb; review_block jsonb;$new$);
+  -- Anchor on the whole declaration line including batch_round (added by
+  -- 20261204235000): appending after it keeps that migration's replacement text
+  -- intact, so re-running it stays a no-op instead of re-inserting batch_round.
+  $old$  reason text:=payload->>'reason'; subject_proof jsonb; batch_round jsonb;$old$,
+  $new$  reason text:=payload->>'reason'; subject_proof jsonb; batch_round jsonb; review_block jsonb;$new$);
 select whimwren_private.ci_train_review_patch_v1(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
   $old$    expiry:=whimwren_private.ci_train_batch_members_v2(candidate,repo,true);
