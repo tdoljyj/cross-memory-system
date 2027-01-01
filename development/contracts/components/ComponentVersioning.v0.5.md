@@ -58,13 +58,17 @@ App permissions it already has.
 The member is returned as before only on a definite answer: a refused check, a candidate that says the release command or
 the verification failed, a refused dispatch, no result after 30 minutes, or the attempt limit. No answer, 429, 5xx, a rate
 limit or a failed fetch leave the member queued and the batch is composed again on a later tick. A run that ends without a
-result is dispatched again. The attempt limit counts the `on` runs of one pull request over both triggers and all its
+result is dispatched again. The one exception is the check of a member GitHub calls unmergeable, before it boards: it is
+read up to three times in the same tick (no read is retried after 30 seconds) and then the member is returned as before,
+because nothing has been dispatched for it that the attempt limit could count. A member already in a batch stays in it
+when that read fails, and the batch waits. The attempt limit counts the `on` runs of one pull request over both triggers and all its
 heads, among the workflow's last 300 runs.
 
 A batch lease lasts 90 seconds and is not renewed, so the tick fetches the history before it takes one. A lease that still
 runs out only costs that tick: the next one composes the batch again and reads the same run.
 
-The mode stays `log` until the recorded outcomes agree with what people did.
+The mode is `on` by the Owner's decision of 2027-01-01, taken before any collision was recorded in `log`; the dispatch
+chain is watched at the first real one. Setting the mode back to `log` or `off` restores the earlier behaviour.
 
 ## 4. Changes to v0.4
 
