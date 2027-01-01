@@ -2,11 +2,12 @@
 -- Whimwren rename, one switch: the last names the database still accepted or answered in the earlier spelling.
 --
 -- The Worker and the CI of the same release send and read only the new names, so there is no step that accepts both:
--- the gateway login, hosted CI resource, CI check names, scan-start grant, lease key form, goal delivery, owner anchor,
+-- the gateway login, CI check names, scan-start grant, lease key form, goal delivery, owner anchor,
 -- dataset split continuation and M2 authorization profile names; and the Grant door alias, which nothing calls now that
 -- the upgrader's grant-client uses the new name.
 --
--- Kept on purpose: functions that re-read stored history, values that went into a stored digest, and the merge train
+-- Kept on purpose: functions that re-read stored history (ci_hosted_resource_ok_v1 included: two table checks run it
+-- on Owner requests and grants saved with the earlier name), values that went into a stored digest, and the merge train
 -- key, which changes on its own when no pull request is in the train.
 --
 -- Bodies are patched in place: each anchor must occur exactly the given number of times, or the file stops; a body that
@@ -40,7 +41,6 @@ begin
     'public.whimwren_owner_notify_due_v1(text,jsonb)',
     'public.whimwren_owner_notify_report_v1(text,jsonb)',
     'public.whimwren_worker_due_v1(text)',
-    'whimwren_private.ci_hosted_resource_ok_v1(text)',
     'whimwren_private.ci_publish_prepare_v1(uuid,uuid,uuid,uuid,bigint,jsonb)',
     'whimwren_private.ci_scan_start_begin_v1(public.whimwren_agent_bindings,whimwren_private.ci_scan_start_policies_v1,jsonb,text,text,text)',
     'whimwren_private.ci_train_command_v2(whimwren_private.ci_nodes_v1,text,jsonb)',
@@ -84,9 +84,6 @@ begin
   perform pg_temp.one_switch_patch('public.whimwren_worker_due_v1(text)',
     $p$coalesce(current_setting('role',true), '') not in ('clued_worker_gateway', 'whimwren_worker_gateway')$p$,
     $p$coalesce(current_setting('role',true), '') <> 'whimwren_worker_gateway'$p$);
-  perform pg_temp.one_switch_patch('whimwren_private.ci_hosted_resource_ok_v1(text)',
-    $p$/(clued|whimwren)-admission/$p$,
-    $p$/whimwren-admission/$p$);
   perform pg_temp.one_switch_patch('whimwren_private.ci_publish_prepare_v1(uuid,uuid,uuid,uuid,bigint,jsonb)',
     $p$'kooyumi-admission-verified','kooyumi-merge-slot','kooyumi-work-admission',$p$,
     $p$$p$, 2);

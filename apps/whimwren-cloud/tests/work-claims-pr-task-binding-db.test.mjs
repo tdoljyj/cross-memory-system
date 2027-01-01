@@ -116,6 +116,13 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       if (migration.name === CV1_STOP) await testCredentialsToCv2(admin, Object.values(tokens));
       try{await admin.query(migration.sql);}catch(error){throw new Error('Migration '+migration.name+': '+error.message,{cause:error});}
     }
+    // The historical claim got its key from the chain before the prefix change. Only whimwren_lk_ is accepted after
+    // 20270101170000, so the same secret is stored under the prefix in force; its history and fence stay as they were.
+    if (historical.lease_key?.startsWith('clued_lk_') && process.env.WHIMWREN_PR_TASK_BASELINE !== '1') {
+      historical.lease_key = historical.lease_key.replace('clued_lk_', 'whimwren_lk_');
+      await admin.query(`update whimwren_private.work_claims_v1
+        set lease_key_hash=whimwren_private.work_claim_lease_key_hash_v1($2) where claim_id=$1`, [historical.claim.claim_id, historical.lease_key]);
+    }
 
     await t.test('existing CI publication gate alone decides the no-claim advisory case without inventing Task scope', async () => {
       const before = await counts();

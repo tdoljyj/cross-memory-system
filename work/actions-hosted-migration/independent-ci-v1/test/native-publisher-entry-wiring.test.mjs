@@ -291,7 +291,7 @@ test('片2返修2：完整准入的计量请求固定在领用代次，迟到旧
   const observedAt = () => new Date(f.clock.now()).toISOString();
   function evaluator(index) {
     return createFullAdmissionPortV2({ protectedConfig: config, clock: f.clock.now,
-      tokenProvider: async () => ({ githubToken: 'fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'),
+      tokenProvider: async () => ({ githubToken: 'fixture', ciAdmissionToken: ['whimwren', 'bnd', 'fixture123'].join('_'),
         ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
       modeProvider: async () => ({ complete: true, repository: job.repo, variable: 'WHIMWREN_MERGE_ADMISSION_STATE',
         source: 'github-repository-variables', exists: false, observedAt: observedAt(), proofRef: 'fixture' }),

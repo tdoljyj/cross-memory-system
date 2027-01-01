@@ -500,6 +500,23 @@ class F27NoopIdentity(TempFixture):
         with self.assertRaisesRegex(MirrorError, "Mirror Generation changed"):
             apply_capsule(capsule, target, backups, self.policy, "2" * 40)
 
+
+def worker_apply(spec_path: Path):
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    time.sleep(float(spec.get("delay", 0)))
+    result, _, _ = apply_capsule(
+        Path(spec["capsule"]),
+        Path(spec["target"]),
+        Path(spec["backups"]),
+        Path(spec["policy"]),
+        spec["remote_head"],
+    )
+    print(json.dumps({"status": result["status"], "snapshot_version": result["snapshot_version"]}))
+
+
+def worker_crash(spec_path: Path):
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+
     def crash_at(phase, candidate, backup):
         if phase == spec["crash_phase"]:
             os._exit(int(spec.get("crash_exit", 86)))

@@ -185,8 +185,8 @@ class ObservedCallerSourceTests(unittest.TestCase):
 
     def test_fixed_successor_command_and_runtime_pins_fail_closed(self):
         argv = S.command(self.plan, 123)
-        self.assertEqual(argv[argv.index("--whimwren-observation-handle")+1],"123")
-        self.assertEqual(argv[argv.index("--whimwren-input-token-limit")+1],"4096")
+        self.assertEqual(argv[argv.index("--clued-observation-handle")+1],"123")
+        self.assertEqual(argv[argv.index("--clued-input-token-limit")+1],"4096")
         self.assertIn("--no-warmup",argv)
         with self.assertRaisesRegex(ValueError,"RUNTIME_PIN"):
             S.validate_plan(self.plan,time.monotonic())
@@ -242,7 +242,7 @@ class ObservedCallerSourceTests(unittest.TestCase):
             self.assertEqual(phases[:4], ["preflight", "before_observation_open", "observation_opened", "consume"])
             for flag in ("--threads", "--threads-batch"):
                 self.assertEqual(argv[argv.index(flag) + 1], "8")
-            self.assertIn("--whimwren-observation-handle", argv)
+            self.assertIn("--clued-observation-handle", argv)
             check("before_resume"); check("before_result")
             stream.write(b'{"fixture":true}\n'); stream.flush()
             return {"outcome": "PROCESS_EXIT", "returncode": 0, "owned_cleanup_verified": True,

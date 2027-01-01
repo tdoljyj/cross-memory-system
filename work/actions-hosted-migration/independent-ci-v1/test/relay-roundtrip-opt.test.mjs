@@ -479,7 +479,7 @@ function admissionWorld({ modeDelay = 0, modeThrows = null, modeValue = null, to
         admission_mode: { state: 'normal', layer: 'code', policy_version: 1 }, merge_slot: { state: 'held', ref: `merge:${REPO}:main`, tip: BASE, until: iso(Date.now() + 600_000) }, owner_review: null, workflow_gate_findings: [] };
     } };
   const port = createFullAdmissionPortV2({ protectedConfig: config,
-    tokenProvider: async () => { events.push('token'); if (tokenThrows) throw tokenThrows; return credentials ?? { githubToken: 'gh-fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }; },
+    tokenProvider: async () => { events.push('token'); if (tokenThrows) throw tokenThrows; return credentials ?? { githubToken: 'gh-fixture', ciAdmissionToken: ['whimwren', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }; },
     modeProvider: async () => { events.push('mode-start'); if (modeDelay) await new Promise(r => setTimeout(r, modeDelay)); events.push('mode-end'); if (modeThrows) throw modeThrows;
       return modeValue ?? { complete: true, repository: REPO, variable: 'WHIMWREN_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(Date.now()), proofRef: 'mode-proof' }; },
     recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(Date.now()), observationRef: 'obs', recorder: { newId: randomUUID, record() {} } }),

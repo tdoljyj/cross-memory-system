@@ -19,8 +19,8 @@ begin
     execute r.def;
     n := n + 1;
   end loop;
-  if n <> 20 then
-    raise exception 'whimwren_one_switch_rollback_backup: % saved function definitions (expected 20)', n;
+  if n <> 19 then
+    raise exception 'whimwren_one_switch_rollback_backup: % saved function definitions (expected 19)', n;
   end if;
   revoke all on function public.clued_owner_grant_door_consume_v1(text, jsonb) from public;
   grant execute on function public.clued_owner_grant_door_consume_v1(text, jsonb) to anon;

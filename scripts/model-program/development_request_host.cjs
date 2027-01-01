@@ -10,7 +10,7 @@ const path = require('node:path');
 const {performance} = require('node:perf_hooks');
 const SCOPE = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const TASK = '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a';
-// 不改名：这个 schema 写在请求载荷里并参与 request_sha256，Owner 已批准的请求按它算过哈希。
+// 这个 schema 写在请求载荷里并参与 request_sha256。改名后新请求用新名；按旧名批准的请求最长 24 小时有效，都已过期。
 const SCHEMA = 'whimwren.fixed-development-request-authorization-payload/1';
 const SHA = /^[0-9a-f]{64}$/;
 const MAX_SAVED = 1048576;
