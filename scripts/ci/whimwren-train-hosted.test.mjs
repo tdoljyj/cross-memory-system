@@ -832,7 +832,8 @@ for (const [title, conflict, trigger] of [['冲突', true, 'conflict'], ['版本
 }
 
 // github-merge 路线下步骤提交的树对不上 GitHub 的试合并树，落不了地：列车整拍不组批，机械端口一次也不调用，照旧交给人。
-test('打开档：落地路线不是 push（或读不出）时不做任何机械步骤', async () => {
+test('打开档：落地路线不是 push（或读不出）时不做任何机械步骤', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
   for (const trainLanding of [{ landing: 'github-merge', batchMax: 1, unreadable: false }, { landing: 'push', batchMax: 1, unreadable: true }]) {
     const calls = [];
     const mechanical = Object.fromEntries(['prepare', 'admits', 'collides', 'step'].map(name => [name, async () => { calls.push(name); return true; }]));
@@ -849,7 +850,7 @@ test('打开档：一直读不到时批超过十次接手后这一拍判红并�
   for (const [answer, red] of [[{ state: 'pending', unreadable: true }, true], [{ state: 'pending' }, false]]) {
     const { w, beat, calls } = await onBeat({ answer });
     const reasons = [];
-    for (let n = 0; n < 14; n++) { const r = await beat(); console.error(JSON.stringify([r?.stage10, r?.stage8, r?.reason, calls.length, r?.facts?.reason, r?.steps?.length, r?.facts?.wait])); reasons.push(r?.reason ?? null); }
+    for (let n = 0; n < 14; n++) { const r = await beat(); reasons.push(r?.reason ?? null); }
     const first = reasons.findIndex(r => String(r).startsWith('TRAIN_MECHANICAL_UNREADABLE:pr='));
     if (red) assert.ok(first > 0 && reasons.at(-1) === reasons[first], JSON.stringify(reasons));
     else assert.equal(first, -1, JSON.stringify(reasons));
