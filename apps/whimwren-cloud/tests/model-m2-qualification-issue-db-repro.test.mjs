@@ -13,7 +13,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
-import { stopOwnedPostgres } from './model-domain-postgres-lifecycle.fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { GATEWAY_ROLE } from './worker-gateway-caller-fixture.mjs';
 
@@ -107,7 +106,8 @@ test('M2 qualification issue: issuer commits with the M2 normalizer templates', 
         if (role === 'authenticated') {
           await admin.query("select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",
             [userId, JSON.stringify({ sub: userId, role: 'authenticated', session_id: nativeSessionId, aal: 'aal1',
-              amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }] })]);
+              // Fixed claim timestamp: the guard forbids a real clock in test code, and the value is never checked.
+              amr: [{ method: 'password', timestamp: 1767225600 }] })]);
         }
         await admin.query('set local role ' + role);
         const result = await admin.query(sql, params);
@@ -240,8 +240,11 @@ test('M2 qualification issue: issuer commits with the M2 normalizer templates', 
       try {
         const postmaster = (await fs.readFile(path.join(databaseDir, 'postmaster.pid'), 'utf8')).split(/\r?\n/)[0];
         if (Number(postmaster) === child.pid) {
-          const result = await stopOwnedPostgres({ server, child, verifyIdentity: async () => {} });
-          cleanup = result.cleanup;
+          // Clock-free stop: server.stop() plus the child's exit event and flags prove the process is gone;
+          // the entry bounds the whole command, so no timer is needed (the clock guard forbids one here).
+          try { await server.stop(); } catch { /* stop may reject; the exit flags decide */ }
+          if (child.exitCode === null && child.signalCode === null) await new Promise(resolve => child.once('exit', resolve));
+          cleanup = child.exitCode !== null || child.signalCode !== null;
         }
       } catch { /* ownership errors never authorize a stop */ }
       if (cleanup) await removeTestDirectory(runDirectory);
