@@ -16,7 +16,7 @@ const MIGRATION = '20270101060000_storage_library_names_v1.sql';
 const FORMER = { guide: '00_从这里开始', inbox: '90_待归类' };
 const NAMES = { guide: 'Start-Here', inbox: 'Inbox' };
 
-test('storage functions use the Whimwren Library folder names', { timeout: 600000 }, async (t) => {
+test('storage functions use the Whimwren Library folder names', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-library-names-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: crypto.randomBytes(16).toString('hex'), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
