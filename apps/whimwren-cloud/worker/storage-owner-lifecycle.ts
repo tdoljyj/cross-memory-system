@@ -225,11 +225,11 @@ export async function createStorageOwnerLifecycle(configuration: {
           !FILE.test(String(raw.root_folder_id)) || ![raw.version,raw.profile_version].every(v => Number.isSafeInteger(v) && Number(v)>0) ||
           raw.provider !== "google-drive" || !["awaiting_provider","active","reauthorization_required","revoked"].includes(String(raw.state)) ||
           !["legacy","account_policy","revoked"].includes(String(raw.auth_mode)) ||
-          ![createdByWhimwren(raw),raw.root_stopped,raw.normal_use_enabled,raw.refresh_enabled,raw.policy_active,raw.database_execution_enabled,raw.profile_current].every(v=>typeof v === "boolean") ||
+          ![raw.created_by_whimwren,raw.root_stopped,raw.normal_use_enabled,raw.refresh_enabled,raw.policy_active,raw.database_execution_enabled,raw.profile_current].every(v=>typeof v === "boolean") ||
           !Array.isArray(raw.tracks) || raw.tracks.length>32 || !raw.tracks.every(v=>typeof v === "string") || !Array.isArray(raw.actions)) deny();
         // Select safe fields; never spread an RPC descriptor into a response.
         const row = Object.fromEntries(["id","version","provider","state","auth_mode","scope_name","provider_scope_profile","policy_active","actions","database_execution_enabled","profile_current","profile_id","profile_version","project_id","managed_root","root_folder_id","root_parent_id",
-          "root_name","tracks","created_by_whimwren","root_stop_generation","root_stopped","normal_use_enabled","refresh_enabled"].map(k => [k,k === "created_by_whimwren" ? createdByWhimwren(raw) : raw[k]]));
+          "root_name","tracks","created_by_whimwren","root_stop_generation","root_stopped","normal_use_enabled","refresh_enabled"].map(k => [k,raw[k]]));
         const missing = raw.access_digest_missing;
         if (!exact(missing,["count","directories"]) || !Number.isSafeInteger(missing.count) || Number(missing.count)<0 ||
           !Array.isArray(missing.directories) || missing.directories.length>20 || missing.directories.length>Number(missing.count) ||
