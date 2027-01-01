@@ -134,7 +134,7 @@ test('train mode channel: the resident writes one exact record into the stage di
   const record = { config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO } };
   for (const trainMode of ['off', 'shadow']) {
     const requests = [], returnedClaim = randomUUID();
-    const port = await trainPortsV2({ trainMode, record, nativeToken: 'clued_bnd_fixture', queueReturn: true,
+    const port = await trainPortsV2({ trainMode, record, nativeToken: 'whimwren_bnd_fixture', queueReturn: true,
       openStore: async () => { throw new Error('off-mode must not load sweep state'); },
       fetchImpl: async (url, options) => { requests.push({ url, input: JSON.parse(options.body).p_input });
         return Response.json({ status: 'ok', pr_ref: `${REPO}#888`, returned: true, merge_slot_returned: [returnedClaim] }); } });
@@ -145,7 +145,7 @@ test('train mode channel: the resident writes one exact record into the stage di
     assert.deepEqual(requests[0].input, { scope: 'project:p', pr_ref: `${REPO}#888` });
     assert.deepEqual(Object.keys(port), ['slotNative'], 'ordinary mode does not enable train sweeping');
   }
-  const on = await trainPortsV2({ trainMode: 'on', record, fetchImpl: async () => { throw new Error('no network'); }, nativeToken: 'clued_bnd_x', github: { readPullsUpdatedSince: async () => 'pulls' },
+  const on = await trainPortsV2({ trainMode: 'on', record, fetchImpl: async () => { throw new Error('no network'); }, nativeToken: 'whimwren_bnd_x', github: { readPullsUpdatedSince: async () => 'pulls' },
     openStore: async () => { throw new Error('EACCES'); } });
   assert.deepEqual([typeof on.slotNative.holders, typeof on.slotNative.touch, on.sweepStore, await on.pullsUpdatedSince('2026-10-31T00:00:00.000Z')], ['function', 'function', null, 'pulls']);
 });
@@ -418,7 +418,7 @@ test('merge-slot port: holders and the role probe ignore anything optional (revi
     assert.equal(parseRoleProbe(200, { status: 'ok', repository: REPO, holders: [], ...extra }, REPO).result, 'held');
   }
   const seen = [];
-  const port = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'clued_bnd_secret',
+  const port = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'whimwren_bnd_secret',
     fetchImpl: async (url, init) => { seen.push({ rpc: url.split('/rpc/')[1], input: JSON.parse(init.body).p_input }); return new Response(JSON.stringify({ status: 'ok', touched: false, reason: 'admission_binding_required' }), { status: 200 }); } });
   assert.deepEqual(await port.touch({ pr: 910, headSha: HEAD, ciState: 'green', hardCapMinutes: 90 }), { onDuty: false, touched: false, until: null, claims: [], returned: null });
   assert.deepEqual(seen, [{ rpc: 'whimwren_work_merge_slot_touch_v1', input: { scope: 'project:p', pr_ref: `${REPO}#910`, head_sha: HEAD, ci_state: 'green', hard_cap_minutes: 90 } }]);

@@ -38,7 +38,7 @@ type WorkflowRead = { task_id: string; record_version: number; task_workflow: Wo
 type BoundWorkflow = WorkflowRead & { owner: Session; target: string; generation: number };
 type ActionNotice = BoundError & { generation: number };
 type Mutation = { owner: Session; target: string; generation: number };
-const WORKFLOW_CONTRACT = "clued.task-goal-delivery/1";
+const WORKFLOW_CONTRACT = "whimwren.task-goal-delivery/1";
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown) => typeof value === "string" ? value : "";
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

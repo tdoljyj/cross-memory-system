@@ -84,10 +84,11 @@
    "batch": null,
    "files": [
     "apps/whimwren-cloud/supabase/rollback/20261231040000_whimwren_stored_names_v1.rollback.sql",
+    "apps/whimwren-cloud/supabase/rollback/20270101170000_whimwren_one_switch_v1.rollback.sql",
     "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs"
    ],
    "token": ".*",
-   "reason": "库内旧标识改名迁移（任务 1da2634c）的回滚脚本和测试：回滚要把旧值写回，测试要先造旧值再核对旧值被拒"
+   "reason": "库内旧标识改名迁移（任务 1da2634c、ed8d2125）的回滚脚本和测试：回滚要把旧值写回，测试要先造旧值再核对旧值被拒"
   },
   {
    "id": "keep-gitleaksignore",
@@ -235,17 +236,6 @@
    ],
    "token": "(?:.*[^A-Za-z0-9_])?(?:clued_(?:private|watchdog|storage_source)(?:[^A-Za-z0-9_].*)?|public\\.clued_.*)|(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
    "reason": "节点侧历史回执夹具和“无需发布迁移”的历史登记：记的是当时的名字"
-  },
-  {
-   "id": "keep-b8-grant-door-shell",
-   "action": "keep",
-   "batch": null,
-   "files": [
-    "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs",
-    "work/independent-ci-resident-v1/upgrader/test/units.test.mjs"
-   ],
-   "token": "(?:.*/)?(?:rpc/)?clued_owner_grant_door_consume_v1",
-   "reason": "B8 唯一保留的旧名壳 public.clued_owner_grant_door_consume_v1 的节点调用方和它的单测：改 upgrader/src 一个字节就要全部节点重装。退役条件：下次本来就要重装的 upgrader 改动把 DOOR_RPC 换成新名，全部登记节点换装后用新迁移删壳，并删本行"
   },
   {
    "id": "keep-b8-dual-release-gate",

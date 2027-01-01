@@ -40,8 +40,7 @@ FIXED_KEYS = ("candidate_revision_sha256", "calibrator_revision", "threshold_pol
 AUTHORITY_EFFECT = "M2_REFERENCE_BASELINE_QUALIFICATION_ONLY"
 DOMAIN_AUTHORITY = "M2_REFERENCE_BASELINE_QUALIFICATION"
 DATA_SCOPE = "FIXED_DETERMINISTIC_BASELINE_ONLY"
-REQUEST_SCHEMAS = ("whimwren.model-program.m2-stage-binding-request/1",
-                   "clued.model-program.m2-stage-binding-request/1")
+REQUEST_SCHEMAS = ("whimwren.model-program.m2-stage-binding-request/1",)
 PROHIBITED_OPERATIONS = ["WEIGHT_LEARNING", "TRAINING", "MODEL_SELECTION_OR_TUNING",
                          "FINAL_HOLDOUT", "PROTECTED48", "PROMOTION", "ACTIVATION",
                          "PRODUCTION_DEPLOYMENT", "SEMANTIC_RECALL_RELEASE"]
@@ -102,7 +101,7 @@ def validate_owner_authorization(owner_instruction):
 
 def build_profile(binding, owner_instruction, issued_at, expiry_at, profile_id):
     return {
-        "schema_version": "clued.model-experiment-authorization-profile/2",
+        "schema_version": "whimwren.model-experiment-authorization-profile/2",
         "profile_id": profile_id,
         "stage_id": "MODEL-PROGRAM-M2",
         "status": "ISSUED",

@@ -646,7 +646,7 @@ class CarriedTokens(unittest.TestCase):
 
     @staticmethod
     def fingerprint(kind, token):
-        domain = {'ci-token': 'clued.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'whimwren.independent-ci.heartbeat-token-pin/1\0'}[kind]
+        domain = {'ci-token': 'whimwren.independent-ci.ci-binding-pin/1\0', 'heartbeat-token': 'whimwren.independent-ci.heartbeat-token-pin/1\0'}[kind]
         return hashlib.sha256((domain + token.strip()).encode()).hexdigest()
 
     def carry(self, upgrade=None, heartbeat=None, pins=None, with_heartbeat=True, remove=False, first_install=False):
@@ -721,7 +721,7 @@ class CarriedTokens(unittest.TestCase):
     def test_the_fingerprint_rule_and_the_wiring_are_the_installers(self):
         template = TEMPLATE.read_text(encoding='utf-8')
         tool = (ROOT.parent / 'tools' / 'secret-fingerprint.mjs').read_text(encoding='utf-8')
-        for domain, shape in (('clued.independent-ci.ci-binding-pin/1', '(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}'), ('whimwren.independent-ci.heartbeat-token-pin/1', 'clued_hbt_[A-Za-z0-9_-]{43}')):
+        for domain, shape in (('whimwren.independent-ci.ci-binding-pin/1', 'whimwren_bnd_[A-Za-z0-9_-]{8,480}'), ('whimwren.independent-ci.heartbeat-token-pin/1', 'whimwren_hbt_[A-Za-z0-9_-]{43}')):
             self.assertIn("'" + domain + "\\0'", tool); self.assertIn('/^' + shape + '$/', tool)
             self.assertIn('"' + domain + '`0", \'^' + shape + "\\z'", template)
         main = template.split('#region main', 1)[1]

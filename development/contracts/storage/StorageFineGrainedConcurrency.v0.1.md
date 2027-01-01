@@ -59,7 +59,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 | 做法 | 来源 | A 部分怎么用 |
 | --- | --- | --- |
 | 预生成 ID 后创建 | Drive `files.generateIds` | 已在用；任何非 2xx 按「未知→核验」 |
-| 写入同时打标记，事后读回判定 | Drive `appProperties`（应用私有）；`headRevisionId`、`sha256Checksum` | 所有写入打 `clued_intent_id`；按语义字段判定（§4.3） |
+| 写入同时打标记，事后读回判定 | Drive `appProperties`（应用私有）；`headRevisionId`、`sha256Checksum` | 所有写入打 `whimwren_intent_id`；按语义字段判定（§4.3） |
 | 以对象 ID 为稳定身份，版本只表示该对象自己的变化 | 各家通用 | 祖先按身份；目标对象仍按自身版本做前置条件（§4.2） |
 | 续传会话只查询 | Drive / GCS 可恢复上传（约一周有效） | §4.5 |
 | 指数退避加随机 | Drive 错误处理指南 | 第 1 步已做 |
@@ -151,7 +151,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 
 ### 4.3 三分法结算（新建、改名、文件移动、替换、回收站）
 
-provider attempt 记录写前语义状态、期望写后谓词、写入所用 OAuth client；写请求同时设置 `appProperties.clued_intent_id`（新建已有；其余在同一个 `files.update` 里设置）。
+provider attempt 记录写前语义状态、期望写后谓词、写入所用 OAuth client；写请求同时设置 `appProperties.whimwren_intent_id`（新建已有；其余在同一个 `files.update` 里设置）。
 
 - **语义字段**：`id`、`parents`、`name`、`trashed`、`explicitlyTrashed`、`mimeType`、`headRevisionId`（二进制）、`sha256Checksum`、标记。语义字段只用于结算判定，不进入准入（§4.2）。
 - **期望写后谓词**（按操作）：新建——预生成 ID 存在、父目录与名称、类型、哈希相符、带标记；改名——名称为新名、带标记；移动——父目录为新父、带标记；替换——`sha256Checksum` 为新哈希、`headRevisionId` 不同于写前、带标记；回收站——`trashed` 为目标值、带标记。
@@ -435,7 +435,7 @@ Google 请求只查询状态与元数据，不盲重试未知非幂等写入；�
 ### 18.1 原子记录与一次效果
 
 - 原 provider attempt 及其 Receipt 不变。首次 `provider_attempt` 成功时，同一数据库事务另存不可变的 `whimwren.storage-semantic-attempt/1`、原 attempt Receipt/digest、完整 before、服务端重新计算的 after 谓词和实际 client。任一验证失败，两份记录一起回滚；重放不补录历史证据，也不允许再执行效果。
-- 新建沿用预生成 ID 与原 private marker；其余操作在原本的一次 PATCH 或替换 multipart 请求内设置 `appProperties.clued_intent_id`。不增加一次事后标记请求，不重派回复未知的原效果。
+- 新建沿用预生成 ID 与原 private marker；其余操作在原本的一次 PATCH 或替换 multipart 请求内设置 `appProperties.whimwren_intent_id`。不增加一次事后标记请求，不重派回复未知的原效果。
 - 普通成功与后台恢复都先取得 fresh 同 client 的两次稳定目标观察、前后完整祖先身份及名称槽观察。目录目标的 before 同时保存同一元数据响应中的完整权限摘要；权限缺失不能作为相等。
 - 观察不续签、不授权、不调用模型或 Drive 写入。每个读取有超时，整个观察有截止；权限、限流、网络和格式失败保持真实原因并由原调度退避继续。
 

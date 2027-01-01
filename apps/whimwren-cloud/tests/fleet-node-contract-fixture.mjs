@@ -233,8 +233,8 @@ function powershellSeam(b) {
 
 // t: the contract's top-level test. Its teardown closes the database, then holds the gate.
 export async function contractFixture(t, { root = ROOT, surface = packageRpcSurface } = {}) {
-  const nodeToken = `clued_bnd_${randomBytes(24).toString('hex')}`;
-  const upgradeToken = `clued_bnd_${randomBytes(24).toString('hex')}`;
+  const nodeToken = `whimwren_bnd_${randomBytes(24).toString('hex')}`;
+  const upgradeToken = `whimwren_bnd_${randomBytes(24).toString('hex')}`;
   const f = await schedulingFixture({ tokenHash: sha256(nodeToken) });
   let b;
   try {

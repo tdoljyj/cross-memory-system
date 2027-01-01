@@ -105,7 +105,7 @@ test('grant client: only the configured endpoint, the public key, the token hash
   const c = grantClient({ supabaseUrl: 'https://fixture-project.supabase.co', publishableKey: 'sb_publishable_FIXTUREONLY', confirmOrigin: 'https://whimwren.com', tokenFile, fetchImpl });
   const r = await c.consume({ opId: OP, resource, note: 'n' });
   assert.deepEqual(r, { kind: 'pending', requestId: OP, status: 'pending', confirmUrl: `https://whimwren.com/confirm/${OP}`, expiresAt: new Date(T0).toISOString() });
-  assert.equal(calls[0].url, 'https://fixture-project.supabase.co/rest/v1/rpc/clued_owner_grant_door_consume_v1');
+  assert.equal(calls[0].url, 'https://fixture-project.supabase.co/rest/v1/rpc/whimwren_owner_grant_door_consume_v1');
   assert.equal(calls[0].init.headers.apikey, 'sb_publishable_FIXTUREONLY');
   assert.equal(calls[0].init.headers.authorization, 'Bearer sb_publishable_FIXTUREONLY');
   const body = JSON.parse(calls[0].init.body);

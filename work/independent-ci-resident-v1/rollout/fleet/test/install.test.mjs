@@ -595,8 +595,8 @@ test('H1 续期公开记录覆盖安装回执，prepare 将新指纹钉入 launc
   const w=await getWorld();
   const n=await nodeSite(keep,'a',fleetFacts());
   const receipt=readJson(path.join(n.root,'install','install-receipt.json'));
-  const sample='clued_bnd_reinstall_fixture_123';
-  const renewedPin=sha(Buffer.from('clued.independent-ci.ci-binding-pin/1\0'+sample));
+  const sample='whimwren_bnd_reinstall_fixture_123';
+  const renewedPin=sha(Buffer.from('whimwren.independent-ci.ci-binding-pin/1\0'+sample));
   const pin={contract:'whimwren.independent-ci.upgrade-connection/1',baseNodeIdentitySha256:receipt.nodeIdentitySha256,
     bindingId:randomUUID(),bindingGeneration:2,receiptId:randomUUID(),tokenPinSha256:renewedPin};
   const recordFile=path.join(n.root,'install','resident-upgrade.connection.json');

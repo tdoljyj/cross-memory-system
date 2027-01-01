@@ -197,7 +197,7 @@ class InstallerHeartbeatPreview(unittest.TestCase):
                 self.assertNotEqual(p.returncode, 0)
                 self.assertIn('AFTER_UNINSTALL_PREVIEW_READ_ONLY_WITHOUT_HEARTBEAT_INPUT', p.stderr)
                 self.assertEqual(sorted(os.listdir(self.tmp.name)), before)
-                self.assertNotIn('clued_hbt_', p.stdout)
+                self.assertNotIn('whimwren_hbt_', p.stdout)
 
 
 if __name__ == '__main__':

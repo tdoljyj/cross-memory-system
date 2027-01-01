@@ -62,8 +62,6 @@ import {
 // The contract's §3.1 list, written out once more so that a change to the
 // constant is a change to this test too.
 const CONTRACT_CORE = [".github/**", "scripts/ci/**", "scripts/runner/**",
-  "apps/clued-cloud/scripts/**", "apps/clued-cloud/package.json", "apps/clued-cloud/package-lock.json", "apps/clued-cloud/wrangler*.jsonc",
-  "apps/clued-cloud/app/supabase-public-config.ts",
   "apps/whimwren-cloud/scripts/**", "apps/whimwren-cloud/package.json", "apps/whimwren-cloud/package-lock.json",
   "apps/whimwren-cloud/wrangler*.jsonc", "apps/whimwren-cloud/app/supabase-public-config.ts", ".gitattributes", "**/.gitattributes", ".gitmodules", ".npmrc", "**/.npmrc"];
 
@@ -455,7 +453,7 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
 }
 
 const matrixEnv = (state, extra = {}) => ({ GITHUB_REPOSITORY: "o/r", GITHUB_TOKEN: "ghs_test", GITHUB_API_URL: API, GITHUB_RUN_ID: "9001",
-  WHIMWREN_SUPABASE_URL: WHIMWREN, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", WHIMWREN_CONTEXT_READ_TOKEN: "clued_bnd_test",
+  WHIMWREN_SUPABASE_URL: WHIMWREN, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren_bnd_test",
   [STATE_VARIABLE]: state, ...extra });
 
 async function judge({ table = COMPATIBILITY_POLICY_TEXT, state, layer, scenario, env = {}, readPolicyFile = fixedPolicy(table), policyFileAtHead }) {

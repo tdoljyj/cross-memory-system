@@ -153,7 +153,7 @@ async function approve(f, clientId, flow, days = 1, requestOrigin = origin, extr
   assert.equal(response.status, 200, await response.clone().text());
   const body = await response.json();
   // PR-3b: the issued Binding secret is whimwren_bnd_; neither prefix may reach the browser
-  for (const issued of ['clued_bnd_', 'whimwren_bnd_']) assert.equal(JSON.stringify(body).includes(issued), false, issued);
+  for (const issued of ['whimwren_bnd_']) assert.equal(JSON.stringify(body).includes(issued), false, issued);
   assert.equal(JSON.stringify(body).includes('human-session-test'), false);
   flow.authorizationRedirect = body.redirect_url;
   const code = new URL(body.redirect_url).searchParams.get('code');
@@ -186,7 +186,7 @@ test('consent forwards independent future policies and exact current environment
     const body = await response.json();
     assert.ok(new URL(body.redirect_url).searchParams.get('code'));
     // PR-3b: the issued Binding secret is whimwren_bnd_; neither prefix may reach the browser
-    for (const issued of ['clued_bnd_', 'whimwren_bnd_']) assert.equal(JSON.stringify(body).includes(issued), false, issued);
+    for (const issued of ['whimwren_bnd_']) assert.equal(JSON.stringify(body).includes(issued), false, issued);
     assert.equal(JSON.stringify(body).includes('human-session-test'), false);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -427,7 +427,7 @@ test('authenticated profile needs no business scope, accepts only empty argument
       assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
       const serialized = JSON.stringify(result);
       for (const forbidden of [token.access_token, token.refresh_token, 'human-session-test', 'test-worker-gateway',
-        'isolated-issuer-test-value', 'other@example.invalid', 'binding_id', 'bindingToken', 'scopes', 'clued_bnd_', 'whimwren_bnd_']) {
+        'isolated-issuer-test-value', 'other@example.invalid', 'binding_id', 'bindingToken', 'scopes', 'whimwren_bnd_']) {
         assert.equal(serialized.includes(forbidden), false, forbidden);
       }
       for (const binding of f.bindings.values()) assert.equal(serialized.includes(binding.binding_id), false);

@@ -320,12 +320,10 @@ def _run_binary(*args: str) -> bytes:
 
 
 ENDPOINT_TRUST_NAME = "config/whimwren-endpoint-trust.json"
-# Remote heads made before the rename carry the trust policy under its former name; read either and keep it under the new one.
-LEGACY_ENDPOINT_TRUST_NAME = "config/clued-endpoint-trust.json"
 
 
 def _remote_endpoint_trust_name(remote_sha: str) -> str:
-    for name in (ENDPOINT_TRUST_NAME, LEGACY_ENDPOINT_TRUST_NAME):
+    for name in (ENDPOINT_TRUST_NAME,):
         if subprocess.run(["git", "cat-file", "-e", f"{remote_sha}:{name}"], cwd=REPO, capture_output=True).returncode == 0:
             return name
     raise RuntimeError("isolated repository archive is incomplete")

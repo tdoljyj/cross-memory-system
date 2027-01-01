@@ -1031,7 +1031,7 @@ next scheduled recovery settles it as `PROVIDER_EFFECT_ABSENT` and reads recover
   refresh once and loads the job again.
 - **Absent effects are settled.** When the post-write verification of a create
   fails, the recovery reads Drive (GET only) for the generated file ID and for
-  any file tagged `appProperties.clued_intent_id` with the intent, trashed
+  any file tagged `appProperties.whimwren_intent_id` with the intent, trashed
   files included (`kernel/host/resource-center-google-drive-absence.mjs`).
   A 404 for the ID and an empty, complete tag search is a proof
   (`whimwren.storage-create-absent/1`); anything else is not.

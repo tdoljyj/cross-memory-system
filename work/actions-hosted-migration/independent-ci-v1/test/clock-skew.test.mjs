@@ -72,7 +72,7 @@ test('native.current: this host 2 s or 10 s slow or fast passes; a round trip ov
       bound_pr: `${repo}#7`, expires_at: iso(serverNow + lease) } }), { status: 200 }); };
   t.after(() => { globalThis.fetch = realFetch; });
   const logged = [];
-  const { native } = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live: () => {},
+  const { native } = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live: () => {},
     log: (kind, data) => logged.push([kind, data]), monotonic: () => mono });
   const identity = { claim, job: { repo, pr: 7, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) } };
   const mode = { scope, paths: ['README.md'], executionPolicy: 'active', guarded: false };

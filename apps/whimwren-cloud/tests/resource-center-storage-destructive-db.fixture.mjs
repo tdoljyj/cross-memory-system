@@ -124,7 +124,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       }
       if (init.method === "POST") {
         const raw = init.body, match = /\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw), metadata = JSON.parse(match?.[0] ?? raw);
-        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
+        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.whimwren_intent_id])).rows[0].provider_attempt;
         const created = { ...metadata, version: "1", trashed: false, explicitlyTrashed: false, size: attempt.size, sha256Checksum: attempt.sha256,
           md5Checksum: "f".repeat(32), headRevisionId: "rev-" + randomUUID(), ownedByMe: true, capabilities: { canTrash: true, canUntrash: true } };
         files.set(metadata.id, created);

@@ -38,6 +38,7 @@ const leadRoles = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v
 const taskUnpause = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v83-v84-map.json', import.meta.url), 'utf8'));
 const retiredKeySpelling = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v84-v85-map.json', import.meta.url), 'utf8'));
 const currentNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v85-v86-map.json', import.meta.url), 'utf8'));
+const reviewGate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v86-v87-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -85,7 +86,27 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // d5376717: v84 lets an Agent clear a Task's pause only on the Owner's words, sent with the write (decision 651d1322).
 // v86 writes the workflow names, the auto-merge line and the migrations path as
 // the repository and the server use them today.
+// v87 adds the independent review gate: \u00a78 rules 5-9 (gate modes, receipts,
+// separation, sticky fail, honest boundary), the A.5 admission verdicts,
+// mechanical exemption, carry-over and the three Owner doors, and the A.6
+// train re-check against the verdict recorded at queue join.
+function v86Source() {
+  assert.equal(reviewGate.schema, 'whimwren.agent-contract-independent-review-gate-successor/1');
+  assert.equal(reviewGate.source_version, 86);
+  assert.equal(reviewGate.target_version, 87);
+  assert.deepEqual(reviewGate.edits[0], { id: 'version', before: 'Contract version: 86', after: 'Contract version: 87' });
+  assert.equal(reviewGate.edits.length, 4);
+  assert.equal(sha256(source), reviewGate.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...reviewGate.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact independent-review-gate successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), reviewGate.source_document_normalized_sha256);
+  return restored;
+}
 function v85Source() {
+  const source = v86Source();
   assert.equal(currentNames.schema, 'whimwren.agent-contract-current-names-successor/1');
   assert.equal(currentNames.source_version, 85);
   assert.equal(currentNames.target_version, 86);

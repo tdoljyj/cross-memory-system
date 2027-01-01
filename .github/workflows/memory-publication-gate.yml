@@ -4,6 +4,7 @@ on:
   pull_request_target:
     paths:
       - memory/**
+      - artifacts/whimwren-two-level-snapshots/**
       - artifacts/clued-two-level-snapshots/**
       - scripts/verify-memory-publication.mjs
       - .github/workflows/memory-publication-gate.yml
