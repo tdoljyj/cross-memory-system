@@ -431,7 +431,7 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
     ["GET", `${API}/repos/o/r/commits/${EARLIER}`, () => ({ sha: EARLIER, commit: { message: "x" }, parents: commits[EARLIER].map((sha) => ({ sha })) })],
     ["POST", `${WHIMWREN}/rest/v1/rpc/whimwren_work_verify_v1`, (body) => body.p_input.action === "resolve_pr_claim"
       ? bindingReply(body.p_input, claim, s.bindingMissing) : ({ status: "ok", verdict: s.verdict, reasons: s.reasons,
-      paths_outside_write_set: s.reasons.includes("paths_outside_write_set") ? [files[0].filename] : [], verified_at: "2026-10-08T02:30:00Z", claim })],
+      paths_outside_write_set: s.reasons.includes("paths_outside_write_set") ? [files[0].filename] : [], verified_at: "2026-10-08T02:30:00Z", independent_review: { gate: "off", effective_gate: "off", verdict: "required" }, claim })],
     ["POST", `${WHIMWREN}/rest/v1/rpc/whimwren_owner_grant_admission_door_v1`, (body) => {
       const granted = body.p_input.resources[0] === `repo:o/r/${EARLIER}` ? s.carried : s.grant;
       return { status: "ok", admitted: granted, grant: granted ? { grant_id: "g-1" } : null, owner_request: granted ? null : { confirm_path: "/owner/confirm/1" } };
