@@ -173,6 +173,12 @@ import {
   workflowSecrets,
   OWNER_REVIEW_RPC,
   ownerReviewDoor,
+  independentReviewState,
+  mechanicalReviewExempt,
+  reviewCarryOver,
+  PR_SIZE_EXCEPTION_ACTION,
+  INDEPENDENT_REVIEW_WAIVER_ACTION,
+  WHIMWREN_RETRY_CALLS,
   MERGE_SLOT_CHECK_NAME,
   mergeSlotCheck,
   mergeSlotOutputs,
@@ -359,6 +365,8 @@ const RUNS = `GET https://api.test/repos/o/r/actions/runs`;
 const VERIFY = `POST ${RPC_URL}`;
 const files = { body: [{ filename: "apps/clued-cloud/worker/index.ts" }, { filename: "docs/new.md", previous_filename: "docs/old.md" }] };
 const admittedPayload = { status: "ok", verdict: "ADMITTED", reasons: [], paths_outside_write_set: [], current_fence: 1,
+  independent_review: { gate: "off", effective_gate: "off", version: 1, default: "off", verdict: "required",
+    reviewer_label: null, receipt_seq: null, reviewed_head: null },
   execution_epoch: 1, claim: { claim_id: CLAIM, task_id: TASK, context_key: 'global', status: "ACTIVE", fence: 1,
     execution_epoch: 1, lease_version: 1, expires_at: "2026-10-01T13:00:00Z", base_commit: CLAIM_BASE,
     write_set: ["apps/clued-cloud/**", "docs/**"], holder_binding_id: "should-not-leak" } };
@@ -3118,6 +3126,7 @@ test("pr size gate (task 0d0abf47): boundaries, Owner exception on the exact hea
   assert.match(outcome.reasons[0], /^owner_review_required \(pr_too_large:files=501>500\); ask the Owner to approve /);
   const asked = calls.find((c) => c.url.endsWith(OWNER_REVIEW_RPC));
   assert.deepEqual(asked.body.p_input.resources, [`repo:o/r/${HEAD}`]);
+  assert.equal(asked.body.p_input.action, PR_SIZE_EXCEPTION_ACTION, "the size exception is its own door item");
   assert.match(asked.body.p_input.note, /large pull request \(pr_too_large:files=501>500\)/);
   // The Owner grants the exception for this head: admitted.
   ({ outcome } = await run(many(501), { body: { status: "ok", admitted: true, grant: { grant_id: "g-size", replayed: false } } }));
@@ -6969,4 +6978,339 @@ test("9a248591 d: only authorization-only rejections re-judge in the same run", 
   assert.equal(authorizationOnlyRejection({ admitted: false, reasons: ["owner_review_required"] }), false);
   assert.equal(authorizationOnlyRejection({ admitted: false, reasons: [] }), false);
   assert.equal(authorizationOnlyRejection({ admitted: true, reasons: ["head_authorization_required"] }), false);
+});
+
+
+// --- Independent review gate (task 22c5a0ff batch 2) -----------------------
+const REVIEW_DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
+const reviewField = (overrides = {}) => ({ gate: "enforce", effective_gate: "enforce", version: 1, default: "warn",
+  verdict: "required", reviewer_label: null, receipt_seq: null, reviewed_head: null, ...overrides });
+const doorByAction = (answers) => (call) => {
+  const action = call.body.p_input.action;
+  const answer = answers[action] ?? "pending";
+  return answer === "granted"
+    ? { body: { status: "ok", admitted: true, grant: { grant_id: `g-${action}` } } }
+    : { body: { status: "ok", admitted: false,
+        owner_request: { request_id: `r-${action}`, status: "pending", confirm_path: `/confirm/${action}` } } };
+};
+const runReview = async ({ field, prFiles = files, door = null, payload = {}, event: ev = null } = {}) => {
+  const body = { ...admittedPayload, ...payload };
+  if (field === undefined) delete body.independent_review; else body.independent_review = field;
+  const { fetchImpl, calls } = fakeFetch({ [FILES]: prFiles, [COMPARE]: { body: { status: "ahead" } },
+    [VERIFY]: { body }, ...(door ? { [REVIEW_DOOR]: door } : {}) });
+  const outcome = await evaluateIn({ env: env(), event: ev ?? withClaim(), eventName: "pull_request", fetchImpl });
+  return { outcome, calls, doorCalls: calls.filter((c) => c.url.endsWith(OWNER_REVIEW_RPC)) };
+};
+
+test("independent review: gate off is silent, warn notices, enforce rejects (verdict matrix)", async () => {
+  const blocking = [
+    ["required", "independent_review_required"],
+    ["failed", "independent_review_failed"],
+    ["stale", `independent_review_stale_head:reviewed=bbbbbbb head=${HEAD.slice(0, 7)}`],
+    ["unverifiable", "independent_review_unverifiable"],
+  ];
+  for (const [verdict, code] of blocking) {
+    const field = (gate) => reviewField({ gate, effective_gate: gate, verdict,
+      reviewed_head: verdict === "stale" ? "bbbbbbb" : null, reviewer_label: "DESK-reviewer-1", receipt_seq: 7 });
+    // off: admitted, no door, no review notice or reason.
+    let { outcome, doorCalls } = await runReview({ field: field("off"), door: doorByAction({}) });
+    assert.deepEqual([outcome.admitted, doorCalls.length], [true, 0], `off/${verdict}`);
+    assert.ok(!outcome.notices.some((n) => n.startsWith("independent_review")), `off/${verdict} silent`);
+    // warn: admitted with a notice naming the code, door never asked.
+    ({ outcome, doorCalls } = await runReview({ field: field("warn"), door: doorByAction({}) }));
+    assert.deepEqual([outcome.admitted, doorCalls.length], [true, 0], `warn/${verdict}`);
+    assert.ok(outcome.notices.includes(`independent_review_warn:${code}`), `warn/${verdict}: ${outcome.notices}`);
+    // enforce + waiver pending: rejected with the code and the confirm URL.
+    ({ outcome, doorCalls } = await runReview({ field: field("enforce"), door: doorByAction({}) }));
+    assert.equal(outcome.admitted, false, `enforce/${verdict}`);
+    assert.equal(doorCalls.length, 1);
+    assert.equal(doorCalls[0].body.p_input.action, INDEPENDENT_REVIEW_WAIVER_ACTION);
+    assert.deepEqual(doorCalls[0].body.p_input.resources, [`repo:o/r/${HEAD}`]);
+    assert.ok(outcome.reasons[0].startsWith(`${code} (ask the Owner to approve https://whimwren.com/confirm/${INDEPENDENT_REVIEW_WAIVER_ACTION} as the independent review waiver`),
+      `enforce/${verdict}: ${outcome.reasons[0]}`);
+    // enforce + waiver granted: admitted, waived notice, never a pass.
+    ({ outcome } = await runReview({ field: field("enforce"),
+      door: doorByAction({ [INDEPENDENT_REVIEW_WAIVER_ACTION]: "granted" }) }));
+    assert.equal(outcome.admitted, true, `enforce-granted/${verdict}`);
+    assert.ok(outcome.notices.some((n) => n.startsWith("independent_review_waived_by_owner:")), outcome.notices.join());
+    assert.ok(!outcome.notices.some((n) => n.startsWith("independent_review_passed:")), "a waiver is not a pass");
+  }
+  for (const gate of ["off", "warn", "enforce"]) {
+    for (const verdict of ["passed", "conditional_pass"]) {
+      const { outcome, doorCalls } = await runReview({
+        field: reviewField({ gate, effective_gate: gate, verdict, reviewer_label: "DESK-reviewer-1", receipt_seq: 9 }),
+        door: doorByAction({}) });
+      assert.deepEqual([outcome.admitted, doorCalls.length], [true, 0], `${gate}/${verdict}`);
+      if (gate !== "off") {
+        assert.ok(outcome.notices.some((n) => n.startsWith("independent_review_passed:DESK-reviewer-1")),
+          `${gate}/${verdict}: ${outcome.notices}`);
+        if (verdict === "conditional_pass")
+          assert.ok(outcome.notices.some((n) => /conditional_pass; non-blocking conditions only/.test(n)),
+            "conditional carries its non-blocking mark");
+      }
+    }
+  }
+});
+
+test("independent review: effective_gate wins; a missing or malformed field fails closed", async () => {
+  // Server lowered enforce to warn (account switch off / grace): notice only.
+  let { outcome, doorCalls } = await runReview({
+    field: reviewField({ gate: "enforce", effective_gate: "warn" }), door: doorByAction({}) });
+  assert.deepEqual([outcome.admitted, doorCalls.length], [true, 0]);
+  assert.ok(outcome.notices.includes("independent_review_warn:independent_review_required"));
+  // And the other way: effective enforce rejects even if gate says warn.
+  ({ outcome } = await runReview({
+    field: reviewField({ gate: "warn", effective_gate: "enforce" }), door: doorByAction({}) }));
+  assert.equal(outcome.admitted, false);
+  // No field at all (old server): unverifiable, rejected, waiver still asked.
+  ({ outcome, doorCalls } = await runReview({ field: undefined, door: doorByAction({}) }));
+  assert.equal(outcome.admitted, false);
+  assert.ok(outcome.reasons[0].startsWith("independent_review_unverifiable (ask the Owner to approve"), outcome.reasons[0]);
+  assert.equal(doorCalls.length, 1);
+  // Malformed verdict / gate / stale without a reviewed head: unverifiable.
+  for (const field of [reviewField({ verdict: "looks_fine" }), reviewField({ gate: "maybe", effective_gate: "maybe" }),
+    reviewField({ verdict: "stale", reviewed_head: null }), "passed", 42]) {
+    ({ outcome } = await runReview({ field, door: doorByAction({}) }));
+    assert.equal(outcome.admitted, false, JSON.stringify(field));
+    assert.ok(outcome.reasons[0].startsWith("independent_review_unverifiable"), outcome.reasons[0]);
+  }
+  assert.equal(independentReviewState(null, HEAD).verdict, "unverifiable");
+  assert.equal(independentReviewState(reviewField({ verdict: "passed", reviewer_label: "a<b>" }), HEAD).reviewer_label, "a?b>");
+});
+
+test("independent review: already rejected appends the code and never asks the door", async () => {
+  const many = Array.from({ length: 501 }, (_, i) => ({ filename: `docs/${i}.md`, status: "modified" }));
+  const ev = { pull_request: { ...withClaim().pull_request, changed_files: many.length } };
+  const { outcome, doorCalls } = await runReview({ field: reviewField(), prFiles: { body: many }, event: ev,
+    door: doorByAction({}), payload: { verdict: "REJECTED", reasons: ["claim_not_current"] } });
+  assert.deepEqual(outcome.reasons,
+    ["claim_not_current", "pr_too_large:files=501>500", "independent_review_required"]);
+  assert.equal(doorCalls.length, 0, "no door while another reason already rejects");
+  // Warn while already rejected: a notice, not another reason.
+  const warned = await runReview({ field: reviewField({ gate: "warn", effective_gate: "warn" }),
+    door: doorByAction({}), payload: { verdict: "REJECTED", reasons: ["claim_not_current"] } });
+  assert.deepEqual(warned.outcome.reasons, ["claim_not_current"]);
+  assert.ok(warned.outcome.notices.includes("independent_review_warn:independent_review_required"));
+});
+
+test("owner door per item: protected, size and review are asked separately and never cover each other", async () => {
+  const many = [{ filename: "scripts/ci/whimwren-work-admission.mjs", status: "modified" },
+    ...Array.from({ length: 500 }, (_, i) => ({ filename: `docs/${i}.md`, status: "modified" }))];
+  const ev = { pull_request: { ...withClaim().pull_request, changed_files: many.length } };
+  const run = (answers) => runReview({ field: reviewField(), prFiles: { body: many }, event: ev, door: doorByAction(answers) });
+  // All three pending: three calls, three reasons, each with its confirm URL.
+  let { outcome, doorCalls } = await run({});
+  assert.deepEqual(doorCalls.map((c) => c.body.p_input.action),
+    ["repo.protected_change", PR_SIZE_EXCEPTION_ACTION, INDEPENDENT_REVIEW_WAIVER_ACTION]);
+  assert.equal(outcome.admitted, false);
+  assert.equal(outcome.reasons.length, 3, outcome.reasons.join(" | "));
+  assert.match(outcome.reasons[0], /^owner_review_required \(protected_path:.*confirm\/repo\.protected_change$/);
+  assert.match(outcome.reasons[1], /^owner_review_required \(pr_too_large:files=501>500\);.*confirm\/repo\.pr_size_exception$/);
+  assert.match(outcome.reasons[2], /^independent_review_required \(ask the Owner to approve .*confirm\/repo\.independent_review_waiver/);
+  assert.equal(outcome.owner_review.items.review.kind, "pending");
+  // A stock protected grant does not cover size or review.
+  ({ outcome } = await run({ "repo.protected_change": "granted" }));
+  assert.equal(outcome.admitted, false);
+  assert.equal(outcome.reasons.length, 2, outcome.reasons.join(" | "));
+  assert.ok(outcome.notices.some((n) => n.startsWith("owner_review_granted:")), outcome.notices.join());
+  // Size and review granted, protected pending: only the protected reason.
+  ({ outcome } = await run({ [PR_SIZE_EXCEPTION_ACTION]: "granted", [INDEPENDENT_REVIEW_WAIVER_ACTION]: "granted" }));
+  assert.deepEqual(outcome.reasons.length, 1);
+  assert.match(outcome.reasons[0], /^owner_review_required \(protected_path:/);
+  assert.ok(outcome.notices.some((n) => n.startsWith("independent_review_waived_by_owner:")));
+  // All granted: admitted.
+  ({ outcome } = await run({ "repo.protected_change": "granted",
+    [PR_SIZE_EXCEPTION_ACTION]: "granted", [INDEPENDENT_REVIEW_WAIVER_ACTION]: "granted" }));
+  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
+  // The new actions retry like the protected one (same idempotent door).
+  assert.ok(WHIMWREN_RETRY_CALLS.includes(`${OWNER_REVIEW_RPC}#${PR_SIZE_EXCEPTION_ACTION}`));
+  assert.ok(WHIMWREN_RETRY_CALLS.includes(`${OWNER_REVIEW_RPC}#${INDEPENDENT_REVIEW_WAIVER_ACTION}`));
+});
+
+test("independent review mechanical exemption: only modified, proven, base-listed files", () => {
+  const policyText = JSON.stringify({ schema: 1, repository: "o/r",
+    context_keys: ["project:0597aa60-9b98-4da6-a4ab-63d7705b632f"],
+    mechanical_paths: ["gen/**", "one.json"], marker_paths: ["VERSION"] });
+  const mod = (filename, extra = {}) => ({ filename, status: "modified", ...extra });
+  const judge = (files, proven, extra = {}) => mechanicalReviewExempt({ files, proven, policyText, ...extra });
+  assert.equal(judge([mod("gen/a.txt"), mod("one.json")], ["gen/a.txt", "one.json"]), true);
+  assert.equal(judge([mod("gen/deep/b.txt")], ["gen/deep/b.txt"]), true);
+  // Added / removed / renamed / copied never exempt, even inside gen/**.
+  for (const status of ["added", "removed", "renamed", "copied"])
+    assert.equal(judge([{ filename: "gen/a.txt", status, previous_filename: "gen/old.txt" }], ["gen/a.txt"]), false, status);
+  assert.equal(judge([mod("gen/a.txt", { previous_filename: "gen/old.txt" })], ["gen/a.txt"]), false, "previous_filename");
+  // Not proven (new file, mode change, marker-field proof missing): no.
+  assert.equal(judge([mod("gen/a.txt")], []), false);
+  // A marker path is proven for claim purposes but is not mechanical_paths.
+  assert.equal(judge([mod("VERSION")], ["VERSION"]), false);
+  // The config itself, a non-mechanical file, truncation, and no files: no.
+  assert.equal(judge([mod("config/whimwren-mechanical-files.json")],
+    ["config/whimwren-mechanical-files.json"]), false);
+  assert.equal(judge([mod("gen/a.txt"), mod("src/x.ts")], ["gen/a.txt", "src/x.ts"]), false);
+  assert.equal(judge([mod("gen/a.txt")], ["gen/a.txt"], { truncated: true }), false);
+  assert.equal(judge([], []), false);
+  assert.equal(mechanicalReviewExempt({ files: [mod("gen/a.txt")], proven: ["gen/a.txt"], policyText: "{" }), false);
+});
+
+// A real git history for carry-over: base -> reviewed (the PR change), main
+// advances, the head only merges main in.
+function carryRepo({ merges = 1, crafted = false, extraCommit = false, reviewedDate = null } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-carry-"));
+  const git = (args, extraEnv = {}) => execFileSync("git", ["-C", dir, ...args],
+    { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
+      GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", ...extraEnv } }).trim();
+  git(["init", "-q", "-b", "main"]);
+  fs.writeFileSync(path.join(dir, "pr.txt"), "base\n");
+  fs.writeFileSync(path.join(dir, "other.txt"), "base\n");
+  git(["add", "."]); git(["commit", "-qm", "base"]);
+  const base = git(["rev-parse", "HEAD"]);
+  git(["checkout", "-qb", "pr"]);
+  fs.writeFileSync(path.join(dir, "pr.txt"), "reviewed change\n");
+  git(["add", "."]);
+  git(["commit", "-qm", "pr change"], reviewedDate
+    ? { GIT_AUTHOR_DATE: reviewedDate, GIT_COMMITTER_DATE: reviewedDate } : {});
+  const reviewed = git(["rev-parse", "HEAD"]);
+  let head = reviewed;
+  let main = base;
+  for (let i = 0; i < merges; i += 1) {
+    git(["checkout", "-q", "main"]);
+    fs.writeFileSync(path.join(dir, "other.txt"), `main ${i}\n`);
+    git(["add", "."]); git(["commit", "-qm", `main ${i}`]);
+    main = git(["rev-parse", "HEAD"]);
+    git(["checkout", "-q", "pr"]);
+    if (crafted && i === 0) {
+      // A crafted merge: the merge commit itself also rewrites the PR file.
+      git(["merge", "-q", "--no-commit", main]);
+      fs.writeFileSync(path.join(dir, "pr.txt"), "smuggled change\n");
+      git(["add", "."]); git(["commit", "-qm", "merge main (crafted)"]);
+    } else {
+      git(["merge", "-q", "--no-edit", main]);
+    }
+    head = git(["rev-parse", "HEAD"]);
+  }
+  if (extraCommit) {
+    fs.writeFileSync(path.join(dir, "pr.txt"), "author change after review\n");
+    git(["add", "."]); git(["commit", "-qm", "more work"]);
+    head = git(["rev-parse", "HEAD"]);
+  }
+  return { dir, base, main, reviewed, head };
+}
+
+test("independent review carry-over: merge-only heads with an equivalent diff carry; crafted merges do not", () => {
+  const one = carryRepo();
+  const carried = reviewCarryOver({ reviewed: one.reviewed.slice(0, 7), head: one.head, baseTip: one.main, workspace: one.dir });
+  assert.deepEqual([carried.ok, carried.merges], [true, 1], carried.detail);
+  const three = carryRepo({ merges: 3 });
+  assert.equal(reviewCarryOver({ reviewed: three.reviewed.slice(0, 7), head: three.head, baseTip: three.main, workspace: three.dir }).ok, true);
+  const four = carryRepo({ merges: 4 });
+  assert.equal(reviewCarryOver({ reviewed: four.reviewed.slice(0, 7), head: four.head, baseTip: four.main, workspace: four.dir }).ok, false,
+    "more than 3 merges does not carry");
+  const crafted = carryRepo({ crafted: true });
+  assert.equal(reviewCarryOver({ reviewed: crafted.reviewed.slice(0, 7), head: crafted.head, baseTip: crafted.main, workspace: crafted.dir }).ok, false,
+    "a crafted merge mixing author changes into the merge commit does not carry");
+  const extra = carryRepo({ extraCommit: true });
+  assert.equal(reviewCarryOver({ reviewed: extra.reviewed.slice(0, 7), head: extra.head, baseTip: extra.main, workspace: extra.dir }).ok, false,
+    "an author commit after the review does not carry");
+  const old = carryRepo({ reviewedDate: "2020-01-01T00:00:00Z" });
+  assert.equal(reviewCarryOver({ reviewed: old.reviewed.slice(0, 7), head: old.head, baseTip: old.main, workspace: old.dir }).ok, false,
+    "a reviewed commit older than 14 days does not carry");
+  // Unknown sha7, a non-ancestor, and git itself unavailable: no carry, no crash.
+  assert.equal(reviewCarryOver({ reviewed: "1234567", head: one.head, baseTip: one.main, workspace: one.dir }).ok, false);
+  assert.equal(reviewCarryOver({ reviewed: one.base.slice(0, 7), head: one.reviewed, baseTip: one.main, workspace: one.dir }).ok, false,
+    "head == reviewed is not a carry (no merge step)");
+  assert.equal(reviewCarryOver({ reviewed: one.reviewed.slice(0, 7), head: one.head, baseTip: one.main,
+    workspace: one.dir, git: () => { throw new Error("no git"); } }).ok, false);
+  assert.equal(reviewCarryOver({ reviewed: "zzzzzzz", head: one.head, baseTip: one.main, workspace: one.dir }).ok, false);
+});
+
+test("independent review: a stale receipt carries through evaluate when the head only merged main", async () => {
+  const repo = carryRepo();
+  const configDir = path.join(repo.dir, "apps", "whimwren-cloud", "app");
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "apps/whimwren-cloud/app/supabase-public-config.ts"),
+    path.join(configDir, "supabase-public-config.ts"));
+  const ev = { pull_request: { ...withClaim().pull_request, changed_files: 1,
+    head: { sha: repo.head, repo: { full_name: "o/r" } }, base: { sha: repo.base, ref: "main" } } };
+  const { fetchImpl, calls } = fakeFetch({
+    [FILES]: { body: [{ filename: "pr.txt", status: "modified" }] },
+    [`GET https://api.test/repos/o/r/branches/main`]: { body: { name: "main", commit: { sha: repo.main } } },
+    [`GET https://api.test/repos/o/r/compare/${repo.main}...${repo.head}`]: { body: { status: "ahead", files: [{ filename: "pr.txt" }] } },
+    [COMPARE]: { body: { status: "ahead" } },
+    [VERIFY]: { body: { ...admittedPayload, independent_review: reviewField({ verdict: "stale",
+      reviewed_head: repo.reviewed.slice(0, 7), reviewer_label: "DESK-reviewer-1", receipt_seq: 3 }) } },
+    [REVIEW_DOOR]: doorByAction({}),
+    [PULL]: { body: { number: 452, head: { sha: repo.head }, base: { sha: repo.base, ref: "main" } } },
+  });
+  const outcome = await evaluate({ env: env(), event: ev, eventName: "pull_request", fetchImpl, workspace: repo.dir });
+  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"], outcome.reasons.join(" | "));
+  assert.ok(outcome.notices.some((n) => n.startsWith(
+    `independent_review_carried:reviewed=${repo.reviewed.slice(0, 7)} head=${repo.head.slice(0, 7)}`)), outcome.notices.join());
+  assert.equal(outcome.independent_review.carried, true);
+  assert.ok(!calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC)), "a carried receipt asks no waiver");
+});
+
+test("independent review guidance and re-judge: copyable next steps, sole-block re-judge only", () => {
+  for (const code of ["independent_review_required", "independent_review_stale_head:reviewed=bbbbbbb head=aaaaaaa",
+    "independent_review_failed", "independent_review_unverifiable"]) {
+    const guidance = admissionReasonGuidance(code);
+    assert.match(guidance, /do not push an empty commit/, code);
+    assert.match(guidance, /gh run rerun --failed/, code);
+    assert.equal(authorizationOnlyRejection({ admitted: false, reasons: [code] }), true, code);
+    assert.equal(authorizationOnlyRejection({ admitted: false, reasons: [code, "paths_outside_write_set"] }), false, code);
+  }
+  assert.match(admissionReasonGuidance("independent_review_required"), /gh pr view <pr-number> --json headRefOid/);
+  assert.match(admissionReasonGuidance("independent_review_required"), /whimwren_work_review_submit/);
+  assert.match(admissionReasonGuidance("independent_review_failed"), /whimwren_work_review_read/);
+});
+
+
+test("independent review: a proven mechanical-only change is exempt through evaluate", async () => {
+  const repo = "tdoljyj/cross-memory-system";
+  const file = "integrations/claude-code/whimwren/hooks/whimwren_rules_words.json";
+  const tree = (name, sha, type = "tree") => ({ body: { truncated: false,
+    tree: [{ path: name, type, mode: type === "tree" ? "040000" : "100644", sha }] } });
+  const trees = {
+    [BASE]: tree("integrations", "1".repeat(40)), [HEAD]: tree("integrations", "4".repeat(40)),
+    ["1".repeat(40)]: tree("claude-code", "2".repeat(40)), ["4".repeat(40)]: tree("claude-code", "5".repeat(40)),
+    ["2".repeat(40)]: tree("whimwren", "3".repeat(40)), ["5".repeat(40)]: tree("whimwren", "6".repeat(40)),
+    ["3".repeat(40)]: tree("hooks", "7".repeat(40)), ["6".repeat(40)]: tree("hooks", "8".repeat(40)),
+    ["7".repeat(40)]: tree("whimwren_rules_words.json", "9".repeat(40), "blob"),
+    ["8".repeat(40)]: tree("whimwren_rules_words.json", "b".repeat(40), "blob"),
+  };
+  const ev = { pull_request: { ...withClaim().pull_request, changed_files: 1,
+    head: { sha: HEAD, repo: { full_name: repo } } } };
+  const { fetchImpl, calls } = fakeFetch({
+    [`GET https://api.test/repos/${repo}/pulls/452/files`]: { body: [{ filename: file, status: "modified" }] },
+    [`GET https://api.test/repos/${repo}/branches/main`]: { body: { name: "main", commit: { sha: TIP } } },
+    [`GET https://api.test/repos/${repo}/compare/${TIP}...${HEAD}`]: { body: { status: "ahead", files: [{ filename: file }] } },
+    [`GET https://api.test/repos/${repo}/compare/`]: { body: { status: "ahead" } },
+    [`GET https://api.test/repos/${repo}/git/trees/`]: (call) => trees[call.url.split("/").at(-1)],
+    [`GET https://api.test/repos/${repo}/pulls/452`]: { body: { number: 452, head: { sha: HEAD }, base: { sha: BASE, ref: "main" } } },
+    [VERIFY]: { body: { ...admittedPayload, independent_review: reviewField() } },
+    [REVIEW_DOOR]: doorByAction({}),
+  });
+  const outcome = await evaluate({ env: env({ GITHUB_REPOSITORY: repo }), event: ev,
+    eventName: "pull_request", fetchImpl, workspace: ROOT });
+  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"], outcome.reasons.join(" | "));
+  assert.ok(outcome.notices.some((n) => n.startsWith("independent_review_mechanical_exempt")), outcome.notices.join());
+  assert.equal(outcome.independent_review.exempt, true);
+  assert.ok(!calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC)), "an exempt change asks no waiver");
+});
+
+test("independent review: a sole review block re-judges in the same run when the receipt lands", async () => {
+  let verifies = 0;
+  const sleeps = [];
+  const { fetchImpl, calls } = fakeFetch({
+    [FILES]: files, [COMPARE]: { body: { status: "ahead" } }, [RUNS]: { body: { workflow_runs: [] } },
+    [VERIFY]: () => ({ body: { ...admittedPayload, independent_review: reviewField(
+      verifies++ === 0 ? {} : { verdict: "passed", reviewer_label: "DESK-reviewer-1", receipt_seq: 5 }) } }),
+    [REVIEW_DOOR]: doorByAction({}),
+  });
+  const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl,
+    withSummary: true, sleep: async (ms) => { sleeps.push(ms); } });
+  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"], outcome.reasons.join(" | "));
+  assert.deepEqual(sleeps, [20_000]);
+  assert.ok(outcome.notices.some((n) => n.startsWith("admission_rejudged_after_authorization_wait:1")), outcome.notices.join());
+  assert.ok(outcome.notices.some((n) => n.startsWith("independent_review_passed:DESK-reviewer-1")));
+  assert.equal(calls.filter((c) => c.url.endsWith(OWNER_REVIEW_RPC)).length, 1, "the waiver was asked once, before the receipt landed");
 });

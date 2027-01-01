@@ -32,7 +32,7 @@ const TOOLS = ['clued_integration_install', 'clued_integration_status', 'clued_i
 const MODEL_READ_TOOLS = ['clued_model_reference_owner_approval_refs', 'clued_model_dataset_split_owner_anchor_refs',
   'clued_model_dataset_split_resolve_refs', 'clued_model_dataset_split_verify',
   'clued_model_dataset_split_prepare_plan', 'clued_model_dataset_split_verify_successor',
-  'clued_model_dataset_split_bootstrap_readiness'];
+  'clued_model_dataset_split_bootstrap_readiness', 'clued_model_m2_qualification_refs'];
 const MODEL_BOOTSTRAP = 'clued_model_dataset_split_bootstrap_request';
 const MODEL_BOOTSTRAP_COMMIT = 'clued_model_dataset_split_bootstrap_commit';
 // 489152fa B6 batch 1: tools/list publishes whimwren_* names; the clued_*
@@ -178,7 +178,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
 
 test('T-W-1 integration rollback preserves the 41-tool source-OFF baseline; the uniform 32-row matrix holds through the Worker', async () => {
   // Stage C-3 (Decision a109eb63): the frozen production-equivalent baseline is the flag-on list.
-  assert.equal(baseline.tools.length, 48);
+  assert.equal(baseline.tools.length, 49);
   assert.equal(ordinaryBaseline.length, 41);
   for (const value of ['true', '1', 'on', 'enabled']) {
     const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, WHIMWREN_INTEGRATION_RUNTIME_V1: value };
@@ -216,7 +216,7 @@ test('T-W-1 integration rollback preserves the 41-tool source-OFF baseline; the 
   assert.deepEqual([count(false, false, true), count(true, false, true), count(false, true, true), count(true, true, true)], [30, 41, 35, 46]);
   assert.deepEqual(toolVersions.feature_flags.production_equivalent,
     { PROJECT_VIEWS_V2: true, P5_TENANT_WRITES: false, WHIMWREN_INTEGRATION_RUNTIME_V1: true,
-      WHIMWREN_MODEL_DOMAIN_SOURCE_V1: true, WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: false, expected_tool_count: 48 });
+      WHIMWREN_MODEL_DOMAIN_SOURCE_V1: true, WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: false, expected_tool_count: 49 });
   const productionSourceOn = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...enabled, WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'false' };
   assert.equal(JSON.stringify(await listTools(productionSourceOn)), JSON.stringify(baseline.tools));
   for (const value of ['true', 'TRUE', '1', 'on', 'enabled', ' true ']) {
@@ -269,8 +269,9 @@ test('Model bootstrap metadata requires all existing prerequisites; positive req
     WHIMWREN_OWNER_REQUESTS_V1: 'true' };
   const visible = await listTools(requestFixture);
   assert.equal(visible.length, baseline.tools.length + 3, 'fixture adds the generic Owner request and two separately gated Model bootstrap tools');
+  // order: six reads, bootstrap request, readiness, bootstrap commit, M2 refs
   assert.deepEqual(visible.filter((tool) => publicNames([...MODEL_READ_TOOLS, MODEL_BOOTSTRAP, MODEL_BOOTSTRAP_COMMIT]).includes(tool.name)).map((tool) => tool.name),
-    publicNames([...MODEL_READ_TOOLS.slice(0, 6), MODEL_BOOTSTRAP, MODEL_READ_TOOLS[6], MODEL_BOOTSTRAP_COMMIT]));
+    publicNames([...MODEL_READ_TOOLS.slice(0, 6), MODEL_BOOTSTRAP, MODEL_READ_TOOLS[6], MODEL_BOOTSTRAP_COMMIT, MODEL_READ_TOOLS[7]]));
   assert.equal(visible.filter((tool) => tool.name === 'whimwren_owner_request').length, 1);
   const bootstrap = visible.find((tool) => tool.name === publicName(MODEL_BOOTSTRAP));
   assert.deepEqual(bootstrap._meta['whimwren/requiredScopes'], ['context:read', 'context:write']);
