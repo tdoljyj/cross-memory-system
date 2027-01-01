@@ -37,8 +37,8 @@ class V16RootCutover(unittest.TestCase):
             self.assertEqual(item["sha256"], hashlib.sha256(path.read_bytes()).hexdigest(), item["path"])
 
     def test_root_matches_formal_pointer(self):
-        pointer = json.loads((ROOT / "artifacts" / "clued-two-level-snapshots" / "current.json").read_text(encoding="utf-8"))
-        published = ROOT / "artifacts" / "clued-two-level-snapshots" / pointer["bundle_path"]
+        pointer = json.loads((ROOT / "artifacts" / "whimwren-two-level-snapshots" / "current.json").read_text(encoding="utf-8"))
+        published = ROOT / "artifacts" / "whimwren-two-level-snapshots" / pointer["bundle_path"]
         root_files = {p.relative_to(MEMORY).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in MEMORY.rglob("*") if p.is_file()}
         published_files = {p.relative_to(published).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in published.rglob("*") if p.is_file()}
         self.assertEqual(published_files, root_files)

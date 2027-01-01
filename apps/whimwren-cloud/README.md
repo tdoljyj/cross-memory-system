@@ -103,7 +103,7 @@ Repository `memory/` is a versioned, single-user, read-only snapshot. It is not 
 
 Formal repository readers follow:
 
-`../../artifacts/clued-two-level-snapshots/current.json`
+`../../artifacts/whimwren-two-level-snapshots/current.json`
 
 and validate the pointed bundle/Manifest according to the repository trust policy. Snapshot `baseline_claim=current` means “current-claimed at its recorded export boundary”; it never replaces online Currentness.
 

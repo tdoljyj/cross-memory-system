@@ -65,23 +65,11 @@ git grep -l -F "gitleaksignore" -- .github scripts config apps tests kernel
 
 ---
 
-## 4. `artifacts/clued-two-level-snapshots/**`
+## 4. `artifacts/whimwren-two-level-snapshots/**`（原 `artifacts/clued-two-level-snapshots/**`）
 
-**为什么不挪不改**：记忆发布的现行指针（`artifacts/clued-two-level-snapshots/current.json` 在仓库里）。`memory-publication-gate.yml:7` 把它列进 `pull_request_target` 触发路径；`scripts/memory.py:170`、`:201` 把 `artifacts/clued-two-level-snapshots/current.json` 写进 `sources_read`；`scripts/verify-memory-publication.mjs` 与 `scripts/sync-memory.py` 也引用它。映射表 `keep-artifacts` 行里明确写了这一个子树挪不动（`config/whimwren-rename-map.json:20-28`）。
+**已改名**：Owner 2027-01-01 定了剩下的旧名接着清完，记忆发布的快照和现行指针 `current.json` 挪到 `artifacts/whimwren-two-level-snapshots/`，只换目录，文件字节不变。一个 PR 放不下全部文件（上限 3000 条路径，一次改名算两条），所以分两次挪：第一次挪 `current.json`、`m2/` 和两份快照，剩下两份快照随后挪。挪完之前 `scripts/verify-memory-publication.mjs` 两个目录都查。
 
-**谁在读**（实查命令与结果）：
-```
-git grep -l -F "clued-two-level-snapshots" -- .github scripts config apps tests kernel protocol
-```
-命中 **16 个文件**。前几个：
-- `.github/workflows/memory-publication-gate.yml`（:7 触发路径）
-- `scripts/memory.py`（:170、:201 `sources_read`）
-- `scripts/verify-memory-publication.mjs` 与 `scripts/verify-memory-publication.test.mjs`
-- `scripts/sync-memory.py`
-- `tests/test_p1_align_and_verify.py`、`tests/test_p2_verification_context.py`、`tests/test_p3_isolated_mirror.py`、`tests/test_p6_release.py`、`tests/test_v16_root_cutover.py`
-- 其余为 `apps/clued-cloud/package.json`、`apps/clued-cloud/README.md`、`apps/clued-cloud/tests/{m2-persistent-store,p5-real-postgres}.test.mjs`、`scripts/ci/clued-control-workflow-sources.json`、`config/whimwren-rename-map.json`。
-
-**以后什么条件下可以处理**：**永久保留**。它是记忆发布现行指针，跟 `memory/**`、`memory-publication-gate.yml` 绑在一起；其余 `artifacts/**` 归 B8-A1 归档，这一个子树不挪。
+**仍不改的**：快照文件里的内容（例如 manifest 里的合约名），它们被快照号和清单按原字节钉住。
 
 ---
 
