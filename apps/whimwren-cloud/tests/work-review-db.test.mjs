@@ -26,8 +26,8 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const repo = 'fixture/pr-task';
 const CHECKED = ['diff_read', 'completion_criteria', 'tests_evidence'];
-const human = sub => ({ sub, role: 'authenticated', session_id: 'sess-review-gate-owner',
-  aal: 'aal1', amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }] });
+const human = (sub, epochSeconds) => ({ sub, role: 'authenticated', session_id: 'sess-review-gate-owner',
+  aal: 'aal1', amr: [{ method: 'password', timestamp: epochSeconds }] });
 
 test('work review: receipts, sticky fail, gate switch, void and exact-head grant actions',
   { timeout: 300000 }, async () => {
@@ -87,7 +87,8 @@ test('work review: receipts, sticky fail, gate switch, void and exact-head grant
         : workerGatewayRpc(gateway, name, tokens[who], input);
     const native = async (name, input) => {
       await page.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
-        [owner, JSON.stringify(human(owner))]);
+        [owner, JSON.stringify(human(owner,
+        (await admin.query('select extract(epoch from clock_timestamp())::bigint s')).rows[0].s))]);
       return (await page.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
     const committed = r => { assert.equal(r.status, 'committed', JSON.stringify(r)); return r; };
