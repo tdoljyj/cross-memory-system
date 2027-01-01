@@ -10,7 +10,7 @@ import path from 'node:path';
 import { POLICY, parseMechanicalPolicy, isMechanicalPath, isMarkerPath, markerPatterns, markerOnlyDiff }
   from './component-version-integration-policy.mjs';
 import { POLICY_PATH as ADMISSION, loadPolicy, layerOf } from './merge-admission-policy.mjs';
-import { mechanicalNotice } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
+import { encodeCandidateLog, mechanicalNotice } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
 
 const MANIFEST = 'config/whimwren-components.json';
 const SHA = /^[0-9a-f]{40}$/;
@@ -71,10 +71,8 @@ const underRoot = (component, file) => file.startsWith(`${component.root}/`);
 const released = map => [...map.values()].filter(c => c.main_release_command);
 
 // The plugin changed by this PR would reach main under the number main already has (or a lower one).
+// Unreadable throws: it is not the same answer as "no collision".
 export function needsNumber(root, { previous, head }) {
-  try { return collides(root, { previous, head }); } catch { return false; }
-}
-function collides(root, { previous, head }) {
   const base = text(root, ['merge-base', previous, head]);
   const before = treeMap(root, previous), merged = plainMerge(root, previous, head);
   if (merged.conflicted.length) return false;
@@ -286,11 +284,37 @@ function run(cwd, command, env) {
   }
 }
 
+// Everything verify refuses before it needs a built tree, so the train starts no run that cannot be accepted.
+export function precheck(root, { previous, head, main = previous }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'train-mech-precheck-'));
+  try {
+    inspect(root, dir, { previous, head, main });
+    return { ok: true };
+  } catch (error) {
+    return refusal(error);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// What turns `previous`'s tree into the verified `tree`. content is set only for blobs neither `previous` nor `head` has.
+export function treeDelta(root, { previous, head, tree }) {
+  const before = treeMap(root, previous), after = treeMap(root, tree);
+  const known = new Set([...before.values(), ...treeMap(root, head).values()].map(e => e.oid));
+  const files = differing(before, after).map(file => {
+    const entry = after.get(file);
+    if (!entry) return { path: file, deleted: true };
+    return { path: file, mode: entry.mode, oid: entry.oid,
+      ...(known.has(entry.oid) ? {} : { content: git(root, ['cat-file', 'blob', entry.oid]).stdout }) };
+  });
+  return { baseTree: text(root, ['rev-parse', `${previous}^{tree}`]), files };
+}
+
 // Commands of the previous step commit's manifest; `python` overrides the interpreter name (Windows has no python3).
 export function buildCandidate(root, { previous, head, main, python = 'python3', trigger }) {
   // A failed landing check can be any required check: only a number collision is something the release command mends.
-  if (trigger === 'version_collision' && !needsNumber(root, { previous, head }))
-    return { ok: false, previous, head, reason: 'not_a_collision', files: [] };
+  try {
+    if (trigger === 'version_collision' && !needsNumber(root, { previous, head }))
+      return { ok: false, previous, head, reason: 'not_a_collision', files: [] };
+  } catch (error) { return { previous, head, ...refusal(error) }; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'train-mech-build-'));
   const tree = path.join(dir, 'candidate');
   try {
@@ -358,7 +382,7 @@ if (import.meta.main) {
   const arg = name => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
   const root = arg('root') ?? '.', input = { previous: arg('previous'), head: arg('head'), main: arg('main'), ...(arg('python') ? { python: arg('python') } : {}),
     ...(arg('trigger') ? { trigger: arg('trigger') } : {}) };
-  if (!input.main) usage();
+  if (!input.main && mode !== 'emit') usage();
   let out;
   if (mode === 'build') out = buildCandidate(root, input);
   else if (mode === 'verify') {
@@ -368,6 +392,9 @@ if (import.meta.main) {
     } catch { /* unreadable is refused below */ }
     out = candidate?.ok ? verifyCandidate(root, { ...input, entries: candidate.entries })
       : { ok: false, reason: String(candidate?.reason ?? 'result_invalid'), files: [] };
+  } else if (mode === 'emit') {
+    process.stdout.write(encodeCandidateLog(fs.readFileSync(arg('candidate'), 'utf8')));
+    process.exit(0);
   } else usage();
   if (mode === 'verify' && arg('pr')) console.log(mechanicalNotice({ pr: Number(arg('pr')), headSha: input.head, previousSha: input.previous, outcome: out }));
   if (arg('out')) fs.writeFileSync(arg('out'), JSON.stringify(out));

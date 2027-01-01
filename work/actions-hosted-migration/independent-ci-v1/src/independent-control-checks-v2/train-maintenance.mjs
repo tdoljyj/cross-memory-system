@@ -158,6 +158,8 @@ export async function runTrain(ports) {
   catch (e) { if (fx.n > 0) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { sideEffects: fx.n }); throw e; }
 }
 
+// Mechanical mode 'on': after this many takings of one forming batch, an answer still not read turns the tick red.
+const MECHANICAL_UNREADABLE_GENERATIONS = 10;
 // The kinds of pending work one tick may walk (activate, compose, stage, reconcile, adopt): T2's step cap per tick.
 const MAINTENANCE_STEPS_MAX = 5;
 // 组批一拍最多按名次过门的成员数（任务 30cd4cbe；与 held 前 N 项同取 20，长队列不放大本拍读量）。
@@ -433,6 +435,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (!HASH.test(dueBatch.batchId ?? '') || !Number.isSafeInteger(dueBatch.member_count)
         || dueBatch.member_count < 1 || dueBatch.member_count > receiveMax || seenBatches.has(dueBatch.batchId)) continue;
       seenBatches.add(dueBatch.batchId);
+      if (!dueBatch.state || dueBatch.state === 'forming') await train.mechanical?.prepare?.();
       let batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (await waitLease(batch)) batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
@@ -566,6 +569,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     if (holding.length && earliestReady !== null && clock() - earliestReady < BOARDING_HOLD_MS)
       return await waiting('QUEUE_BOARDING', { prs: holding });
     if ((await github.readBranchHead('main')).sha !== mainSha) return await waiting('MAIN_MOVED');
+    await train.mechanical?.prepare?.();
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
     // B 项：有未结批在手、到期点就在 90 秒内：原地等到点，重读待办，接手到期的批（同一次调用）。
     if (batch?.error_code === 'ci_head_lease_held' && await waitLease(batch)) {
@@ -758,7 +762,14 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
   if (!boarding && pull.state === 'open' && (pull.draft === true || typeof pull.base?.ref === 'string' && pull.base.ref !== 'main'))
     return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
   if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false, code: 'PULL_NOT_ELIGIBLE' };
-  if (pull.mergeable === false) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+  // Mechanical mode 'on' only (train.mechanical, train-mechanical-on.mjs): a conflict the train can finish itself goes on to
+  // composition; anything else is returned here as before.
+  if (pull.mergeable === false) {
+    const admitted = await train.mechanical?.admits({ member, mainSha: baseSha });
+    // Not read this time (network, 429, 5xx): the member waits, it is not returned.
+    if (admitted === 'unknown') return { ready: false, code: 'MECHANICAL_UNREADABLE' };
+    if (!admitted) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+  }
   const decision = await train.verifyMember?.({ member, pull, baseSha });
   return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha,
     ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}), ...(readyAt ? { readyAt } : {}) }
@@ -1152,7 +1163,9 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     }
     let sealed = batch;
     if (batch.state === 'forming') {
-      const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx });
+      const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx, mechanical: train.mechanical });
+      // The candidate run is not over: the batch stays forming (released below) and the next tick composes it again.
+      if (built?.pending) return false;
       if (built?.conflict) {
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
@@ -1201,7 +1214,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
   }
 }
 
-async function formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx }) {
+async function formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx, mechanical = null }) {
   const shas = [];
   if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return null;
   fx.n++;
@@ -1212,8 +1225,26 @@ async function formSharedChain({ batch, members, testMergeSha, github, landing, 
     fx.n++;
     const merged = await landing.mergeIntoBatchTmp({ ...batchHandle(batch), headSha: member.headSha,
       message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
-    if (merged?.status === 409) return { conflict: member };
-    if (merged?.status !== 201 || !SHA.test(merged.sha ?? '')) return null;
+    const conflict = merged?.status === 409;
+    if (!conflict && (merged?.status !== 201 || !SHA.test(merged.sha ?? ''))) return null;
+    const previous = shas.at(-1) ?? batch.baseSha;
+    // Mechanical mode 'on': a conflict, or a plugin number the previous step already has, may be finished by a verified step
+    // commit with the same two parents. A refusal leaves what the train does without it.
+    const collides = conflict || (mechanical ? await mechanical.collides({ previous, head: member.headSha }) : false);
+    // Waiting for an answer is not a refusal, but a batch that has been taken up this often and still gets none holds the queue:
+    // the tick goes red and says whom it is waiting on (`unreadable`: no answer, not a run that is still going).
+    const unanswered = () => {
+      if (batch.generation > MECHANICAL_UNREADABLE_GENERATIONS) fx.stall = `TRAIN_MECHANICAL_UNREADABLE:pr=${member.pr}`;
+      return { pending: true };
+    };
+    if (collides === 'unknown') return unanswered();
+    const step = mechanical && collides
+      ? await mechanical.step({ ...batchHandle(batch), main: batch.baseSha, member, previous,
+        tip: conflict ? previous : merged.sha, trigger: conflict ? 'conflict' : 'version_collision' })
+      : null;
+    if (step?.state === 'pending') return step.unreadable ? unanswered() : { pending: true };
+    if (step?.state === 'ready') { fx.n++; shas.push(step.sha); continue; }
+    if (conflict) return { conflict: member };
     shas.push(merged.sha);
   }
   const testSha = shas.at(-1);

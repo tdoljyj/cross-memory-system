@@ -661,12 +661,14 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
   // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger。
-  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows', 'whimwren-work-admission']);
+  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows', 'whimwren-train-mechanical', 'whimwren-work-admission']);
   assert.doesNotMatch(text, /pull_request|inputs\./);
+  // 带 run-name 的工作流，事件里的 workflow_run.name 是那次运行的标题，不是工作流名：认工作流只看 path。
+  assert.doesNotMatch(text, /workflow_run\.name/);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
-  assert.match(text, /^ {2}tick:\n {4}name: whimwren-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(text, /^ {2}tick:\n {4}name: whimwren-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main' && !\(startsWith\(github\.event\.workflow_run\.path, '\.github\/workflows\/whimwren-train-mechanical\.yml'\) && !startsWith\(github\.event\.workflow_run\.display_title, 'train-mechanical-on '\)\)$/m);
   // One tick at a time; a running one is never cancelled.
-  assert.match(text, /^concurrency:\n {2}group: whimwren-train-hosted\n {2}cancel-in-progress: false$/m);
+  assert.match(text, /^concurrency:\n(?: {2}#.*\n)* {2}group: whimwren-train-hosted\$\{\{ startsWith\(github\.event\.workflow_run\.path, '\.github\/workflows\/whimwren-train-mechanical\.yml'\) && !startsWith\(github\.event\.workflow_run\.display_title, 'train-mechanical-on '\) && '-skipped' \|\| '' \}\}\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
   assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: write\n {2}id-token: write$/m);
   // 任务 f6c8dcd7：撤销作业 revoke 已从本文件删除（交接当场发钥匙，不再有撤销队列的消费方）；下面逐条断言的是 tick 作业。
@@ -680,7 +682,7 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
   // landing (a commit of main's own history), both without credentials.
   assert.match(tick, /^ {4}environment: whimwren-admission$/m);
-  assert.match(tick, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(tick, /^ {4}if: github\.ref == 'refs\/heads\/main' && /m);
   const checkouts = [...tick.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
   assert.equal(checkouts.length, 2);
   assert.match(checkouts[0], /^ {10}ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}$/m);

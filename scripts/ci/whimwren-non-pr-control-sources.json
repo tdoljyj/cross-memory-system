@@ -1067,7 +1067,8 @@
             },
             {
               "env": {
-                "GH_TOKEN": "${{ github.token }}"
+                "GH_TOKEN": "${{ github.token }}",
+                "NODE_USE_ENV_PROXY": "1"
               },
               "name": "Fetch the commits",
               "run": "set -euo pipefail\n[[ \"$PR\" =~ ^[0-9]+$ && \"$HEAD_SHA\" =~ ^[0-9a-f]{40}$ && \"$PREVIOUS_SHA\" =~ ^[0-9a-f]{40}$ && \"$MAIN_SHA\" =~ ^[0-9a-f]{40}$ ]]\nsource=$(node -e 'const { GITHUB_REPOSITORY: repo, PR: pr, GH_TOKEN: token } = process.env;\n  fetch(`https://api.github.com/repos/${repo}/pulls/${pr}`, { signal: AbortSignal.timeout(30000),\n    headers: { authorization: `Bearer ${token}`, accept: \"application/vnd.github+json\", \"user-agent\": \"whimwren-train-mechanical\" } })\n    .then(async r => { if (!r.ok) throw new Error(`pulls ${r.status}`); process.stdout.write((await r.json()).head.repo.full_name); })')\n[[ \"$source\" == \"$GITHUB_REPOSITORY\" ]] || { echo \"head repository is $source: left to a person\"; exit 1; }\nauth=$(printf 'x-access-token:%s' \"$GH_TOKEN\" | base64 -w0)\ngit -c \"http.https://github.com/.extraheader=AUTHORIZATION: basic $auth\" fetch --no-tags origin \"$HEAD_SHA\" \"$PREVIOUS_SHA\" \"$MAIN_SHA\"\n"
@@ -1075,11 +1076,16 @@
             {
               "name": "Build and verify",
               "run": "set -euo pipefail\nnode scripts/ci/train-mechanical-candidate.mjs build --previous \"$PREVIOUS_SHA\" --head \"$HEAD_SHA\" --main \"$MAIN_SHA\" --trigger \"$TRIGGER\" --out \"$RUNNER_TEMP/candidate.json\"\nnode scripts/ci/train-mechanical-candidate.mjs verify --previous \"$PREVIOUS_SHA\" --head \"$HEAD_SHA\" --main \"$MAIN_SHA\" --candidate \"$RUNNER_TEMP/candidate.json\" --pr \"$PR\" --out \"$RUNNER_TEMP/outcome.json\"\n"
+            },
+            {
+              "if": "inputs.tree != ''",
+              "name": "Print the candidate",
+              "run": "node scripts/ci/train-mechanical-candidate.mjs emit --candidate \"$RUNNER_TEMP/candidate.json\""
             }
           ],
           "timeout-minutes": 15
         },
-        "definition_sha256": "bdd3672befa0dd4074fb96a49e636b33f30908e661b3b587ce14df2605f781cb",
+        "definition_sha256": "b15306706fc9e917f06a568f3fc155a44f000242030316b000df31298610f054",
         "job_id": "trial"
       }
     ]
@@ -3055,13 +3061,14 @@
     },
     ".github/workflows/whimwren-train-mechanical.yml": {
       "family": "train_mechanical_trial",
-      "source_sha256": "2890c998e0e57240d768690cf1d64819c6c0077b60c643b937dfbe2c2986630d",
+      "source_sha256": "bca8188df080ae5215e86e2bef746804748dfd662966864b6a29d33a9845d740",
       "source_yaml_lines": [
         "# Trial computation for a train member sent back only over the plugin version number or generated files (Task 12758e2a,",
-        "# ComponentVersioning v0.5 §2). Dispatched by the train tick; it only records \"what would have been handled\". It runs the",
+        "# ComponentVersioning v0.5 §2). Dispatched by the train tick; in mode 'log' it only records \"what would have been handled\". It runs the",
         "# pull request's release scripts, so it has no secret and no write permission.",
         "name: whimwren-train-mechanical",
-        "run-name: 'train-mechanical #${{ inputs.pr }} ${{ inputs.head }} ${{ inputs.previous }} ${{ inputs.trigger }}'",
+        "# The train reads the run name back: 'train-mechanical-on ...' (a tree input, mode 'on') is acted on, the other one only recorded.",
+        "run-name: \"${{ inputs.tree && format('train-mechanical-on #{0} {1} {2} {3}', inputs.pr, inputs.head, inputs.tree, inputs.trigger) || format('train-mechanical #{0} {1} {2} {3}', inputs.pr, inputs.head, inputs.previous, inputs.trigger) }}\"",
         "",
         "on:",
         "  workflow_dispatch:",
@@ -3080,6 +3087,10 @@
         "        type: string",
         "      trigger:",
         "        required: true",
+        "        type: string",
+        "      # Mode 'on' only: previous^{tree}, by which the train finds this run again.",
+        "      tree:",
+        "        required: false",
         "        type: string",
         "",
         "permissions:",
@@ -3151,6 +3162,8 @@
         "      - name: Fetch the commits",
         "        env:",
         "          GH_TOKEN: ${{ github.token }}",
+        "          # node's fetch reads the runner's HTTPS_PROXY only with this.",
+        "          NODE_USE_ENV_PROXY: '1'",
         "        run: |",
         "          set -euo pipefail",
         "          [[ \"$PR\" =~ ^[0-9]+$ && \"$HEAD_SHA\" =~ ^[0-9a-f]{40}$ && \"$PREVIOUS_SHA\" =~ ^[0-9a-f]{40}$ && \"$MAIN_SHA\" =~ ^[0-9a-f]{40}$ ]]",
@@ -3166,9 +3179,14 @@
         "          set -euo pipefail",
         "          node scripts/ci/train-mechanical-candidate.mjs build --previous \"$PREVIOUS_SHA\" --head \"$HEAD_SHA\" --main \"$MAIN_SHA\" --trigger \"$TRIGGER\" --out \"$RUNNER_TEMP/candidate.json\"",
         "          node scripts/ci/train-mechanical-candidate.mjs verify --previous \"$PREVIOUS_SHA\" --head \"$HEAD_SHA\" --main \"$MAIN_SHA\" --candidate \"$RUNNER_TEMP/candidate.json\" --pr \"$PR\" --out \"$RUNNER_TEMP/outcome.json\"",
+        "      # Data for the train tick, which verifies it again with main's code before it acts on it (mode 'on'). It goes through",
+        "      # this log: no artifact is stored.",
+        "      - name: Print the candidate",
+        "        if: inputs.tree != ''",
+        "        run: node scripts/ci/train-mechanical-candidate.mjs emit --candidate \"$RUNNER_TEMP/candidate.json\"",
         ""
       ],
-      "workflow_blob": "11bd56974af2efbd368e718f52b4a57c53a3b5a3",
+      "workflow_blob": "a3ef7ddbfa265fa9f84d5995cf8dddc03566e7c0",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -3263,7 +3281,8 @@
               },
               {
                 "env": {
-                  "GH_TOKEN": "${{ github.token }}"
+                  "GH_TOKEN": "${{ github.token }}",
+                  "NODE_USE_ENV_PROXY": "1"
                 },
                 "name": "Fetch the commits",
                 "run": "set -euo pipefail\n[[ \"$PR\" =~ ^[0-9]+$ && \"$HEAD_SHA\" =~ ^[0-9a-f]{40}$ && \"$PREVIOUS_SHA\" =~ ^[0-9a-f]{40}$ && \"$MAIN_SHA\" =~ ^[0-9a-f]{40}$ ]]\nsource=$(node -e 'const { GITHUB_REPOSITORY: repo, PR: pr, GH_TOKEN: token } = process.env;\n  fetch(`https://api.github.com/repos/${repo}/pulls/${pr}`, { signal: AbortSignal.timeout(30000),\n    headers: { authorization: `Bearer ${token}`, accept: \"application/vnd.github+json\", \"user-agent\": \"whimwren-train-mechanical\" } })\n    .then(async r => { if (!r.ok) throw new Error(`pulls ${r.status}`); process.stdout.write((await r.json()).head.repo.full_name); })')\n[[ \"$source\" == \"$GITHUB_REPOSITORY\" ]] || { echo \"head repository is $source: left to a person\"; exit 1; }\nauth=$(printf 'x-access-token:%s' \"$GH_TOKEN\" | base64 -w0)\ngit -c \"http.https://github.com/.extraheader=AUTHORIZATION: basic $auth\" fetch --no-tags origin \"$HEAD_SHA\" \"$PREVIOUS_SHA\" \"$MAIN_SHA\"\n"
@@ -3271,6 +3290,11 @@
               {
                 "name": "Build and verify",
                 "run": "set -euo pipefail\nnode scripts/ci/train-mechanical-candidate.mjs build --previous \"$PREVIOUS_SHA\" --head \"$HEAD_SHA\" --main \"$MAIN_SHA\" --trigger \"$TRIGGER\" --out \"$RUNNER_TEMP/candidate.json\"\nnode scripts/ci/train-mechanical-candidate.mjs verify --previous \"$PREVIOUS_SHA\" --head \"$HEAD_SHA\" --main \"$MAIN_SHA\" --candidate \"$RUNNER_TEMP/candidate.json\" --pr \"$PR\" --out \"$RUNNER_TEMP/outcome.json\"\n"
+              },
+              {
+                "if": "inputs.tree != ''",
+                "name": "Print the candidate",
+                "run": "node scripts/ci/train-mechanical-candidate.mjs emit --candidate \"$RUNNER_TEMP/candidate.json\""
               }
             ],
             "timeout-minutes": 15
@@ -3296,6 +3320,10 @@
                 "required": true,
                 "type": "string"
               },
+              "tree": {
+                "required": false,
+                "type": "string"
+              },
               "trigger": {
                 "required": true,
                 "type": "string"
@@ -3307,9 +3335,9 @@
           "contents": "read",
           "pull-requests": "read"
         },
-        "run-name": "train-mechanical #${{ inputs.pr }} ${{ inputs.head }} ${{ inputs.previous }} ${{ inputs.trigger }}"
+        "run-name": "${{ inputs.tree && format('train-mechanical-on #{0} {1} {2} {3}', inputs.pr, inputs.head, inputs.tree, inputs.trigger) || format('train-mechanical #{0} {1} {2} {3}', inputs.pr, inputs.head, inputs.previous, inputs.trigger) }}"
       },
-      "workflow_definition_sha256": "e2e62a68edb942bb34707a941d361f9c8b834d84b7b32b95c961e2fe3f092ea6"
+      "workflow_definition_sha256": "758b7fe216f472cd85339bec9571621053186739a19e2cbb999d6dc66d3ae058"
     }
   }
 }

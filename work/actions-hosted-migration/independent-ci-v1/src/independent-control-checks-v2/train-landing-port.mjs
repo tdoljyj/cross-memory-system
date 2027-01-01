@@ -217,6 +217,43 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       requireV2();
       return mergeInto(tmpRef(batchId, generation).slice('heads/'.length), headSha, message);
     },
+    // Mechanical mode 'on': the verified tree as a commit with parents [previous, head], put where this batch's temporary branch
+    // is (tipOid). `files` turns baseTree into `tree` (train-mechanical-candidate.mjs#treeDelta); GitHub must arrive at that tree.
+    async commitBatchStep({ batchId, generation, tipOid, previous, head, baseTree, tree, files, message, effectId }) {
+      requireV2();
+      const ref = tmpRef(batchId, generation);
+      if (![tipOid, previous, head, baseTree, tree].every(oid) || typeof message !== 'string' || message.length > 1000
+        || !Array.isArray(files)) fail('LANDING_REF_REFUSED');
+      // `transient`: nothing about the pull request (no token, no answer, 429, 5xx); the caller waits instead of returning it.
+      const later = error => { throw Object.assign(error, { transient: true }); };
+      const bearer = await credential().catch(later);
+      const create = async (route, body) => {
+        const r = await send(`${root}/git/${route}`, 'POST', bearer, body);
+        if (r.status !== 201 || !oid(r.body?.sha)) {
+          const error = Object.assign(new Error(`LANDING_STEP_UNCONFIRMED:${route}`), { code: `LANDING_STEP_UNCONFIRMED:${route}` });
+          if (r.status === null || r.status === 429 || r.status >= 500) later(error);
+          throw error;
+        }
+        return r.body;
+      };
+      const entries = [];
+      for (const file of files) {
+        if (file.content !== undefined) {
+          const blob = await create('blobs', { content: file.content.toString('base64'), encoding: 'base64' });
+          if (blob.sha !== file.oid) fail('LANDING_STEP_UNCONFIRMED:blobs');
+        }
+        entries.push(file.deleted ? { path: file.path, mode: '100644', type: 'blob', sha: null }
+          : { path: file.path, mode: file.mode, type: 'blob', sha: file.oid });
+      }
+      const built = entries.length ? await create('trees', { base_tree: baseTree, tree: entries }) : { sha: baseTree };
+      if (built.sha !== tree) fail('LANDING_STEP_UNCONFIRMED:trees');
+      const commit = await create('commits', { message, tree, parents: [previous, head] });
+      if (commit.tree?.sha !== tree || commit.parents?.length !== 2 || commit.parents[0]?.sha !== previous || commit.parents[1]?.sha !== head)
+        fail('LANDING_STEP_UNCONFIRMED:commits');
+      const moved = await atomic(effectId, [update(ref, tipOid, commit.sha, true)]);
+      if (moved.acknowledged !== true) later(Object.assign(new Error('LANDING_STEP_UNCONFIRMED:ref'), { code: 'LANDING_STEP_UNCONFIRMED:ref' }));
+      return commit.sha;
+    },
     // -> { status, sha, notSent }: 200 with the new tip; 422 not a fast-forward (or refused by a rule); anything else as GitHub said.
     async fastForwardMain(sha) {
       if (!SHA.test(sha ?? '')) fail('LANDING_REF_REFUSED');
