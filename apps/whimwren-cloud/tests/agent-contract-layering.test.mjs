@@ -39,6 +39,7 @@ const taskUnpause = JSON.parse(await readFile(new URL('./fixtures/agent-contract
 const retiredKeySpelling = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v84-v85-map.json', import.meta.url), 'utf8'));
 const currentNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v85-v86-map.json', import.meta.url), 'utf8'));
 const reviewGate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v86-v87-map.json', import.meta.url), 'utf8'));
+const clientAdvisories = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v87-v88-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -90,7 +91,22 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // separation, sticky fail, honest boundary), the A.5 admission verdicts,
 // mechanical exemption, carry-over and the three Owner doors, and the A.6
 // train re-check against the verdict recorded at queue join.
+function v87Source() {
+  assert.equal(clientAdvisories.schema, 'whimwren.agent-contract-client-advisories-successor/1');
+  assert.equal(clientAdvisories.source_version, 87);
+  assert.equal(clientAdvisories.target_version, 88);
+  assert.equal(clientAdvisories.edits.length, 2);
+  assert.equal(sha256(source), clientAdvisories.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...clientAdvisories.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, id);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), clientAdvisories.source_document_normalized_sha256);
+  return restored;
+}
 function v86Source() {
+  const source = v87Source();
   assert.equal(reviewGate.schema, 'whimwren.agent-contract-independent-review-gate-successor/1');
   assert.equal(reviewGate.source_version, 86);
   assert.equal(reviewGate.target_version, 87);
