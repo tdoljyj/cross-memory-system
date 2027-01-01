@@ -318,6 +318,7 @@ C1阶段2后，无用户会话的Worker存储后台及manifest内Binding调用�
   - OOXML 读取的 `*.rels` 部件至多 1024 个（`RELS_PARTS_MAX`），超过即以 `content_type_mismatch` 拒绝；`*.rels` 按本地文件头偏移顺序读取，Range 读取按 4 块（256 KiB）对齐窗口并经小型 LRU 缓存，校验阶段的 R2 get 次数以对象窗口数为上限（约每 256 KiB 一次，20 MiB 约 80 次），与条目数无关；
   - 其他类型复核魔数与声明 MIME 一致。任何拒绝 → 删除对象，行置 `rejected`，返回 `content_type_mismatch`；预占不释放（已收到字节）。
 - **扩展名 ↔ MIME 绑定**：`destination_path` 扩展名须在允许表中映射到 `mime_type`；魔数须与该 MIME 一致（png / jpeg / gif / webp / pdf / zip / OOXML / ODF / CFB）。`upload_begin` 时先查扩展名与 MIME，PUT 后查魔数。
+- **文本类型**（md / txt / csv / json）：没有魔数；整份须为合法 UTF-8 且不含 NUL 字节，首块魔数拒绝表照常适用。
 - **排除**：宏启用类型（docm、xlsm、pptm、dotm、xltm、potm、ppsm、xlam 及 `application/vnd.ms-*.macroEnabled.12`）、可执行与脚本类型、`application/vnd.google-apps.*`。
 - HTML / XHTML / SVG 不接受二进制形态；只能走文本 `content`，按 `text/plain` 存储。
 

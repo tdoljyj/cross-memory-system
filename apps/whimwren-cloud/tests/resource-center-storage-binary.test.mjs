@@ -123,6 +123,40 @@ test("first-chunk denylist refuses executables and scripts whatever the declared
   assert.throws(() => firstChunkCheck(new Uint8Array([0xff, 0xd8]), "image/jpeg"), /content_type_mismatch/);
 });
 
+const TEXT_TYPES = [["md", "text/markdown"], ["txt", "text/plain"], ["csv", "text/csv"], ["json", "application/json"]];
+const source = bytes => ({ size: bytes.length, readRange: async (offset, length) => bytes.subarray(offset, offset + length) });
+
+test("text types: md / txt / csv / json bind to one MIME; scripts and pages stay out", () => {
+  for (const [ext, mime] of TEXT_TYPES) {
+    assert.equal(binaryUploadTarget(`/root/a/notes.${ext.toUpperCase()}`, mime).ok, true, ext);
+    assert.equal(binaryUploadTarget(`/root/a/notes.${ext}`, "application/octet-stream").ok, false, ext);
+    assert.equal(binaryUploadTarget(`/root/a/page.html`, mime).ok, false, ext);
+    assert.equal(binaryUploadTarget(`/root/a/run.sh`, mime).ok, false, ext);
+  }
+});
+
+test("text content: UTF-8 without NUL over the whole object, characters may cross chunk boundaries", async () => {
+  const chunk = staging.STAGING_CHUNK;
+  // A 3-byte character straddles the first chunk boundary.
+  const good = new Uint8Array(Buffer.from("a".repeat(chunk - 1) + "\u4e2d".repeat(chunk) + "\n"));
+  for (const [, mime] of TEXT_TYPES) {
+    assert.equal(firstChunkCheck(good.subarray(0, chunk), mime), "text");
+    assert.equal(await validateStagedContent(source(good), mime), true);
+  }
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]);
+  assert.equal(await validateStagedContent(source(bom), "application/json"), true);
+  const refused = async bytes => assert.rejects(validateStagedContent(source(bytes), "text/plain"), /content_type_mismatch/);
+  const withByte = (index, value) => { const copy = good.slice(); copy[index] = value; return copy; };
+  await refused(withByte(10, 0));
+  await refused(withByte(2 * chunk + 7, 0)); // NUL in a later chunk
+  await refused(withByte(2 * chunk + 7, 0xff)); // invalid byte in a later chunk
+  await refused(good.subarray(0, chunk)); // the object ends inside a character
+  await refused(new Uint8Array([0xff, 0xfe, 0x61, 0x00])); // UTF-16
+  for (const head of ["MZ", "#!/bin/sh\n", "\x7fELF"]) assert.throws(() => firstChunkCheck(new Uint8Array(Buffer.from(head)), "text/plain"), /content_type_mismatch/);
+  assert.throws(() => firstChunkCheck(new Uint8Array([0x61, 0xc0, 0x61]), "text/csv"), /content_type_mismatch/);
+  assert.throws(() => firstChunkCheck(pngBytes(), "text/markdown"), /content_type_mismatch/);
+});
+
 test("extension <-> MIME binding and exclusions (macro, HTML/SVG, Google native, executables)", () => {
   assert.equal(binaryUploadTarget("/root/a/photo.PNG", "image/png").ok, true);
   assert.equal(binaryUploadTarget("/root/a/photo.jpeg", "image/jpeg").ok, true);
@@ -131,7 +165,7 @@ test("extension <-> MIME binding and exclusions (macro, HTML/SVG, Google native,
     ["/root/a/report.docm", "application/vnd.ms-word.document.macroEnabled.12"], ["/root/a/sheet.xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12"],
     ["/root/a/page.html", "text/html"], ["/root/a/logo.svg", "image/svg+xml"], ["/root/a/page.xhtml", "application/xhtml+xml"],
     ["/root/a/doc.gdoc", "application/vnd.google-apps.document"], ["/root/a/tool.exe", "application/x-msdownload"],
-    ["/root/a/run.sh", "application/x-sh"], ["/root/a/notes.txt", "text/plain"], ["/root/a/report.docx", "application/zip"],
+    ["/root/a/run.sh", "application/x-sh"], ["/root/a/notes.txt", "application/json"], ["/root/a/report.docx", "application/zip"],
     // Legacy Office (CFB) is not accepted at all.
     ["/root/a/old.doc", "application/msword"], ["/root/a/old.xls", "application/vnd.ms-excel"], ["/root/a/old.ppt", "application/vnd.ms-powerpoint"]]) {
     assert.deepEqual(binaryUploadTarget(p, m), { ok: false, code: "content_type_mismatch" }, `${p} ${m}`);
