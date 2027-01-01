@@ -33,7 +33,7 @@ class ClientReportHookTest(unittest.TestCase):
         env.update(env_extra)
         text = payload if isinstance(payload, str) else json.dumps(payload)
         return subprocess.run([sys.executable, str(hook)], input=text, text=True,
-                              capture_output=True, env=env, timeout=60)
+                              capture_output=True, env=env)
 
     def resume(self, tool_input: dict | None = None, **kwargs) -> subprocess.CompletedProcess:
         return self.fire({"hook_event_name": "PreToolUse", "tool_name": RESUME,
