@@ -31,7 +31,7 @@ disabled. Raw `ClientInfo.clientSecret`, including a hash, is not evidence.
 Only the explicit nonsecret SDK metadata allowlist is serialized. Unknown
 schema changes fail closed and need review; missing metadata is not invented.
 
-Review the source, supported `clued.storage-agent/1` behavior, and exact target
+Review the source, supported `whimwren.storage-agent/1` behavior, and exact target
 before ingesting the JSON as private Evidence through the existing authenticated
 Whimwren contract. Hash the **original UTF-8 bytes including the final LF** and
 record byte size. The source document is valid for initial register/link for

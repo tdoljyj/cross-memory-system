@@ -67,7 +67,7 @@ def new_verification_context(
         mode,
         remote_head,
         repository_root=REPO,
-        pointer_path=capsule_root / "artifacts" / "clued-two-level-snapshots" / "current.json",
+        pointer_path=capsule_root / "artifacts" / "whimwren-two-level-snapshots" / "current.json",
         version_path=capsule_root / "VERSION",
         endpoint_trust_path=capsule_root / ENDPOINT_TRUST_NAME,
         enforce_current_pointer=enforce_current_pointer,
@@ -337,7 +337,7 @@ def extract_snapshot_capsule(remote_sha: str, destination: Path) -> Path:
         "--format=tar",
         remote_sha,
         "memory",
-        "artifacts/clued-two-level-snapshots/current.json",
+        "artifacts/whimwren-two-level-snapshots/current.json",
         "VERSION",
         trust_name,
     )
@@ -355,7 +355,7 @@ def extract_snapshot_capsule(remote_sha: str, destination: Path) -> Path:
         (destination / trust_name).rename(destination / ENDPOINT_TRUST_NAME)
     required = (
         destination / "memory" / "manifest.json",
-        destination / "artifacts" / "clued-two-level-snapshots" / "current.json",
+        destination / "artifacts" / "whimwren-two-level-snapshots" / "current.json",
         destination / "VERSION",
         destination / ENDPOINT_TRUST_NAME,
     )
@@ -458,7 +458,7 @@ def cmd_align_and_verify(access: str) -> int:
             boundary="local_mirror",
             sources_read=(
                 "isolated-repository-source/memory/manifest.json",
-                "isolated-repository-source/artifacts/clued-two-level-snapshots/current.json",
+                "isolated-repository-source/artifacts/whimwren-two-level-snapshots/current.json",
                 "local-mirror/manifest.json",
             ),
             source_versions=(manifest["snapshot_version"], local_manifest["snapshot_version"]),

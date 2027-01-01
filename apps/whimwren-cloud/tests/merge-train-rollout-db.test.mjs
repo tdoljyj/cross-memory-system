@@ -57,6 +57,13 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.ok(body.includes("'clued.ci-node-command/1'"));
     await admin.query(body.replace("'clued.ci-node-command/1'", "'whimwren.ci-node-command/1'"));
   }
+  if (through && through < '20270101210000') {
+    // The CI derives its keys with the new label only: the same for this historical key function.
+    const { rows: [{ body }] } = await admin.query(
+      "select pg_get_functiondef('whimwren_private.ci_train_key_v2(jsonb)'::regprocedure) body");
+    assert.ok(body.includes("'clued.merge-train/2'"));
+    await admin.query(body.replace("'clued.merge-train/2'", "'whimwren.merge-train/2'"));
+  }
   const atomicLandingQualificationRef = uuid();
   const scope = `project:${project}`;
   const keyScope = { tenantId: user, projectId: project, repositoryId, targetBranch: 'main' };
