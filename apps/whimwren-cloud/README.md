@@ -95,7 +95,7 @@ The MCP surface is generated from the runtime code and verified against the mach
 
 Do not hardcode an MCP tool count in human documentation. Tool names, schemas, annotations and required scopes must be checked against the generated runtime surface and frozen baseline.
 
-The unified active Skill is [`../../skills/whimwren/SKILL.md`](../../skills/whimwren/SKILL.md). Historical `clued-user`, `clued-developer` and `clued-continuity` Skill entries are not active installation targets.
+The unified active Skill is [`../../skills/whimwren/SKILL.md`](../../skills/whimwren/SKILL.md).
 
 ## User Memory Bundle / Repository snapshot
 
@@ -115,7 +115,7 @@ The production service target is the Cloudflare Worker `whimwren-cloud` at:
 
 <https://whimwren.com>
 
-The public site, Connect links and MCP (`https://whimwren.com/mcp`) use `whimwren.com`. The legacy domains `kooyomi.com`, `kooyumi.pixelgrav.com` and `clued.pixelgrav.com` are no longer entry points and are being retired in rename batch B8-I; until then their issuers/resources remain separate technical identities, and moving a client to `whimwren.com` does not migrate their credentials or Bindings.
+The public site, Connect links and MCP (`https://whimwren.com/mcp`) use `whimwren.com`. The earlier domains are retired; credentials and Bindings made on them do not work here, so a client from there authorizes again on `whimwren.com`.
 
 ChatGPT/Sites publishing surfaces are separate targets. A successful Sites build or preview must not be used as evidence that the production Worker, Supabase migrations, secrets or bindings were changed.
 

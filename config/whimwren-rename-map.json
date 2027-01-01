@@ -32,11 +32,10 @@
    "batch": null,
    "files": [
     "archive/artifacts/**",
-    "artifacts/clued-two-level-snapshots/**",
     "artifacts/whimwren-two-level-snapshots/**"
    ],
    "token": ".*",
-   "reason": "已发布快照与验收证据，按原字节保存。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；记忆发布的快照和指针按 Owner 2027-01-01 定的改名挪到 artifacts/whimwren-two-level-snapshots，只换目录、字节不变；旧目录里剩下的两份随后挪"
+   "reason": "已发布快照与验收证据，按原字节保存。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；记忆发布的快照和指针按 Owner 2027-01-01 定的改名挪到 artifacts/whimwren-two-level-snapshots，只换目录、字节不变"
   },
   {
    "id": "keep-memory",
@@ -88,6 +87,7 @@
     "apps/whimwren-cloud/supabase/rollback/20270101170000_whimwren_one_switch_v1.rollback.sql",
     "apps/whimwren-cloud/supabase/rollback/20270101200000_whimwren_drop_old_door_v1.rollback.sql",
     "apps/whimwren-cloud/supabase/rollback/20270101210000_whimwren_train_key_v1.rollback.sql",
+    "apps/whimwren-cloud/supabase/rollback/20270101220000_whimwren_drop_old_gateway_role_v1.rollback.sql",
     "apps/whimwren-cloud/tests/whimwren-b8-old-name-callers-db.test.mjs",
     "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs"
    ],
