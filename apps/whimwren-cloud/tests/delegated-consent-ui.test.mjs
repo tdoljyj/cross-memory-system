@@ -125,7 +125,7 @@ test('accepted hierarchy has peer personal/project cards, concrete descriptions 
   assert.equal(f.nodes('input').some(n => n.props.type === 'radio'), false);
   for (const [card, description] of [
     ['个人资料', '你的身份、偏好、长期背景，以及你对 AI 的要求。'],
-    ['日常', '不属于任何项目的待办、想法和决定，以及各项目的先后安排。'],
+    ['日常', '不属于任何项目的任务、想法和决定，以及各项目的先后安排。'],
     ['项目', '该项目的目标、任务、决定和进展。'],
   ]) {
     assert.ok(f.text(f.nodes('summary', find(f, 'div', card + '权限组'))[0]).includes(description));
