@@ -398,3 +398,118 @@ test('自建 T2：自建之后发 work_pending 答 ok、批上限 5，执行开�
   assert.equal((await p.written()).enabled, true, '执行开关没有随第一条协议 2 命令启用');
   assert.equal((await p.one(`select policy->>'mode' mode from whimwren_private.ci_quota_counters_v1 where row_kind='pool_policy'`)).mode, 'prepared');
 });
+
+// 独立审核门批3（任务 22c5a0ff，迁移 20270101140000）：成员复核重查审核 verdict。
+// 回执、门开关与 waiver 直接写表（同 H7 撤授权的夹具手法）；入队证据由服务端在
+// hostedVerify 的入队里记录，测试只读它断言。
+async function reviewFixture(d) {
+  const reviewer = (await d.admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    values($1,'synthetic','review-gate-reviewer',$2,array['context:read','context:write'],array['*']) returning id`,
+    [d.user, d.digest('review gate reviewer token')])).rows[0].id;
+  const setGate = mode => d.admin.query(`insert into whimwren_private.independent_review_gate_settings_v1(user_id,mode,version,updated_at,receipt_id)
+    values($1,$2,1,clock_timestamp(),$3) on conflict (user_id) do update set mode=excluded.mode,
+      version=whimwren_private.independent_review_gate_settings_v1.version+1,
+      updated_at=excluded.updated_at,receipt_id=excluded.receipt_id`, [d.user, mode, d.uuid()]);
+  const receipt = async (item, verdict) => (await d.admin.query(`insert into whimwren_private.work_review_receipts_v1
+      (user_id,claim_id,task_id,repository,pr_number,head_sha,base_ref,reviewer_binding_id,verdict,findings_summary,checked,idempotency_key)
+    values($1,$2,(select task_id from whimwren_private.work_claims_v1 where claim_id=$2),$3,$4,$5,'main',$6,$7,$8,
+      array['diff_read','completion_criteria','tests_evidence'],$9) returning receipt_seq`,
+    [d.user, item.claim_id, d.repository, item.pr, item.head_sha, reviewer, verdict, 'x'.repeat(220), d.uuid()])).rows[0].receipt_seq;
+  const voidReceipt = seq => d.admin.query(`update whimwren_private.work_review_receipts_v1
+    set voided_at=clock_timestamp(),void_reason='fixture void' where receipt_seq=$1`, [seq]);
+  const evidence = async item => (await d.admin.query(`select queue_settlement->'independent_review' ev
+    from whimwren_private.ci_train_work_v2 where project_id=$1 and action='merge_queue_join' and pr=$2`,
+    [d.project, item.pr])).rows[0].ev;
+  const waive = async item => {
+    await d.admin.query('set session_replication_role=replica');
+    try {
+      await d.admin.query(`insert into whimwren_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,max_uses,uses,granted_at,expires_at,request_id,auto_approve_id,receipt_id,granted_session_id)
+        values($1,$2,$3,'repo.independent_review_waiver',array[$4],1,1,clock_timestamp(),clock_timestamp()+interval '1 hour',$5,$6,$7,'fixture')`,
+        [d.uuid(), d.user, d.db.binding, `repo:${d.repository}/${item.head_sha}`, d.uuid(), d.uuid(), d.uuid()]);
+    } finally { await d.admin.query('set session_replication_role=origin'); }
+  };
+  const cleanup = async (hx, batch) => {
+    const cleaned = await d.command(hx, 'batch_cleanup',
+      { ...batchOf(batch), reason: 'PR_NOT_OPEN_OR_CHANGED', observedBaseSha: d.sha('base') });
+    assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  };
+  return { setGate, receipt, voidReceipt, evidence, waive, cleanup };
+}
+
+test('H7c：审核门 enforce 时准入绿后改判 fail 挡 batch_reserve 并给出原因；作废 fail、准入侧满足形、waiver 各自放行', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  const r = await reviewFixture(d);
+  await r.setGate('enforce');
+  // 准入时有 pass 回执，入队行记下 passed 证据。
+  const item = await subject(d, 1787);
+  await r.receipt(item, 'pass');
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const recorded = await r.evidence(item);
+  assert.deepEqual([recorded.gate, recorded.verdict], ['enforce', 'passed'], JSON.stringify(recorded));
+  // 准入绿后同一审核者改判 fail：组不了批，拒绝带审核原因。
+  const fail = await r.receipt(item, 'fail');
+  const refused = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.deepEqual([refused.status, refused.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(refused));
+  assert.deepEqual([refused.independent_review_block.pr, refused.independent_review_block.verdict,
+    refused.independent_review_block.recorded_verdict, refused.independent_review_block.reason],
+    [1787, 'failed', 'passed', 'independent_review_failed'], JSON.stringify(refused));
+  // 作废 fail 回到记录时的 passed：照常组批。
+  await r.voidReceipt(fail);
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  await r.cleanup(hx, batch);
+  // 准入侧满足形（机械豁免/carry/waiver 服务端复现不了）：入队时 verdict 就是 required 且没变，不挡。
+  const mech = await subject(d, 1788);
+  assert.equal((await hostedVerify(d, mech)).train_queue, 'queued');
+  assert.equal((await r.evidence(mech)).verdict, 'required');
+  const mechBatch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(mech) });
+  assert.equal(mechBatch.state, 'forming', JSON.stringify(mechBatch));
+  await r.cleanup(hx, mechBatch);
+  // 记录之后新发的 waiver 是挡住之后的出路：pass 记录后改判 fail 被挡，waiver 后放行。
+  const waived = await subject(d, 1789);
+  await r.receipt(waived, 'pass');
+  assert.equal((await hostedVerify(d, waived)).train_queue, 'queued');
+  await r.receipt(waived, 'fail');
+  const refusedWaived = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(waived) });
+  assert.equal(refusedWaived.independent_review_block?.verdict, 'failed', JSON.stringify(refusedWaived));
+  await r.waive(waived);
+  const waivedBatch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(waived) });
+  assert.equal(waivedBatch.state, 'forming', JSON.stringify(waivedBatch));
+  await r.cleanup(hx, waivedBatch);
+  assert.equal(d.github.totals().mainUpdates, 0);
+  // 迁移重入是 no-op：同一文件再执行一遍，成员复核照常放行已作废 fail 的成员。
+  const sql = await (await import('node:fs/promises')).readFile(
+    new URL('../supabase/migrations/20270101140000_independent_review_train_recheck_v1.sql', import.meta.url), 'utf8');
+  await d.admin.query(sql);
+  const again = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(again.state, 'forming', JSON.stringify(again));
+  await r.cleanup(hx, again);
+});
+
+test('H7d：审核门 enforce 时 pass 在封批后被作废，landing_prepare 被挡并给出原因；切到 warn 不挡', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  const r = await reviewFixture(d);
+  await r.setGate('enforce');
+  const item = await subject(d, 1788);
+  const pass = await r.receipt(item, 'pass');
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const staged = await d.stage(hx, item);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  const prepare = () => d.command(hx, 'landing_prepare', { ...batchOf(acquired), generationRefOid: staged.generationRefOid,
+    successorRefOid: d.sha('h7d landed'), evidence_digest: d.digest('h7d evidence'),
+    requiredRunsSha256: staged.requiredRunsSha256 });
+  await r.voidReceipt(pass);
+  const refused = await prepare();
+  assert.deepEqual([refused.status, refused.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(refused));
+  assert.deepEqual([refused.independent_review_block.pr, refused.independent_review_block.verdict,
+    refused.independent_review_block.recorded_verdict, refused.independent_review_block.reason],
+    [1788, 'required', 'passed', 'independent_review_required'], JSON.stringify(refused));
+  assert.equal(d.github.totals().mainUpdates, 0);
+  // warn 只提醒不挡：同一批同一成员，落地准备放行。
+  await r.setGate('warn');
+  const warned = await prepare();
+  assert.equal(warned.state, 'reserved', JSON.stringify(warned));
+});
