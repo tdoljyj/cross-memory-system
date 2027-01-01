@@ -346,7 +346,7 @@ export function integrationRuleEnvelope(result: unknown, rules: Readonly<Record<
     return { status: "rejected", error: { code, category: "conflict", retryable: true }, ...keep };
   }
   if (Object.prototype.hasOwnProperty.call(rules, code)) {
-    // 489152fa B8-G: the hint names the public whimwren_* tool, never a retired clued_ name.
+    // 489152fa B8-G: the hint names the public whimwren_* tool.
     const hint = rules[code] ? publicToolText(rules[code] as string) : rules[code];
     return { status: "rejected", error: { code, category: "request_rule", message: RULE_MESSAGE, ...(hint ? { hint } : {}) }, ...keep };
   }
@@ -366,7 +366,7 @@ export function integrationBootstrap() {
     derivation_contract: "whimwren.integration-derivation.v1",
     facts_schema: "whimwren.integration-facts.v1",
     capability_vocabulary: INTEGRATION_CAPABILITY_VOCABULARY,
-    // 489152fa B8-G: the public names an Agent calls; the clued_* names are retired.
+    // 489152fa B8-G: the public names an Agent calls.
     tools: integrationTools.map((tool) => publicToolName(tool.name)),
     states: INTEGRATION_STATES,
   };

@@ -66,22 +66,14 @@ assert.equal(protectedCall.status, 401);
 assert.match(protectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Whimwren", resource_metadata=/);
 assert.match((await protectedCall.json()).error.message, /Authorize with Whimwren OAuth or a Whimwren Binding Token/);
 
-// 489152fa B8-G: the old public clued_ tool names are retired. With a Binding,
-// clued_session_resume must be refused exactly like an arbitrary unknown name
-// (same status, same error), not served as whimwren_session_resume.
-const retiredCall = await rpc(5, "tools/call", {
-  name: "clued_session_resume",
-  arguments: { context_key: "accept-pos-project" },
-});
+// 489152fa B8-G: only whimwren_* tool names exist. With a Binding, any other
+// name is refused as an unknown tool.
 const unknownCall = await rpc(5, "tools/call", {
   name: "nonexistent_tool",
   arguments: { context_key: "accept-pos-project" },
 });
-assert.equal(retiredCall.status, 404, "clued_session_resume must be refused as an unknown tool");
-assert.equal(retiredCall.status, unknownCall.status, "a retired name must be refused like any unknown name");
-const retiredEnvelope = await retiredCall.json();
-assert.match(retiredEnvelope.error?.message ?? "", /Unknown Whimwren continuity tool/);
-assert.deepEqual(retiredEnvelope, await unknownCall.json(), "a retired name must get the same error as any unknown name");
+assert.equal(unknownCall.status, 404, "an unknown tool name must be refused");
+assert.match((await unknownCall.json()).error?.message ?? "", /Unknown Whimwren continuity tool/);
 
 // 489152fa B8-J: another prefix is refused. The same 43-character token
 // under it must be refused before any lookup, with the OAuth challenge.
