@@ -118,11 +118,21 @@ test("T3 tools/call serves whimwren_ names and refuses the retired clued_ names 
     const text = JSON.stringify(modern.envelope);
     assert.doesNotMatch(text, /Unknown Whimwren continuity tool/, sample.name);
     assert.ok(modern.calls.length > 0, `${sample.name}: the public call must reach the database`);
+    // Resume first syncs client advisories (batch 1) under its own internal
+    // p_tool; every other upstream call must carry the sampled public name,
+    // and the sampled name itself must reach the database.
+    let served = false; let sawPTool = false;
     for (const call of modern.calls) {
       if (call.body && call.body.includes("p_tool")) {
-        assert.match(call.body, new RegExp(`"p_tool":"whimwren_${sample.name.slice("clued_".length)}"`), "p_tool must be the public whimwren_ name");
+        sawPTool = true; const pTool = /"p_tool":"(whimwren_[a-z_]+)"/.exec(call.body)?.[1];
+        const sampled = `whimwren_${sample.name.slice("clued_".length)}`;
+        assert.ok(pTool === sampled ||
+          (sample.name === "clued_session_resume" && pTool === "whimwren_client_advisories"),
+          `p_tool must be the public whimwren_ name, got ${pTool}`);
+        if (pTool === sampled) served = true;
       }
     }
+    assert.ok(!sawPTool || served, `${sample.name}: p_tool must carry the public whimwren_ name upstream`);
     assert.equal(legacy.status, 404, `${sample.name}: the retired name must be refused`);
     assert.match(JSON.stringify(legacy.envelope), /Unknown Whimwren continuity tool\./, sample.name);
     assert.deepEqual([legacy.status, legacy.envelope], [unknown.status, unknown.envelope],
