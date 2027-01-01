@@ -168,7 +168,9 @@ const AUTHORIZATION_DB_TESTS = [
   'imprint-source-history-db', 'integration-runtime-transport', 'integration-status-lookup-indexes-db', 'alt-issuer-provision',
   'legacy-audit-binding-revoke-db', 'legacy-create-carrier-reconcile-db', 'legacy-existing-retraction-reconcile-db',
   'merge-admission-clock-audit-transport-db', 'merge-admission-measurement-capabilities-db', 'merge-admission-measurement-clock-target-db',
-  'merge-admission-measurement-history-db', 'merge-train-failover-db', 'model-domain-bootstrap-claim-currentness-scope-db', 'model-domain-bootstrap-names-db', 'owner-auto-approve-persistent-db',
+  'merge-admission-measurement-history-db', 'merge-train-failover-db', 'model-domain-bootstrap-claim-currentness-scope-db', 'model-domain-bootstrap-names-db',
+  // M2 资格签发 normalizer 修复的数据库回归（任务 7ce9db08，PR #2230）：全迁移集 + 真实 owner 请求路径上 issuer 必须提交三件工件。
+  'model-m2-qualification-issue-db-repro', 'owner-auto-approve-persistent-db',
   'owner-request-answers-db', 'priority-custom-db', 'project-lifecycle-successor-v2-db', 'storage-admission-retry-db',
   'storage-conflict-isolation-db', 'storage-file-version-denial-db', 'storage-google-redirect-cutover',
   'storage-legacy-create-registration-db', 'storage-legacy-directory-recovery-db', 'storage-master-control-db',
