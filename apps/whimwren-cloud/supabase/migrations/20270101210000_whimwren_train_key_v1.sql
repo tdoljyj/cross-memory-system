@@ -68,6 +68,8 @@ begin
   update whimwren_private.ci_train_work_v2 w
      set work_key = whimwren_private.ci_train_key_v2(jsonb_build_array('head', w.user_id, w.project_id, w.repository_id,
            w.target_branch, w.pr, w.head_sha, w.action));
+  -- Every row was rewritten; give the space back at once. The table is small and already locked.
+  cluster whimwren_private.ci_train_work_v2 using ci_train_work_v2_pkey;
   alter table whimwren_private.ci_train_check_effects_v2 add constraint ci_train_check_effects_v2_work_key_fkey
     foreign key (work_key) references whimwren_private.ci_train_work_v2(work_key);
 
