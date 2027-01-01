@@ -216,8 +216,20 @@ const G4_B8 = { file: ".github/workflows/whimwren-g4-database.yml", before: "4a1
 // Whimwren 改名 B4（第四轮预登记）：五个门控工作流只认新名的下一版已登记（fixtures/whimwren-b4-single-name-prereg.json）。
 // installed=false 时盘上仍是 before；工作流 PR 装上后改成 true，读盘时先按逐字替换倒回 before，再走下面原来的还原链。
 const B4_R4 = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/whimwren-b4-single-name-prereg.json"), "utf8"));
+// trivy 漏洞库过期宽限（预登记）：trivy.yml 的下一版已登记（fixtures/whimwren-trivy-db-grace-prereg.json）。
+// installed=false 时盘上仍是 before；装上后（true）读盘时先按逐字替换倒回 before，再走下面原来的还原链。
+const TRIVY_GRACE = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/whimwren-trivy-db-grace-prereg.json"), "utf8"));
+const readGraceUnwound = (rel) => {
+  const text = fs.readFileSync(path.join(ROOT, rel), "utf8"), row = TRIVY_GRACE.rows.find((r) => r.file === rel);
+  if (!row) return text;
+  assert.equal(workflowBlob(text), TRIVY_GRACE.installed ? row.after : row.before, `${rel}: disk generation`);
+  if (!TRIVY_GRACE.installed) return text;
+  const before = b4R3Swap(text, row, true);
+  assert.equal(workflowBlob(before), row.before, rel);
+  return before;
+};
 const readR4Unwound = (rel) => {
-  const text = fs.readFileSync(path.join(ROOT, rel), "utf8"), row = B4_R4.rows.find((r) => r.file === rel);
+  const text = readGraceUnwound(rel), row = B4_R4.rows.find((r) => r.file === rel);
   if (!row) return text;
   assert.equal(workflowBlob(text), B4_R4.installed ? row.after : row.before, `${rel}: disk generation`);
   if (!B4_R4.installed) return text;
@@ -6898,6 +6910,39 @@ for (const row of B4_R3.rows) test(`whimwren B4 round 3 ${row.file}: the install
   assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
   assert.deepEqual(await judge(predecessor, next, { filename: row.file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
   // A skipped generation stays refused: the PR-1 predecessor of the installed bytes cannot jump straight to these.
+  const older = [profiles.workflows[row.file], ...profiles.workflows[row.file].accepted_sources]
+    .filter((source) => ![row.before, row.after].includes(source.workflow_blob) && workflowIsGated(source.source_yaml));
+  assert.ok(older.length > 0);
+  for (const source of older) assert.ok((await judge(source.source_yaml, next)).includes(code), source.workflow_blob);
+});
+
+// trivy 漏洞库过期宽限：新版只换 metadata.json 的新鲜度检查，唯一前驱是已装的那一版。
+for (const row of TRIVY_GRACE.rows) test(`trivy DB grace ${row.file}: the installed ${row.before.slice(0, 8)} to ${row.after.slice(0, 8)} passes the gate; every other transition stays refused`, async () => {
+  const code = `workflow_gate:${row.file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/whimwren-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/whimwren-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, row.file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  const next = registered(row.after), predecessor = registered(row.before);
+  assert.equal(next, b4R3Swap(predecessor, row), "only the fixture's exact swaps differ");
+  assert.equal(admissionModule.sha256Hex(next), row.sha256);
+  assert.deepEqual(rolesForSource(roleSpecs, row.file, row.after).map((role) => [role.job_id, role.definition_sha256]), row.roles);
+  assert.ok(rolesForSource(roleSpecs, row.file, row.after).every((role) => roleDefinitionDigest(role.definition) === role.definition_sha256));
+  for (const [text, digest] of [[predecessor, row.gate], [next, row.gate_after]]) {
+    assert.equal(sha256Hex(workflowJobs(text).find((job) => job.name === "admission-gate").lines.join("\n")), digest);
+    assert.equal(GATE_JOB_SHA256.has(digest), true);
+  }
+  const judge = async (base, head, entry = { filename: row.file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === row.file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.deepEqual(await judge(next, predecessor), [code]);
+  assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: row.file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
   const older = [profiles.workflows[row.file], ...profiles.workflows[row.file].accepted_sources]
     .filter((source) => ![row.before, row.after].includes(source.workflow_blob) && workflowIsGated(source.source_yaml));
   assert.ok(older.length > 0);

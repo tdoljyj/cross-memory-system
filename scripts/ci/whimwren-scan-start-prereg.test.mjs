@@ -51,8 +51,20 @@ const B8_G4 = { file: '.github/workflows/whimwren-g4-database.yml',
 // Whimwren 改名 B4（第四轮预登记）：五个门控工作流只认新名的下一版已登记（fixtures/whimwren-b4-single-name-prereg.json）。
 // installed=false 时盘上仍是 before；工作流 PR 装上后改成 true，读盘时先按逐字替换倒回 before，再走下面原来的还原链。
 const B4_R4 = load('fixtures/whimwren-b4-single-name-prereg.json');
+// trivy 漏洞库过期宽限（预登记）：trivy.yml 的下一版已登记（fixtures/whimwren-trivy-db-grace-prereg.json）。
+// installed=false 时盘上仍是 before；装上后（true）读盘时先按逐字替换倒回 before，再走下面原来的还原链。
+const TRIVY_GRACE = load('fixtures/whimwren-trivy-db-grace-prereg.json');
+const readGraceUnwound = file => {
+  const text = fs.readFileSync(new URL(file, ROOT), 'utf8'), row = TRIVY_GRACE.rows.find(r => r.file === file);
+  if (!row) return text;
+  assert.equal(workflowBlob(text), TRIVY_GRACE.installed ? row.after : row.before, `${file}: disk generation`);
+  if (!TRIVY_GRACE.installed) return text;
+  const before = b4R3Swap(text, row, true);
+  assert.equal(workflowBlob(before), row.before, file);
+  return before;
+};
 const readR4Unwound = file => {
-  const text = fs.readFileSync(new URL(file, ROOT), 'utf8'), row = B4_R4.rows.find(r => r.file === file);
+  const text = readGraceUnwound(file), row = B4_R4.rows.find(r => r.file === file);
   if (!row) return text;
   assert.equal(workflowBlob(text), B4_R4.installed ? row.after : row.before, `${file}: disk generation`);
   if (!B4_R4.installed) return text;
@@ -569,6 +581,19 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
   // Whimwren 改名 B4（第四轮预登记）：五个后一版由 fixture 的逐字替换从已装的前一版得到，用锁定解析器复编译等于登记的
   // Source，FullRole 与登记一致；四个的门作业只换注释里的准入 App 名，前后两种门都已登记。先剥掉这五个后一版。
+  // trivy 漏洞库过期宽限（预登记）：后一版复编译等于登记的 Source；先剥掉，再剥第四轮。
+  for (const row of TRIVY_GRACE.rows) {
+    const before = readGraceUnwound(row.file), text = b4R3Swap(before, row);
+    assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+    const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
+    assert.equal(picked.length, 1, row.file);
+    const roles = rolesBefore.workflows[row.file].sources[row.after];
+    assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
+    assert.equal(registeredBootstrapOrdinarySuccessor({ file: { filename: row.file, status: 'modified' },
+      headText: text, baseText: before, profiles, roleSpecs }).passed, true, row.file);
+    profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
+    delete rolesBefore.workflows[row.file].sources[row.after];
+  }
   assert.equal(B4_R4.rows.length, 5);
   for (const row of B4_R4.rows) {
     const before = readR4Unwound(row.file), text = b4R3Swap(before, row);
@@ -1262,7 +1287,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const anchor = 'const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze(';
   const start = admission.indexOf(anchor) + anchor.length, end = admission.indexOf(']);', start);
   const descriptors = JSON.parse(admission.slice(start, end + 1));
-  assert.equal(descriptors.length, 43);
+  assert.equal(descriptors.length, 44);
   assert.equal(roleDefinitionDigest(descriptors.slice(0, 13)), 'fd91deb730baa43753ecd06acf169f030ea8be747de65613f3da8d774012b95b');
   assert.deepEqual(descriptors.slice(13,15), SOURCES.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
@@ -1346,7 +1371,11 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     gate_sha256: row.gate, roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
   })));
   // Whimwren 改名 B4（第四轮预登记）：同三个工作流只认新名的下一版，各跟在第三轮装上的那一版后面。
-  assert.deepEqual(descriptors.slice(40), B4_R4.rows.filter(row => row.ordinary).map(row => ({
+  assert.deepEqual(descriptors.slice(40, 43), B4_R4.rows.filter(row => row.ordinary).map(row => ({
+    file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
+    gate_sha256: row.gate_after, roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
+  })));
+  assert.deepEqual(descriptors.slice(43), TRIVY_GRACE.rows.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
     gate_sha256: row.gate_after, roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
   })));

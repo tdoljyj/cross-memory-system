@@ -67,7 +67,16 @@ const G4_B8={before:'4a150bb96cee7ee14038c91d7daeb4a9d2cef23b',after:'ddf6397a62
 // Whimwren 改名 B4（第四轮预登记）：五个门控工作流只认新名的下一版已登记（fixtures/whimwren-b4-single-name-prereg.json）。
 // installed=false 时盘上仍是 before；工作流 PR 装上后改成 true，读盘时先按逐字替换倒回 before，再走下面原来的还原链。
 const B4_R4=JSON.parse(fs.readFileSync(new URL('./fixtures/whimwren-b4-single-name-prereg.json',import.meta.url),'utf8'));
-const readR4Unwound=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8'),row=B4_R4.rows.find(r=>r.file===file);
+// trivy 漏洞库过期宽限（预登记）：trivy.yml 的下一版已登记（fixtures/whimwren-trivy-db-grace-prereg.json）。
+// installed=false 时盘上仍是 before；装上后（true）读盘时先按逐字替换倒回 before，再走下面原来的还原链。
+const TRIVY_GRACE=JSON.parse(fs.readFileSync(new URL('./fixtures/whimwren-trivy-db-grace-prereg.json',import.meta.url),'utf8'));
+const readGraceUnwound=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8'),row=TRIVY_GRACE.rows.find(r=>r.file===file);
+  if(!row)return text;
+  assert.equal(workflowBlob(text),TRIVY_GRACE.installed?row.after:row.before,`${file}: disk generation`);
+  if(!TRIVY_GRACE.installed)return text;
+  const before=row.swaps.reduce((t,[from,to,count])=>{assert.equal(t.split(to).length,count+1,`${file}: ${to}`);return t.split(to).join(from);},text);
+  assert.equal(workflowBlob(before),row.before,file);return before;};
+const readR4Unwound=file=>{const text=readGraceUnwound(file),row=B4_R4.rows.find(r=>r.file===file);
   if(!row)return text;
   assert.equal(workflowBlob(text),B4_R4.installed?row.after:row.before,`${file}: disk generation`);
   if(!B4_R4.installed)return text;
@@ -161,10 +170,18 @@ test('all original sources and complete successors roundtrip without losing byte
   // 先预登记四个，工作流 PR 再装上（下面先剥掉，还是 92 个）。
   // Whimwren 改名 B8（PR-A 预登记）：G4 的 db lint 改查 whimwren_private 的下一版（下面先剥掉，还是 96 个）。
   // Whimwren 改名 B4（第四轮预登记）：五个门控工作流只认新名的下一版，先预登记五个，工作流 PR 再装上（下面先剥掉，还是 97 个）。
-  assert.equal(sources(decoded).length,102);
+  // trivy 漏洞库过期宽限：trivy.yml 的下一版预登记一个（下面先剥掉）。
+  assert.equal(sources(decoded).length,103);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  for(const row of TRIVY_GRACE.rows){
+    assert.equal(workflowBlob(readGraceUnwound(row.file)),row.before,row.file);
+    assert.equal(original.workflows[row.file].accepted_sources.filter(source=>source.workflow_blob===row.after).length,1,row.file);
+    original.workflows[row.file].accepted_sources=original.workflows[row.file].accepted_sources.filter(source=>source.workflow_blob!==row.after);
+    assert.equal(oldRoles.workflows[row.file].sources[row.after].length,row.roles.length,row.file);
+    delete oldRoles.workflows[row.file].sources[row.after];
+  }
   for(const row of B4_R4.rows){
     assert.equal(workflowBlob(readR4Unwound(row.file)),row.before,row.file);
     assert.equal(original.workflows[row.file].accepted_sources.filter(source=>source.workflow_blob===row.after).length,1,row.file);

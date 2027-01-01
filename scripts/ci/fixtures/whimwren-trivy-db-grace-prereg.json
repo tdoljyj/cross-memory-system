@@ -1,0 +1,31 @@
+{
+  "schema": "whimwren.trivy-db-grace-prereg-fixture/1",
+  "note": "trivy.yml 漏洞库过期 24 小时宽限（预登记）：新版只改 metadata.json 检查，逐字替换（from, to, 出现次数）。installed=true：工作流 PR 已装上 after；往前投历史先按替换倒回 before。",
+  "installed": false,
+  "rows": [
+    {
+      "file": ".github/workflows/trivy.yml",
+      "before": "187a26fbbdef173772a59a95175068c28be2f7d1",
+      "after": "1bc317d333c004c92c6f4e6d6088d9cfa97fae29",
+      "sha256": "4e4029c9c5dfa744bdae2204ab42db26c520336c24ad7a4dee4f53b764b31c7a",
+      "gate": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+      "gate_after": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+      "roles": [
+        [
+          "trivy-trusted-self-hosted",
+          "462238b88877cc58cc0b6f7f18239e9a5bc785582ac5a7b0e2e5a54ded811c26"
+        ]
+      ],
+      "definitions": true,
+      "ordinary": true,
+      "placement": false,
+      "swaps": [
+        [
+          "          read_back \"$db\" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime(\"%Y-%m-%dT%H:%M:%S\", time.gmtime()); u, n = m[\"UpdatedAt\"], m[\"NextUpdate\"]; sys.exit(0 if m.get(\"Version\") == 2 and u.endswith(\"Z\") and n.endswith(\"Z\") and u[:19] <= now < n[:19] else 1)'",
+          "          read_back \"$db\" /bin/cat /cache/db/metadata.json | python3 -I -B -c '\n          import json,sys,time,os,calendar\n          m=json.load(sys.stdin); now=time.time(); u,n=m[\"UpdatedAt\"],m[\"NextUpdate\"]\n          fmt=\"%Y-%m-%dT%H:%M:%S\"\n          try:\n              ut=calendar.timegm(time.strptime(u[:19],fmt)); nt=calendar.timegm(time.strptime(n[:19],fmt))\n          except Exception:\n              print(f\"::error title=trivy-db::unparseable metadata UpdatedAt={u} NextUpdate={n}\"); sys.exit(1)\n          age=(now-ut)/3600; over=(now-nt)/3600\n          print(f\"trivy-db UpdatedAt={u} NextUpdate={n} age={age:.1f}h overdue={over:.1f}h\")\n          if m.get(\"Version\")!=2 or not u.endswith(\"Z\") or not n.endswith(\"Z\") or ut>now:\n              print(\"::error title=trivy-db::invalid metadata version or timestamps\"); sys.exit(1)\n          if over<=0: sys.exit(0)\n          if over<=24:\n              print(f\"::warning title=trivy-db::vulnerability DB overdue by {over:.1f}h, within 24h grace; scanning with DB aged {age:.1f}h\")\n              s=os.environ.get(\"GITHUB_STEP_SUMMARY\")\n              if s: open(s,\"a\").write(f\"trivy-db overdue by {over:.1f}h (24h grace), DB age {age:.1f}h, UpdatedAt {u}, NextUpdate {n}\\n\")\n              sys.exit(0)\n          print(f\"::error title=trivy-db::vulnerability DB overdue by {over:.1f}h, beyond 24h grace\"); sys.exit(1)\n          '",
+          1
+        ]
+      ]
+    }
+  ]
+}

@@ -1265,6 +1265,19 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
         "definition_sha256": "a23e793de9465283c47f6486e6427ec719bf166e23be8ae8e184e76e6d43e367"
       }
     ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "187a26fbbdef173772a59a95175068c28be2f7d1",
+    "candidate_blob": "1bc317d333c004c92c6f4e6d6088d9cfa97fae29",
+    "candidate_sha256": "4e4029c9c5dfa744bdae2204ab42db26c520336c24ad7a4dee4f53b764b31c7a",
+    "gate_sha256": "060233f6bc4178b09302113573b7505d9b945c93c139a7ced29e41d78e2f5bc8",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "462238b88877cc58cc0b6f7f18239e9a5bc785582ac5a7b0e2e5a54ded811c26"
+      }
+    ]
   }
 ]);
 const BOOTSTRAP_ORDINARY_SOURCE_STAGE_SCHEMA='whimwren.bootstrap-ordinary-source-stage/1';
