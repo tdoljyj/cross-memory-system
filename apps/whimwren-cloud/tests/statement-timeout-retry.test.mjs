@@ -77,7 +77,9 @@ test("a resume that succeeds at once is sent once and logs nothing", async () =>
 });
 
 test("another cancellation or error is not retried", async () => {
-  for (const answer of [cancelled, [500, { code: "XX000", message: "boom" }]]) {
+  // The last three each miss one of the three marks of a statement timeout.
+  for (const answer of [cancelled, [500, { code: "XX000", message: "boom" }],
+    [500, { code: "XX000", message: timeout[1].message }], [503, timeout[1]]]) {
     const result = await resume([answer]);
     assert.equal(result.bodies.length, 1);
     assert.deepEqual(result.outcomes, []);
