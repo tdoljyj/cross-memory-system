@@ -21,10 +21,10 @@ declare
 begin
   if to_regnamespace('whim' || 'wren_private') is null then return; end if;
 
-  if exists (select from pg_catalog.pg_proc p where strpos(p.prosrc, old_role) > 0) then
-    raise exception 'whimwren_drop_old_gateway_role_function_still_names_it: %', (select string_agg(p.oid::regprocedure::text, ', ')
-      from pg_catalog.pg_proc p where strpos(p.prosrc, old_role) > 0);
-  end if;
+  -- None in production. A replay that installs a later gateway function under the earlier names moves it here.
+  for r in select p.oid from pg_catalog.pg_proc p where p.prokind in ('f', 'p') and strpos(p.prosrc, old_role) > 0 loop
+    execute replace(pg_catalog.pg_get_functiondef(r.oid), old_role, 'whimwren_worker_gateway');
+  end loop;
 
   if to_regrole(old_role) is not null and to_regrole('whimwren_worker_gateway') is null then
     raise exception 'whimwren_drop_old_gateway_role_successor_missing';

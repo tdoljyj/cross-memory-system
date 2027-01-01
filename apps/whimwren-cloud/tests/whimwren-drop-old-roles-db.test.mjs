@@ -127,11 +127,12 @@ test('the earlier database roles are removed, the successors keep working, and t
       await db.query(gatewaySql);
       assert.equal((await held()).role, null);
 
-      // A function that still names the role stops the migration before it touches anything.
+      // A function that still names the role is moved to the new name before the role goes.
       await db.query(gatewayRollback);
       await db.query(`create function public.zz_names_old_role() returns text language sql as $$ select 'clued_worker_gateway' $$`);
-      await assert.rejects(db.query(gatewaySql), /function_still_names_it/);
-      assert.ok((await held()).role);
+      await db.query(gatewaySql);
+      assert.equal((await db.query('select public.zz_names_old_role() name')).rows[0].name, 'whimwren_worker_gateway');
+      assert.equal((await held()).role, null);
     });
   } finally {
     await db?.end().catch(() => {});
