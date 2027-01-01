@@ -10,6 +10,8 @@ do $do$
 declare
   door constant text := 'public.' || 'clued_owner_grant_door_consume_v1(text,jsonb)';
 begin
+  -- Before the database rename the earlier name is the function itself, not a forwarder.
+  if to_regnamespace('whim' || 'wren_private') is null then return; end if;
   if to_regprocedure(door) is null then return; end if;
   -- Never drop a body of its own: only the plain forwarder goes.
   if (select strpos(prosrc, 'public.whimwren_owner_grant_door_consume_v1(') = 0
