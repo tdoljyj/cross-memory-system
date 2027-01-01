@@ -2,7 +2,7 @@
 // removes legacy waiting requests, without opening another request or CI.
 import {appJwt,githubJson} from './whimwren-work-admission.mjs';
 export const EXECUTOR_PERMISSIONS=Object.freeze({contents:'write',pull_requests:'write'});
-export const optInSha=body=>/^\s*(?:Whimwren|Clued)-Auto-Merge:\s*([0-9a-f]{40})\s*$/im.exec(String(body??''))?.[1].toLowerCase()??null;
+export const optInSha=body=>/^\s*Whimwren-Auto-Merge:\s*([0-9a-f]{40})\s*$/im.exec(String(body??''))?.[1].toLowerCase()??null;
 // The admission App's bot account. Its login follows the App's name; its user id never changes.
 export const ADMISSION_BOT_USER_ID=337003645;
 export function managedAutoMerge(pr) {

@@ -591,7 +591,7 @@ export function explain({ answerText, errorText, env, notice = null }) {
     result.request_id = typeof answer.request_id === "string" ? answer.request_id : null;
     result.expires_at = typeof answer.expires_at === "string" ? answer.expires_at : null;
     result.confirm_url = (env.WHIMWREN_CONFIRM_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
-    // 五件事与“是否已通知”来自通知的匿名读（public.clued_fleet_accept_notice_v1）；门自己的回答不带它们。读不到就是没有通知。
+    // 五件事与“是否已通知”来自通知的匿名读（public.whimwren_fleet_accept_notice_v1）；门自己的回答不带它们。读不到就是没有通知。
     result.owner_notice = noticeOf(answer.owner_notice) ?? noticeOf(notice?.owner_notice);
     result.owner_notified_at = [answer.owner_notified_at, notice?.owner_notified_at]
       .find((value) => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(value)) ?? null;
@@ -657,7 +657,7 @@ const readStream = async (stream) => {
 const NOTICE_READ_MS = 10_000;
 
 // 门自己的回答不带通知（迁移 20261206100000 保持 fleet_accept_answer_v1 的回答不变），所以通知另做一次匿名读：
-// public.clued_fleet_accept_notice_v1，与发布端同一条传输、同一种失败处理。读不到通知（函数不在、网络错、形状不对）只当没有通知：
+// public.whimwren_fleet_accept_notice_v1，与发布端同一条传输、同一种失败处理。读不到通知（函数不在、网络错、形状不对）只当没有通知：
 // pending 判定、结果与退出码都不变（PLAN-owner-confirm-notify-20261205 2.4）。
 async function pendingNotice(answer, deps) {
   if (!(answer && answer.status === "pending")) return null;

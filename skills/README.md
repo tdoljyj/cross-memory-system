@@ -1,6 +1,6 @@
 # Whimwren Skill：维护与按需更新
 
-Whimwren Skill 的 `whimwren/SKILL.md` 是唯一主动入口；记忆业务与工程维护流程分别维护在同一包的 `references/memory-operations.md` 和 `references/engineering.md` 中，按实际操作加载。版本号写在 `whimwren/SKILL.md` 的 `metadata.version`，与 `config/whimwren-components.json` 中 `skill.whimwren` 的版本和内容摘要绑定（见下文“组件版本”）。原 `clued`、`clued-developer`、`clued-user`、`clued-continuity` 不再作为主动入口或安装源；它们的 Git 历史及执行计划中的旧验收副本保持原有历史含义，不改写为本次验收。
+Whimwren Skill 的 `whimwren/SKILL.md` 是唯一主动入口；记忆业务与工程维护流程分别维护在同一包的 `references/memory-operations.md` 和 `references/engineering.md` 中，按实际操作加载。版本号写在 `whimwren/SKILL.md` 的 `metadata.version`，与 `config/whimwren-components.json` 中 `skill.whimwren` 的版本和内容摘要绑定（见下文“组件版本”）。更名前的 Skill 不再作为主动入口或安装源；它们的 Git 历史及执行计划中的旧验收副本保持原有历史含义，不改写为本次验收。
 
 在已核对并对齐远端的授权仓库中，从仓库根目录运行：
 
@@ -19,7 +19,7 @@ python scripts/update_whimwren_skills.py --check
 
 Skill 迁移不创建账户、不修改 MCP Binding、不增加权限，也不替代真实客户端 OAuth 与读写验收。工程流程遵守根 `AGENTS.md` 的统一 `-AlignAndVerify`／`-Pull` 入口，已经内置 doctor 的同一请求不得再单独运行 doctor。正式受治理合同、历史冻结文件与发布主体不因合并 Skill 而改变。
 
-新客户端默认入口为 `https://whimwren.com/mcp`，合同与公开元数据也从 `whimwren.com` 读取。旧域名 `kooyomi.com`、`kooyumi.pixelgrav.com`、`clued.pixelgrav.com` 已停用；旧域上的连接改连新入口走该客户端正常 OAuth，不复制旧 token。更新 Skill 本身不改变任何连接授权。
+新客户端默认入口为 `https://whimwren.com/mcp`，合同与公开元数据也从 `whimwren.com` 读取。更名前的旧域名已停用；旧域上的连接改连新入口走该客户端正常 OAuth，不复制旧 token。更新 Skill 本身不改变任何连接授权。
 
 ## 组件版本
 

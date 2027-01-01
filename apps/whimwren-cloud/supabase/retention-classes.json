@@ -280,6 +280,18 @@
       "class": "ledger",
       "reason": "每个精确 head 和动作保留一行，已结清工作键及回执用于跨节点重放去重"
     },
+    "whimwren_private.client_advisories_v1": {
+      "class": "state",
+      "reason": "客户端提醒状态：每安装实例每条提醒一行，原地更新，90 天未见由同步清理删除，绑定吊销即删"
+    },
+    "whimwren_private.client_component_releases_v1": {
+      "class": "state",
+      "reason": "登记表：每个组件版本一行（首次服务时刻，Skill 48 小时宽限时钟），随版本数有界"
+    },
+    "whimwren_private.client_installations_v1": {
+      "class": "state",
+      "reason": "客户端安装实例：每绑定每实例一行，原地更新，90 天未见由同步清理删除，绑定吊销即删"
+    },
     "whimwren_private.clock_source_epoch_candidate_v1": {
       "class": "state",
       "reason": "登记表或词表：随定义数有界，只在迁移或管理操作时增加"
