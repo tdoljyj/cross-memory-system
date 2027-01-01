@@ -21,7 +21,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 const human = sub => ({ sub, role: 'authenticated', session_id: 'sess-advisories-owner',
-  aal: 'aal1', amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }] });
+  aal: 'aal1', amr: [{ method: 'password', timestamp: 1798790400 }] });
 
 test('client advisories: sync, ack, owner marks, resolution, push and revoke',
   { timeout: 300000 }, async () => {
