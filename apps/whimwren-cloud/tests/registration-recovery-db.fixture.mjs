@@ -104,6 +104,7 @@ export async function withRegistrationDatabase(run){
     // A replace that stamps the recovery marker (or corrects a text type) uploads metadata and content together.
     if(u.searchParams.get("uploadType")==="multipart"){const boundary=/boundary=(.+)$/.exec(new Headers(init.headers).get("content-type"))[1],
      head=bytes.indexOf("\r\n\r\n")+4,middle=bytes.indexOf("\r\n--"+boundary,head),metadata=JSON.parse(bytes.subarray(head,middle));
+     assert.ok(Object.keys(metadata).every(k=>k==="mimeType"||k==="appProperties"),"a replace writes only the type and the marker");
      Object.assign(file,metadata,metadata.appProperties?{appProperties:{...file.appProperties,...metadata.appProperties}}:{});
      bytes=bytes.subarray(bytes.indexOf("\r\n\r\n",middle)+4,bytes.lastIndexOf("\r\n--"+boundary+"--"));
     }else assert.equal(u.searchParams.get("uploadType"),"media");
