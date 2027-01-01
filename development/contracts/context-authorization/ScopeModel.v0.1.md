@@ -3,6 +3,7 @@
 状态：设计已独立审核，审核指出的必改项已写入本稿。本文只定设计，不代表代码、数据或线上页面已经改变。
 
 - Owner 来源：Decision `bf39d0ca-854e-483d-8aa9-971306819efc`（两个范围不合一，统一重新设计）。“日常”一名由 Owner 提出“日常使用”、Agent 建议缩短而来。
+- 用词修订：Decision `7b354641-497a-4319-8fa4-38a4062aaac4`（2027-01-01），“待办”改为“任务”，指不属于任何项目的任务；范围和权限不变。代码里的范围说明随同一改动更新，线上页面以发布结果为准。
 - 工程基线：main `04aaf7d7e729681bbbdef2fdaaa1bef2f1e1369e`。
 - 与现有文件的关系：
   - 接替 `development/contracts/context-authorization/AllContextsAuthorization.v0.1.md` 中所有把“个人记录”用作 `global` 显示名的地方，以及 §1 的范围说明。该合同的授权集合、动作、继承、撤销和旧连接规则继续有效。
@@ -13,7 +14,7 @@
 | 显示名（中 / 英） | 内部标识 | 回答什么 | 放什么 |
 |---|---|---|---|
 | 个人资料 / Profile | `profile` | 我是谁，希望 AI 怎么待我 | 身份、偏好、审美、长期背景、对所有 AI 的要求 |
-| 日常 / Everyday | `global` | 我要做、想到或决定了什么 | 不属于任何项目的待办、想法、决定，以及跨项目优先级 |
+| 日常 / Everyday | `global` | 我要做、想到或决定了什么 | 不属于任何项目的任务、想法、决定，以及跨项目优先级 |
 | 项目名 / Project name | `project:<UUID>` | 这个项目怎么样了 | 只跟该项目有关的状态、任务、决定、笔记和自动提醒 |
 
 内部标识、记录 ID 和授权条目都不改。改的是显示名、归类规则和读写行为。
@@ -33,6 +34,7 @@
 | “回答用中文” | 个人资料 |
 | “这个仓库的提交说明用英文” | 该项目 |
 | “周末买菜清单” | 日常 |
+| “周五前交水电费”这类任务 | 日常 |
 | “先做项目甲，再做项目乙” | 日常 |
 | “某个 PR 已合并”、CI 提醒 | 该项目 |
 
@@ -97,7 +99,7 @@
 | 选项 | 中文说明 | 英文说明 |
 |---|---|---|
 | 个人资料 | 你的身份、偏好、长期背景，以及你对 AI 的要求。 | Your identity, preferences, background, and how you want AI to work with you. |
-| 日常 | 不属于任何项目的待办、想法和决定，以及各项目的先后安排。 | To-dos, ideas and decisions outside any project, plus priorities across projects. |
+| 日常 | 不属于任何项目的任务、想法和决定，以及各项目的先后安排。 | Tasks, ideas and decisions outside any project, plus priorities across projects. |
 | 项目 | 该项目的目标、任务、决定和进展。 | This project's goals, tasks, decisions and progress. |
 
 显示顺序固定为个人资料、日常、各项目。授权页、权限申请、确认页、连接管理页和政策页用同一组名称和说明。
