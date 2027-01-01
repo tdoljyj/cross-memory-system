@@ -136,6 +136,46 @@ begin
 
     'storage_client_request_matches_v3(req.id,registration.lineage_id,registration.generation,link.metadata_digest)',
     'storage_client_request_matches_v3(req.id,lineage_key,link.registration_generation,link.metadata_digest)']);
+
+  perform pg_temp.account_admission_patch_reversed('public.whimwren_storage_owner_manage_v2(jsonb)', array[
+    'perform whimwren_private.storage_client_guard_v2(u,lineage,true);',
+
+    'perform whimwren_private.storage_client_guard_v2(u,x.id,true) from (select lineage as id
+    union select whimwren_private.storage_account_lineage_v1(a0.request_id) from whimwren_private.authorizations_v12 a0
+      where a0.binding_id=(p_input->>''binding_id'')::uuid and a0.owner_id=u order by 1) x;',
+
+    'if coalesce(deny.generation,0)<>expected or coalesce(deny.denied,false) then
+    raise exception ''storage_owner_version_conflict'' using errcode=''40001''; end if;',
+
+    'if coalesce(deny.generation,0)<>expected then
+    raise exception ''storage_owner_version_conflict'' using errcode=''40001''; end if;
+  -- An account client''s deny is written on the lineage of its own redirect URI, also when it is linked to a related one.
+  if link.registration_generation=0 then
+    lineage:=whimwren_private.storage_account_lineage_v1(a.request_id);
+    select * into deny from whimwren_private.storage_client_denies_v2 where owner_id=u and lineage_id=lineage for update;
+  end if;
+  if coalesce(deny.denied,false) then
+    raise exception ''storage_owner_version_conflict'' using errcode=''40001''; end if;']);
+
+  perform pg_temp.account_admission_patch_reversed('public.whimwren_storage_read_access_v1(jsonb)', array[
+    'perform whimwren_private.storage_client_guard_v2(u,lineage,true);',
+
+    'perform whimwren_private.storage_client_guard_v2(u,x.id,true) from (select lineage as id
+    union select whimwren_private.storage_account_lineage_v1(a0.request_id) from whimwren_private.authorizations_v12 a0
+      where a0.binding_id=(p_input->>''binding_id'')::uuid and a0.owner_id=u order by 1) x;',
+
+    'if coalesce(deny.generation,0)<>expected or coalesce(deny.denied,false)=(p_input->>''denied'')::boolean then
+    raise exception ''storage_owner_version_conflict'' using errcode=''40001''; end if;',
+
+    'if coalesce(deny.generation,0)<>expected then
+    raise exception ''storage_owner_version_conflict'' using errcode=''40001''; end if;
+  -- An account client''s deny is written on the lineage of its own redirect URI, also when it is linked to a related one.
+  if link.registration_generation=0 and (p_input->>''denied'')::boolean then
+    lineage:=whimwren_private.storage_account_lineage_v1(a.request_id);
+    select * into deny from whimwren_private.storage_read_client_denies_v1 where owner_id=u and lineage_id=lineage and class=p_input->>''class'' for update;
+  end if;
+  if coalesce(deny.denied,false)=(p_input->>''denied'')::boolean then
+    raise exception ''storage_owner_version_conflict'' using errcode=''40001''; end if;']);
 end $migration$;
 
 drop function pg_temp.account_admission_patch_reversed(text, text[]);

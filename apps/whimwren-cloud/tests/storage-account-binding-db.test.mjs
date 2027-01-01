@@ -36,7 +36,8 @@ test('an unregistered account Binding uses the account policy', async t => {
       catch (error) { throw new Error(`${file}: ${error.message}`, { cause: error }); }
     };
     const definitions = async () => (await admin.query(`select proname, replace(pg_get_functiondef(oid), chr(13), '') body from pg_proc
-      where pronamespace='whimwren_private'::regnamespace and proname in ('storage_client_request_link_v3','storage_policy_evaluate_v2',
+      where pronamespace in ('whimwren_private'::regnamespace,'public'::regnamespace) and proname in ('whimwren_storage_owner_manage_v2',
+      'whimwren_storage_read_access_v1','storage_client_request_link_v3','storage_policy_evaluate_v2',
       'storage_read_evaluate_v1','storage_job_history_v2','storage_account_redirect_v1','storage_account_lineage_v1',
       'storage_client_deny_lineages_v1') order by proname`)).rows;
     for (const name of (await fs.readdir(path.join(app, 'supabase/migrations'))).filter(n => n.endsWith('.sql')).sort()) {
@@ -306,6 +307,42 @@ test('an unregistered account Binding uses the account policy', async t => {
         assert.equal(await lineageOf(first), await lineageOf(await bind({ redirect: again })));
         await revokeClient(first);
         await refused(await bind({ redirect: again }), again);
+      }
+    });
+
+    await t.test('revoking a client linked to a sibling deny also denies its own redirect URI', async () => {
+      const localhost = 'http://localhost:7777/cb';
+      const denyRead = async (binding, denied, generation) => {
+        const result = await call(owner.native, 'public.whimwren_storage_read_access_v1',
+          { action: 'deny_class', binding_id: binding.id, class: 'read', denied, base_generation: generation, idempotency_key: randomUUID() });
+        assert.equal(result.status, 'committed', JSON.stringify(result));
+      };
+      for (const how of ['revoke_client', 'deny_class']) {
+        const redirect = `https://multi-${how.replace('_', '-')}.example.com/cb`, clientId = `client-${randomUUID()}`;
+        const local = await bind({ clientId, redirect: localhost }), https = await bind({ clientId, redirect });
+        await denyRead(local, true, 0);
+        assert.equal(await lineageOf(https), await lineageOf(local), 'linked to the sibling that has a deny');
+        if (how === 'revoke_client') {
+          const input = { action: 'revoke_client', binding_id: https.id, base_generation: 0, idempotency_key: randomUUID() };
+          const first = await call(owner.native, 'public.whimwren_storage_owner_manage_v2', input);
+          assert.equal(first.status, 'committed', JSON.stringify(first));
+          assert.deepEqual(await call(owner.native, 'public.whimwren_storage_owner_manage_v2', input), first, 'replay');
+          await refused(await bind({ redirect }), 'revoked redirect URI, fresh client ID');
+        } else {
+          // The sibling's class deny already covers this client; denying it here records it on its own redirect URI.
+          await denyRead(https, true, 1);
+          await assert.rejects(browse(await bind({ redirect })), /storage_read_denied/, how);
+          await denyRead(https, false, 1);
+        }
+        // The account owner can still lift the original class deny.
+        await denyRead(local, false, 1);
+        if (how === 'revoke_client') {
+          // The revoked client ID stays refused on its other redirect URI too.
+          await refused(local, 'same client ID');
+        } else {
+          assert.equal((await browse(local)).binding_id, local.id);
+          assert.equal((await browse(https)).binding_id, https.id);
+        }
       }
     });
 
