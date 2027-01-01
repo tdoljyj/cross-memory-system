@@ -3046,11 +3046,13 @@ async function withClientAdvisories(request: Request, env: ContinuityEnv, name: 
     const parsed = parseClientReport(input.client_report);
     const ack = parseAdvisoryAck(input.advisory_ack);
     const latestSkillVersion = WHIMWREN_COMPONENT_VERSIONS["skill.whimwren"] ?? null;
-    const context = await callClientAdvisories(request, env, {
+    // No report: candidates are empty by construction, and sync alone
+    // carries ack + stopped-reporting, so the context read buys nothing.
+    const context = parsed.present ? await callClientAdvisories(request, env, {
       action: "context",
       installation_id: parsed.report?.installationId ?? "unknown",
       latest_skill_version: latestSkillVersion,
-    }) as Record<string, unknown> | null;
+    }) as Record<string, unknown> | null : null;
     const scopes = Array.isArray(context?.scopes)
       ? context.scopes.filter((scope): scope is string => typeof scope === "string") : [];
     const candidates = computeCandidates({
