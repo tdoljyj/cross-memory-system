@@ -24,11 +24,18 @@ test('Binding calls carry the Worker credential while still proving the Binding'
   try {
     const response = await worker.fetch(resume(binding), env, ctx);
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 1);
+    // Resume, then the client-advisories sync (batch 1; no report, so no
+    // context read): both carry the Worker credential and prove the Binding.
+    assert.equal(calls.length, 2);
     assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_mcp_restore');
-    assert.equal(calls[0].headers.get('authorization'), `Bearer ${gateway}`);
-    assert.equal(calls[0].headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
-    assert.equal(calls[0].body.p_token_hash, createHash('sha256').update(binding).digest('hex'));
+    assert.equal(calls[1].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_client_advisories_sync_v1');
+    assert.equal(calls[1].body.p_input.action, 'sync');
+    assert.equal(calls[1].body.p_input.report_present, false);
+    for (const call of calls) {
+      assert.equal(call.headers.get('authorization'), `Bearer ${gateway}`);
+      assert.equal(call.headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
+      assert.equal(call.body.p_token_hash, createHash('sha256').update(binding).digest('hex'));
+    }
     assert.deepEqual(calls[0].body.p_input, { context_key: 'global' });
     assert.equal((await response.text()).includes(gateway), false);
   } finally { globalThis.fetch = previous; }
@@ -71,11 +78,18 @@ test('an explicitly supplied human JWT is preserved without a configured Worker 
   try {
     const response = await worker.fetch(resume('test-human-jwt'), { ...env, WHIMWREN_DB_GATEWAY_TOKEN: undefined }, ctx);
     assert.equal(response.status, 200);
-    assert.equal(calls.length, 1);
+    // Resume, then the client-advisories sync under its own internal p_tool.
+    assert.equal(calls.length, 2);
     assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_oauth_call');
-    assert.equal(calls[0].headers.get('authorization'), 'Bearer test-human-jwt');
-    assert.equal(calls[0].headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
-    assert.equal('p_token_hash' in calls[0].body, false);
+    assert.equal(calls[1].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_oauth_call');
+    assert.equal(calls[1].body.p_tool, 'whimwren_client_advisories');
+    assert.equal(calls[1].body.p_input.action, 'sync');
+    assert.equal(calls[1].body.p_input.report_present, false);
+    for (const call of calls) {
+      assert.equal(call.headers.get('authorization'), 'Bearer test-human-jwt');
+      assert.equal(call.headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
+      assert.equal('p_token_hash' in call.body, false);
+    }
   } finally { globalThis.fetch = previous; }
 });
 

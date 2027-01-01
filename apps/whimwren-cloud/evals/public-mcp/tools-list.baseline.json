@@ -97,6 +97,120 @@
             "maxItems": 50,
             "uniqueItems": true,
             "description": "Resident constraints to return in full inside an index response. Ids that are not resident constraints you may read are ignored."
+          },
+          "client_report": {
+            "type": "object",
+            "description": "Optional deterministic client state, injected by connector/plugin code where possible: installation_id (persistent random id), host_kind, source (observed from deterministic code, agent_asserted otherwise), skill entries {id, version, origin}, and tools {discovered_names, visible_names, needed_names, filter, manifest_hash, manifest_spec}. The server answers with client_advisories (stale tool list, allowlist, Skill update) and mcp_tools. A malformed report never blocks resume.",
+            "properties": {
+              "installation_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "host_kind": {
+                "type": "string",
+                "enum": [
+                  "claude-code",
+                  "codex",
+                  "muse",
+                  "other"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "observed",
+                  "agent_asserted"
+                ]
+              },
+              "skill": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "version": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "plugin",
+                        "standalone",
+                        "unknown"
+                      ]
+                    }
+                  }
+                }
+              },
+              "tools": {
+                "type": "object",
+                "properties": {
+                  "discovered_names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "maxItems": 256
+                  },
+                  "visible_names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "maxItems": 256
+                  },
+                  "needed_names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "maxItems": 256
+                  },
+                  "filter": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "allowlist",
+                          "unknown"
+                        ]
+                      },
+                      "version": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    }
+                  },
+                  "manifest_hash": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "manifest_spec": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "advisory_ack": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "maxItems": 32,
+            "description": "Ids of client_advisories already relayed to the Owner; acked advisories rest for 7 days. Ack never marks the underlying problem solved."
           }
         },
         "additionalProperties": false
