@@ -23,6 +23,15 @@ insert into whimwren_private.owner_grant_actions(action,doors,title,risk,owner_w
 -- grants for this action stay single-binding, single-task, <=1h, one use, so no
 -- page path (default once, custom 7-day duration, any-agent grantee) can produce
 -- a wider grant than the issuer accepts.
+
+-- The migrate transaction consumes the release door before this body runs; with no
+-- live grant the door opens a pending migration.production request in that same
+-- transaction, suspending the deferred owner_notify_wake_v1 trigger events on
+-- owner_requests_v1. The ALTER TABLEs below are then refused with "cannot ALTER
+-- TABLE ... because it has pending trigger events", so fire any suspended events
+-- first — the same statement 20261212000000_script_identity_v1.sql applies (task 860d31b8).
+set constraints all immediate;
+
 alter table whimwren_private.owner_requests_v1 add constraint owner_requests_v1_m2_issue_check
   check (action<>'model.m2_qualification.issue' or (cardinality(resources)=1
     and resources[1]='record:d256f10a-c5f7-4957-b1bf-9bd7462c1222@1'
