@@ -137,17 +137,16 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
   await t.test('the one-switch rollback restores the earlier bodies, and the migration applies again', async () => {
     const read = (path) => fs.readFile(new URL(`../supabase/${path}`, import.meta.url), 'utf8');
     const migration = await read('migrations/20270101170000_whimwren_one_switch_v1.sql');
-    const state = async () => one(`select to_regprocedure('public.clued_owner_grant_door_consume_v1(text,jsonb)') is not null door,
-      strpos(pg_get_functiondef('whimwren_private.authorization_writer_gateway_hint_v2(text)'::regprocedure), 'clued_worker_gateway') > 0 gateway,
+    const state = async () => one(`select strpos(pg_get_functiondef('whimwren_private.authorization_writer_gateway_hint_v2(text)'::regprocedure), 'clued_worker_gateway') > 0 gateway,
       (select pg_get_constraintdef(oid) like '%kooyumi%' from pg_constraint where conname = 'ci_publish_keys_v1_check_name_check') names`);
     const bodies = async () => (await one(`select md5(string_agg(oid::regprocedure::text || prosrc, '' order by oid::regprocedure::text)) h
       from pg_proc where pronamespace in ('public'::regnamespace, 'whimwren_private'::regnamespace)`)).h;
     const switched = await bodies();
-    assert.deepEqual(await state(), { door: false, gateway: false, names: false });
+    assert.deepEqual(await state(), { gateway: false, names: false });
     await admin.query(await read('rollback/20270101170000_whimwren_one_switch_v1.rollback.sql'));
-    assert.deepEqual(await state(), { door: true, gateway: true, names: true });
+    assert.deepEqual(await state(), { gateway: true, names: true });
     await admin.query(`begin;\n${migration}\ncommit;`);
-    assert.deepEqual(await state(), { door: false, gateway: false, names: false });
+    assert.deepEqual(await state(), { gateway: false, names: false });
     assert.equal(await bodies(), switched, 'every function body is the switched one again');
   });
 });

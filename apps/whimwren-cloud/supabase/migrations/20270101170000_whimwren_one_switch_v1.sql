@@ -3,8 +3,10 @@
 --
 -- The Worker and the CI of the same release send and read only the new names, so there is no step that accepts both:
 -- the gateway login, CI check names, scan-start grant, lease key form, goal delivery, owner anchor,
--- dataset split continuation and M2 authorization profile names; and the Grant door alias, which nothing calls now that
--- the upgrader's grant-client uses the new name.
+-- dataset split continuation and M2 authorization profile names.
+--
+-- The Grant door alias stays for one more generation: the sealed node package before this one still calls it, and the
+-- release replays that package's contract against these migrations. A later migration drops it.
 --
 -- Kept on purpose: functions that re-read stored history (ci_hosted_resource_ok_v1 included: two table checks run it
 -- on Owner requests and grants saved with the earlier name), values that went into a stored digest, and the merge train
@@ -53,8 +55,7 @@ begin
     'whimwren_private.work_claim_free_handover_v1(text,jsonb)',
     'whimwren_private.work_claim_receiver_collect_v1(text,jsonb)',
     'whimwren_private.work_claim_ref_valid_v1(jsonb)',
-    'whimwren_private.work_claim_independent_identity_valid_v1(jsonb)',
-    'public.clued_owner_grant_door_consume_v1(text,jsonb)'
+    'whimwren_private.work_claim_independent_identity_valid_v1(jsonb)'
   ]) s(sig)
   join pg_catalog.pg_proc p on p.oid = to_regprocedure(s.sig)
   on conflict do nothing;
@@ -163,8 +164,6 @@ begin
         'Deprecated (DESIGN G5): never written; liveness is whimwren_private.ci_node_liveness_v1.');
     end loop;
   end;
-
-  drop function if exists public.clued_owner_grant_door_consume_v1(text, jsonb);
 end $do$;
 
 notify pgrst, 'reload schema';
