@@ -49,16 +49,22 @@ to its own log. It creates no step commit and moves no ref. A candidate that bri
 main's is refused (`link_in_tree`) before anything is checked out.
 
 In `on` the train composes with `train-mechanical-on.mjs`: a conflicting or colliding member is checked with `main`'s code
-before anything is dispatched; the batch stays `forming` while the run is not over and the same run is read again on the
-next tick; a run with no result after 30 minutes, a failed run or a refused candidate returns the member as before. The
-build job's output is only data: the tick verifies it, and the landing port creates the step commit on the batch's
-temporary branch with the App permissions it already has. The attempt limit counts the `on` runs of one pull request
-over both triggers and all its heads, among the workflow's last 300 runs.
+before anything is dispatched, and the batch stays `forming` while the run is not over; the next tick finds the same run by
+name. The dispatched run takes the `tree` input, is named `train-mechanical-on ...`, prints the candidate into its own job
+log (gzipped, marked lines; no artifact is stored) and wakes the train when it completes. The candidate is only data: the
+tick verifies it with `main`'s code, and the landing port creates the step commit on the batch's temporary branch with the
+App permissions it already has.
 
-`on` also needs the workflow to take the `tree` input, name its runs `train-mechanical-on ...`, upload the candidate
-and wake the train. Those bytes are pinned by the non-PR control source registry and are not in this change; until they
-are, a dispatch in `on` is refused and the member is returned as before. The mode stays `log` until they are and the
-recorded outcomes agree with what people did.
+The member is returned as before only on a definite answer: a refused check, a candidate that says the release command or
+the verification failed, a refused dispatch, no result after 30 minutes, or the attempt limit. No answer, 429, 5xx, a rate
+limit or a failed fetch leave the member queued and the batch is composed again on a later tick. A run that ends without a
+result is dispatched again. The attempt limit counts the `on` runs of one pull request over both triggers and all its
+heads, among the workflow's last 300 runs.
+
+A batch lease lasts 90 seconds and is not renewed, so the tick fetches the history before it takes one. A lease that still
+runs out only costs that tick: the next one composes the batch again and reads the same run.
+
+The mode stays `log` until the recorded outcomes agree with what people did.
 
 ## 4. Changes to v0.4
 

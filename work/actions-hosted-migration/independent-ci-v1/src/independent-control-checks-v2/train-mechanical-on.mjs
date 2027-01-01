@@ -3,15 +3,27 @@
 // here as data, verified with main's code (git.verify) and committed by the landing port. Every failure is a refusal, and a
 // refusal leaves what the train does without this port. Git, the Actions API and the landing port are passed in.
 import { createHash } from 'node:crypto';
-import { MECHANICAL_WORKFLOW, mechanicalOnRunName, planMechanical } from './train-mechanical.mjs';
+import { MECHANICAL_WORKFLOW, decodeCandidateLog, mechanicalOnRunName, planMechanical } from './train-mechanical.mjs';
 
-export const MECHANICAL_ARTIFACT = 'train-mechanical-candidate';
+export const MECHANICAL_JOB = 'train-mechanical';
 // A run without a result for this long is given up, so a lost runner cannot hold the queue.
 export const MECHANICAL_RUN_TIMEOUT_MS = 30 * 60_000;
 const RUN_PAGES = 3;
-const NO_RESULT = Object.freeze(['cancelled', 'skipped']);
+// A run that ended without a result is the runner's or GitHub's trouble (a failed release command or verification ends in a
+// successful run whose result says so): it is dispatched again, at most max_attempts_per_pr times.
+const NO_RESULT = Object.freeze(['cancelled', 'skipped', 'failure', 'timed_out', 'startup_failure', 'stale']);
+const NETWORK = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR_[A-Z_]+)$/;
+const busy = status => status === 429 || status >= 500;
 
-export function createMechanicalOn({ config, git, actions, unzip, landing, log = () => {}, clock = Date.now }) {
+// An error that says nothing about the pull request: no answer, 429, 5xx, a rate limit. The member waits for the next tick.
+export function transientError(error) {
+  return error?.transient === true || error?.rateLimited === true || busy(error?.status)
+    || error?.name === 'TimeoutError' || error?.name === 'AbortError'
+    || (error?.name === 'TypeError' && error.message === 'fetch failed')
+    || NETWORK.test(error?.cause?.code ?? error?.code ?? '');
+}
+
+export function createMechanicalOn({ config, git, actions, landing, log = () => {}, clock = Date.now }) {
   if (config?.mode !== 'on') return null;
   const route = `/actions/workflows/${MECHANICAL_WORKFLOW}`;
   const limit = () => ({ signal: AbortSignal.timeout(10_000) });
@@ -31,13 +43,18 @@ export function createMechanicalOn({ config, git, actions, unzip, landing, log =
     return all;
   }
 
-  // -> the candidate the run uploaded; null when its artifact has expired (the run is as good as gone).
+  // -> the candidate in the run's job log (no artifact is stored); null when the log has expired.
   async function candidate(run) {
-    const read = await actions.getJson(`/actions/runs/${run.id}/artifacts?per_page=100`, limit());
-    const artifact = read?.artifacts?.find(a => a?.name === MECHANICAL_ARTIFACT);
-    if (artifact?.expired === true) return null;
-    if (!artifact) throw new Error('mechanical_result_missing');
-    const [text] = unzip(await actions.download(`/actions/artifacts/${artifact.id}/zip`));
+    const read = await actions.getJson(`/actions/runs/${run.id}/jobs?per_page=100`, limit());
+    const job = read?.jobs?.find(j => j?.name === MECHANICAL_JOB);
+    if (!job) throw new Error('mechanical_result_missing');
+    let log;
+    try { log = await actions.download(`/actions/jobs/${job.id}/logs`, limit()); } catch (error) {
+      if (error?.status === 404 || error?.status === 410) return null;
+      throw error;
+    }
+    const text = decodeCandidateLog(log.toString('utf8'));
+    if (text === null) throw new Error('mechanical_result_missing');
     return JSON.parse(text);
   }
 
@@ -65,11 +82,13 @@ export function createMechanicalOn({ config, git, actions, unzip, landing, log =
       const attempts = all.filter(r => String(r?.display_title).startsWith(`train-mechanical-on #${pr} `)).length;
       const plan = planMechanical({ config, trigger, attempts });
       if (!plan.run) return { state: 'refused', reason: plan.reason };
-      const response = await actions.post(`${route}/dispatches`, { ref: 'main', inputs: { pr: String(pr), head, previous, main,
-        trigger, tree: await git.treeOf(previous) } }, limit());
-      if (response?.status !== 204) return { state: 'refused', reason: 'dispatch_failed' };
+      const inputs = { pr: String(pr), head, previous, main, trigger, tree: await git.treeOf(previous) };
+      // Before the call: an unclear answer may still have started a run, and the next tick finds it by name.
       sent.add(name);
-      return { state: 'pending' };
+      const response = await actions.post(`${route}/dispatches`, { ref: 'main', inputs }, limit());
+      if (response?.status === 204) return { state: 'pending' };
+      if (busy(response?.status) || response?.headers?.get?.('retry-after')) return { state: 'pending', reason: 'dispatch_unanswered' };
+      return { state: 'refused', reason: 'dispatch_failed' };
     }
     if (found.ok !== true) return { state: 'refused', reason: String(found.reason ?? 'result_invalid') };
     const verified = await git.verify({ previous, head, main, entries: found.entries });
@@ -83,7 +102,12 @@ export function createMechanicalOn({ config, git, actions, unzip, landing, log =
   }
 
   return Object.freeze({
-    // A pull request GitHub calls unmergeable: true only when nothing the train refuses up front is in its way.
+    // The checkout is shallow: the history is fetched here, before a batch lease (90 s, not renewable) starts.
+    async prepare() {
+      try { await git.prepare?.(); } catch (error) { say({ prepare_failed: why(error) }); }
+    },
+    // A pull request GitHub calls unmergeable: true only when nothing the train refuses up front is in its way; 'unknown' when
+    // that could not be read this time.
     async admits({ member, mainSha }) {
       try {
         await git.fetch([mainSha, member.headSha]);
@@ -91,8 +115,8 @@ export function createMechanicalOn({ config, git, actions, unzip, landing, log =
         if (!checked.ok) say({ pr: member.pr, head: member.headSha, refused: checked.reason });
         return checked.ok === true;
       } catch (error) {
-        say({ pr: member.pr, head: member.headSha, refused: why(error) });
-        return false;
+        say({ pr: member.pr, head: member.headSha, [transientError(error) ? 'unread' : 'refused']: why(error) });
+        return transientError(error) ? 'unknown' : false;
       }
     },
     async collides({ previous, head }) {
@@ -101,12 +125,14 @@ export function createMechanicalOn({ config, git, actions, unzip, landing, log =
         return await git.needsNumber({ previous, head });
       } catch (error) {
         say({ head, previous, collision_unreadable: why(error) });
-        return false;
+        return transientError(error) ? 'unknown' : false;
       }
     },
     async step(input) {
       let out;
-      try { out = await attempt(input); } catch (error) { out = { state: 'refused', reason: why(error) }; }
+      try { out = await attempt(input); } catch (error) {
+        out = { state: transientError(error) ? 'pending' : 'refused', reason: why(error) };
+      }
       if (out.state !== 'ready') say({ pr: input.member.pr, head: input.member.headSha, previous: input.previous, ...out });
       return out;
     },

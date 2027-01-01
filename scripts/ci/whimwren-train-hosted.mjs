@@ -61,7 +61,7 @@ export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // B4 批三 PR-α（双认）：按工作流 name 触发的新旧名字都列（GitHub 允许列出暂不存在的 name）；旧名到 B8 删。
 // 改名 B7（读侧新旧都认）：准入工作流的新 name whimwren-work-admission 也列上（工作流的 name 仍是旧名，写侧以后再换）。
 export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['whimwren-work-admission', 'whimwren-boarding', 'whimwren-required-tests',
-  'whimwren-required-tests-windows']);
+  'whimwren-required-tests-windows', 'whimwren-train-mechanical']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
 // Stage 8 checks once and exits (a node's STAGE8_CHECK_MS is its own bound for the same single look).
@@ -1113,12 +1113,15 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
   const request = async (route, options = {}) => {
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
     const response = await fetchImpl(`${root}${route}`, { ...options, headers });
-    if (response.status !== 200) throw Object.assign(new Error(`actions_github_${response.status}`), { status: response.status });
+    if (response.status !== 200) throw Object.assign(new Error(`actions_github_${response.status}`), { status: response.status,
+      rateLimited: response.headers?.get?.('x-ratelimit-remaining') === '0' || Boolean(response.headers?.get?.('retry-after')) });
     return response;
   };
   return Object.freeze({
     async getJson(route, { signal } = {}) { return (await request(route, signal ? { signal } : {})).json(); },
-    async download(route) { return Buffer.from(await (await request(route, { redirect: 'follow' })).arrayBuffer()); },
+    async download(route, { signal } = {}) {
+      return Buffer.from(await (await request(route, { redirect: 'follow', ...(signal ? { signal } : {}) })).arrayBuffer());
+    },
     async post(route, body, { signal } = {}) {
       if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
       const response = await fetchImpl(`${root}${route}`, { method: 'POST', headers,
@@ -1279,7 +1282,11 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
 export function mechanicalGit(workspace, token) {
   const git = (args, env = {}) => {
     const done = spawnSync('git', ['-C', workspace, ...args], { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 120_000 });
-    if (done.status !== 0) fail(`mechanical_git_${args[0]}_failed`);
+    // A failed fetch is the network's trouble, not the pull request's.
+    if (done.status !== 0) {
+      throw Object.assign(new Error(`mechanical_git_${args[0]}_failed`), { code: `mechanical_git_${args[0]}_failed`,
+        transient: args[0] === 'fetch' });
+    }
     return done.stdout.trim();
   };
   const auth = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
@@ -1293,6 +1300,10 @@ export function mechanicalGit(workspace, token) {
       const shallow = git(['rev-parse', '--is-shallow-repository']) === 'true';
       git(['fetch', '--quiet', '--no-tags', ...(shallow ? ['--unshallow'] : []), 'origin', ...wanted], auth);
       for (const sha of wanted) fetched.add(sha);
+    },
+    // The history of main once, ahead of any batch lease; later fetches are small.
+    async prepare() {
+      if (git(['rev-parse', '--is-shallow-repository']) === 'true') git(['fetch', '--quiet', '--no-tags', '--unshallow', 'origin', 'main'], auth);
     },
     async treeOf(sha) { return git(['rev-parse', `${sha}^{tree}`]); },
     async precheck(input) { return precheck(workspace, input); },
@@ -1343,7 +1354,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
       bringUp: ({ pr, headSha }) => trainBringUp({ env, fetchImpl, pr, head: headSha, now: clock }),
       // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）。
       status: github, mechanical, mechanicalOn: createMechanicalOn({ config: mechanical, git: mechanicalGit(workspace, env.GITHUB_TOKEN),
-        actions, unzip: readFlakyZip, landing, log: line => console.log(line), clock }) });
+        actions, landing, log: line => console.log(line), clock }) });
   } catch (e) { beatError = e; }
   // PR-B：拍末报一次，送不出只记日志；之后照旧抛出本拍的错误或输出本拍结论。
   try {

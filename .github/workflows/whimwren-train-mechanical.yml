@@ -1,8 +1,9 @@
 # Trial computation for a train member sent back only over the plugin version number or generated files (Task 12758e2a,
-# ComponentVersioning v0.5 §2). Dispatched by the train tick; it only records "what would have been handled". It runs the
+# ComponentVersioning v0.5 §2). Dispatched by the train tick; in mode 'log' it only records "what would have been handled". It runs the
 # pull request's release scripts, so it has no secret and no write permission.
 name: whimwren-train-mechanical
-run-name: 'train-mechanical #${{ inputs.pr }} ${{ inputs.head }} ${{ inputs.previous }} ${{ inputs.trigger }}'
+# The train reads the run name back: 'train-mechanical-on ...' (a tree input, mode 'on') is acted on, the other one only recorded.
+run-name: "${{ inputs.tree && format('train-mechanical-on #{0} {1} {2} {3}', inputs.pr, inputs.head, inputs.tree, inputs.trigger) || format('train-mechanical #{0} {1} {2} {3}', inputs.pr, inputs.head, inputs.previous, inputs.trigger) }}"
 
 on:
   workflow_dispatch:
@@ -21,6 +22,10 @@ on:
         type: string
       trigger:
         required: true
+        type: string
+      # Mode 'on' only: previous^{tree}, by which the train finds this run again.
+      tree:
+        required: false
         type: string
 
 permissions:
@@ -92,6 +97,8 @@ jobs:
       - name: Fetch the commits
         env:
           GH_TOKEN: ${{ github.token }}
+          # node's fetch reads the runner's HTTPS_PROXY only with this.
+          NODE_USE_ENV_PROXY: '1'
         run: |
           set -euo pipefail
           [[ "$PR" =~ ^[0-9]+$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ && "$MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]
@@ -107,3 +114,8 @@ jobs:
           set -euo pipefail
           node scripts/ci/train-mechanical-candidate.mjs build --previous "$PREVIOUS_SHA" --head "$HEAD_SHA" --main "$MAIN_SHA" --trigger "$TRIGGER" --out "$RUNNER_TEMP/candidate.json"
           node scripts/ci/train-mechanical-candidate.mjs verify --previous "$PREVIOUS_SHA" --head "$HEAD_SHA" --main "$MAIN_SHA" --candidate "$RUNNER_TEMP/candidate.json" --pr "$PR" --out "$RUNNER_TEMP/outcome.json"
+      # Data for the train tick, which verifies it again with main's code before it acts on it (mode 'on'). It goes through
+      # this log: no artifact is stored.
+      - name: Print the candidate
+        if: inputs.tree != ''
+        run: node scripts/ci/train-mechanical-candidate.mjs emit --candidate "$RUNNER_TEMP/candidate.json"

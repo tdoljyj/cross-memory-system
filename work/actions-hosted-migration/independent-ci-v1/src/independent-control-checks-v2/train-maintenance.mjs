@@ -433,6 +433,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (!HASH.test(dueBatch.batchId ?? '') || !Number.isSafeInteger(dueBatch.member_count)
         || dueBatch.member_count < 1 || dueBatch.member_count > receiveMax || seenBatches.has(dueBatch.batchId)) continue;
       seenBatches.add(dueBatch.batchId);
+      if (!dueBatch.state || dueBatch.state === 'forming') await train.mechanical?.prepare?.();
       let batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (await waitLease(batch)) batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
@@ -566,6 +567,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     if (holding.length && earliestReady !== null && clock() - earliestReady < BOARDING_HOLD_MS)
       return await waiting('QUEUE_BOARDING', { prs: holding });
     if ((await github.readBranchHead('main')).sha !== mainSha) return await waiting('MAIN_MOVED');
+    await train.mechanical?.prepare?.();
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
     // B 项：有未结批在手、到期点就在 90 秒内：原地等到点，重读待办，接手到期的批（同一次调用）。
     if (batch?.error_code === 'ci_head_lease_held' && await waitLease(batch)) {
@@ -760,7 +762,12 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
   if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false, code: 'PULL_NOT_ELIGIBLE' };
   // Mechanical mode 'on' only (train.mechanical, train-mechanical-on.mjs): a conflict the train can finish itself goes on to
   // composition; anything else is returned here as before.
-  if (pull.mergeable === false && !await train.mechanical?.admits({ member, mainSha: baseSha })) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+  if (pull.mergeable === false) {
+    const admitted = await train.mechanical?.admits({ member, mainSha: baseSha });
+    // Not read this time (network, 429, 5xx): the member waits, it is not returned.
+    if (admitted === 'unknown') return { ready: false, code: 'MECHANICAL_UNREADABLE' };
+    if (!admitted) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+  }
   const decision = await train.verifyMember?.({ member, pull, baseSha });
   return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha,
     ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}), ...(readyAt ? { readyAt } : {}) }
@@ -1221,7 +1228,9 @@ async function formSharedChain({ batch, members, testMergeSha, github, landing, 
     const previous = shas.at(-1) ?? batch.baseSha;
     // Mechanical mode 'on': a conflict, or a plugin number the previous step already has, may be finished by a verified step
     // commit with the same two parents. A refusal leaves what the train does without it.
-    const step = mechanical && (conflict || await mechanical.collides({ previous, head: member.headSha }))
+    const collides = conflict || (mechanical ? await mechanical.collides({ previous, head: member.headSha }) : false);
+    if (collides === 'unknown') return { pending: true };
+    const step = mechanical && collides
       ? await mechanical.step({ ...batchHandle(batch), main: batch.baseSha, member, previous,
         tip: conflict ? previous : merged.sha, trigger: conflict ? 'conflict' : 'version_collision' })
       : null;

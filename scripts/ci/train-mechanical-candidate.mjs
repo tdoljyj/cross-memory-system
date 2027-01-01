@@ -10,7 +10,7 @@ import path from 'node:path';
 import { POLICY, parseMechanicalPolicy, isMechanicalPath, isMarkerPath, markerPatterns, markerOnlyDiff }
   from './component-version-integration-policy.mjs';
 import { POLICY_PATH as ADMISSION, loadPolicy, layerOf } from './merge-admission-policy.mjs';
-import { mechanicalNotice } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
+import { encodeCandidateLog, mechanicalNotice } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
 
 const MANIFEST = 'config/whimwren-components.json';
 const SHA = /^[0-9a-f]{40}$/;
@@ -382,7 +382,7 @@ if (import.meta.main) {
   const arg = name => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
   const root = arg('root') ?? '.', input = { previous: arg('previous'), head: arg('head'), main: arg('main'), ...(arg('python') ? { python: arg('python') } : {}),
     ...(arg('trigger') ? { trigger: arg('trigger') } : {}) };
-  if (!input.main) usage();
+  if (!input.main && mode !== 'emit') usage();
   let out;
   if (mode === 'build') out = buildCandidate(root, input);
   else if (mode === 'verify') {
@@ -392,6 +392,9 @@ if (import.meta.main) {
     } catch { /* unreadable is refused below */ }
     out = candidate?.ok ? verifyCandidate(root, { ...input, entries: candidate.entries })
       : { ok: false, reason: String(candidate?.reason ?? 'result_invalid'), files: [] };
+  } else if (mode === 'emit') {
+    process.stdout.write(encodeCandidateLog(fs.readFileSync(arg('candidate'), 'utf8')));
+    process.exit(0);
   } else usage();
   if (mode === 'verify' && arg('pr')) console.log(mechanicalNotice({ pr: Number(arg('pr')), headSha: input.head, previousSha: input.previous, outcome: out }));
   if (arg('out')) fs.writeFileSync(arg('out'), JSON.stringify(out));

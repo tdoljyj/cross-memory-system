@@ -678,7 +678,7 @@ test('撞车退回：开关关、没配置、次数到上限都不派', async t 
 });
 
 // 打开档（on）：组批里的冲突与撞号交给 train.mechanical（真实现见 train-mechanical-on.mjs）；这里只换掉端口，看列车怎么接。
-async function onBeat({ mechanical = { mode: 'on', maxAttemptsPerPr: 3 }, answer, collides = false, unmergeable = true }) {
+async function onBeat({ mechanical = { mode: 'on', maxAttemptsPerPr: 3 }, answer, collides = false, unmergeable = true, admits = true }) {
   const [a, b] = MEMBERS;
   const w = world({ app: EXECUTOR, members: [a, b], fresh: true });
   if (unmergeable) {
@@ -691,7 +691,8 @@ async function onBeat({ mechanical = { mode: 'on', maxAttemptsPerPr: 3 }, answer
     return merge(input);
   } };
   const mechanicalOn = {
-    async admits() { calls.push('admits'); return true; },
+    async prepare() { calls.push('prepare'); },
+    async admits() { calls.push('admits'); return admits; },
     async collides() { calls.push('collides'); return collides; },
     async step(input) {
       steps.push(input);
@@ -743,6 +744,15 @@ test('打开档：能合并但版本号撞号的成员走同一步骤，处理�
   assert.notEqual(steps[0].tip, steps[0].previous, '临时分支已经合上，步骤提交要替掉那个合并');
   assert.deepEqual(w.effects.returned, []);
   assert.equal(w.effects.staging.length, 1);
+});
+
+test('打开档：读不到（网络、429、5xx）时成员留着，不退回', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const unread = await onBeat({ answer: 'ready', admits: 'unknown' });
+  assert.deepEqual([unread.w.effects.returned, unread.steps], [[], []]);
+  const collision = await onBeat({ answer: 'ready', collides: 'unknown', unmergeable: false });
+  assert.deepEqual([collision.w.effects.returned, collision.w.effects.staging, collision.steps], [[], [], []]);
+  assert.ok(collision.calls.indexOf('prepare') >= 0 && collision.calls.indexOf('prepare') < collision.calls.indexOf('collides'));
 });
 
 test('log 档和关：打开档端口一次都不碰，行为同没有它', async t => {

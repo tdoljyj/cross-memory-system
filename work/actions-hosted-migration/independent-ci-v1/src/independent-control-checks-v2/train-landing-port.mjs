@@ -224,10 +224,16 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       const ref = tmpRef(batchId, generation);
       if (![tipOid, previous, head, baseTree, tree].every(oid) || typeof message !== 'string' || message.length > 1000
         || !Array.isArray(files)) fail('LANDING_REF_REFUSED');
-      const bearer = await credential();
+      // `transient`: nothing about the pull request (no token, no answer, 429, 5xx); the caller waits instead of returning it.
+      const later = error => { throw Object.assign(error, { transient: true }); };
+      const bearer = await credential().catch(later);
       const create = async (route, body) => {
         const r = await send(`${root}/git/${route}`, 'POST', bearer, body);
-        if (r.status !== 201 || !oid(r.body?.sha)) fail(`LANDING_STEP_UNCONFIRMED:${route}`);
+        if (r.status !== 201 || !oid(r.body?.sha)) {
+          const error = Object.assign(new Error(`LANDING_STEP_UNCONFIRMED:${route}`), { code: `LANDING_STEP_UNCONFIRMED:${route}` });
+          if (r.status === null || r.status === 429 || r.status >= 500) later(error);
+          throw error;
+        }
         return r.body;
       };
       const entries = [];
@@ -245,7 +251,7 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       if (commit.tree?.sha !== tree || commit.parents?.length !== 2 || commit.parents[0]?.sha !== previous || commit.parents[1]?.sha !== head)
         fail('LANDING_STEP_UNCONFIRMED:commits');
       const moved = await atomic(effectId, [update(ref, tipOid, commit.sha, true)]);
-      if (moved.acknowledged !== true) fail('LANDING_STEP_UNCONFIRMED:ref');
+      if (moved.acknowledged !== true) later(Object.assign(new Error('LANDING_STEP_UNCONFIRMED:ref'), { code: 'LANDING_STEP_UNCONFIRMED:ref' }));
       return commit.sha;
     },
     // -> { status, sha, notSent }: 200 with the new tip; 422 not a fast-forward (or refused by a rule); anything else as GitHub said.

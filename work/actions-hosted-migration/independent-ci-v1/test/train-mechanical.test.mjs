@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseMechanicalTrainConfig, planMechanical, mechanicalNotice, MECHANICAL_CONFIG,
-  MECHANICAL_WORKFLOW, mechanicalCandidates, mechanicalDispatches, mechanicalRunName }
+  MECHANICAL_WORKFLOW, mechanicalCandidates, mechanicalDispatches, mechanicalRunName, mechanicalOnRunName }
   from '../src/independent-control-checks-v2/train-mechanical.mjs';
 
 const root = new URL('../../../../', import.meta.url);
@@ -70,7 +70,11 @@ test('the trial workflow runs pull request scripts with no secret and no write p
   const trial = text.slice(text.search(/^  trial:$/m));   // the job that runs pull request scripts; the gate runs main only
   assert.match(trial, /persist-credentials: false/);
   assert.match(trial, /if: needs\.admission-gate\.outputs\.admitted == 'true' && \(github\.ref == 'refs\/heads\/main'\)/);
-  const name = /^run-name: '(.*)'$/m.exec(text)[1].replace(/\$\{\{ inputs\.(\w+) \}\}/g, (_, key) => key);
-  assert.equal(name, mechanicalRunName({ pr: 'pr', head: 'head', previous: 'previous', trigger: 'trigger' }));
+  // One expression, two shapes: with a tree input (mode 'on') and without (only recorded).
+  const [, ...shapes] = /^run-name: "\$\{\{ inputs\.tree && format\('([^']*)', ([^)]*)\) \|\| format\('([^']*)', ([^)]*)\) \}\}"$/m.exec(text);
+  const filled = (shape, args) => shape.replace(/\{(\d)\}/g, (_, i) => args.split(', ')[i].replace('inputs.', ''));
+  const input = { pr: 'pr', head: 'head', previous: 'previous', tree: 'tree', trigger: 'trigger' };
+  assert.equal(filled(shapes[0], shapes[1]), mechanicalOnRunName(input));
+  assert.equal(filled(shapes[2], shapes[3]), mechanicalRunName(input));
   assert.equal(trial.match(/github\.token/g).length, 1, 'the token is in the fetch step only');
 });

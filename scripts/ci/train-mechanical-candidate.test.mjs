@@ -1,6 +1,7 @@
 // The candidate tree the merge train builds for a number collision (ComponentVersioning v0.5 §2), on a small repository.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,9 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCandidate, verifyCandidate, needsNumber, compareVersions } from './train-mechanical-candidate.mjs';
 import { mechanicalGit } from './whimwren-train-hosted.mjs';
-import { createMechanicalOn, MECHANICAL_ARTIFACT, MECHANICAL_RUN_TIMEOUT_MS }
+import { createMechanicalOn, MECHANICAL_JOB, MECHANICAL_RUN_TIMEOUT_MS, transientError }
   from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical-on.mjs';
-import { mechanicalOnRunName } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
+import { decodeCandidateLog, encodeCandidateLog, mechanicalOnRunName } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
 
 const MANIFEST = 'config/whimwren-components.json';
 const PLUGIN_JSON = 'plugin/.claude-plugin/plugin.json';
@@ -290,8 +291,8 @@ function onTrain(repo, { config = ON, tamper = out => out } = {}) {
   let now = NOW;
   const actions = {
     async getJson(route) {
-      const artifacts = /\/actions\/runs\/(\d+)\/artifacts/.exec(route);
-      if (artifacts) return { artifacts: [{ id: Number(artifacts[1]), name: MECHANICAL_ARTIFACT, expired: false }] };
+      const jobs = /\/actions\/runs\/(\d+)\/jobs/.exec(route);
+      if (jobs) return { jobs: [{ id: 1, name: 'admission-gate' }, { id: Number(jobs[1]) * 10, name: MECHANICAL_JOB }] };
       return { workflow_runs: [...runs] };
     },
     async post(route, { inputs }) {
@@ -300,7 +301,12 @@ function onTrain(repo, { config = ON, tamper = out => out } = {}) {
         display_title: mechanicalOnRunName({ pr: Number(inputs.pr), head: inputs.head, tree: inputs.tree, trigger: inputs.trigger }) });
       return { status: 204 };
     },
-    async download(route) { return Buffer.from(outputs.get(Number(/artifacts\/(\d+)\//.exec(route)[1]))); },
+    // The job log as GitHub serves it: every line behind a timestamp, the release command's own output before the candidate.
+    async download(route) {
+      const text = outputs.get(Number(/jobs\/(\d+)\/logs/.exec(route)[1]) / 10);
+      return Buffer.from(['release output', ...encodeCandidateLog(text).trimEnd().split('\n'), 'done']
+        .map(line => `2027-01-01T00:00:00.0000000Z ${line}`).join('\r\n'));
+    },
   };
   const landing = {
     // As GitHub's trees API: base tree plus entries must arrive at the verified tree.
@@ -317,10 +323,10 @@ function onTrain(repo, { config = ON, tamper = out => out } = {}) {
       return sha;
     },
   };
-  const port = createMechanicalOn({ config, git: mechanicalGit(repo.root, 'unused'), actions, unzip: buf => [buf.toString()],
+  const port = createMechanicalOn({ config, git: mechanicalGit(repo.root, 'unused'), actions,
     landing, log: line => lines.push(line), clock: () => now });
   return {
-    port, runs, dispatches, commits, lines,
+    port, runs, dispatches, commits, lines, actions, landing,
     wait(ms) { now += ms; },
     // The dispatched workflow: build from the inputs alone, then upload.
     finish(conclusion = 'success') {
@@ -396,18 +402,91 @@ test('on: a real code conflict among generated ones is refused before anything i
   assert.deepEqual([train.dispatches.length, train.commits.length], [0, 0]);
 });
 
-test('on: a failing release command, a failing run and a run that hangs return the pull request', async t => {
+test('on: a failing release command or a run that hangs returns the pull request', async t => {
   const repo = repository(t);
   const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2', { 'plugin/body.txt': 'BREAK\n' });
   const train = onTrain(repo), input = stepInput(repo, { head, previous: main, main });
   assert.deepEqual(await settle(train, input), { state: 'refused', reason: 'release_command_failed' });
-  train.runs[0].conclusion = 'failure';
-  assert.deepEqual(await train.port.step(input), { state: 'refused', reason: 'run_failed' });
   Object.assign(train.runs[0], { status: 'in_progress', conclusion: null });
   assert.deepEqual(await train.port.step(input), { state: 'pending' });
   train.wait(MECHANICAL_RUN_TIMEOUT_MS + 1);
   assert.deepEqual(await train.port.step(input), { state: 'refused', reason: 'run_timeout' });
   assert.deepEqual([train.dispatches.length, train.commits.length], [1, 0]);
+});
+
+test('on: a run that fails without a result is dispatched again, up to the limit', async t => {
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2');
+  const first = onTrain(repo), input = stepInput(repo, { head, previous: main, main });
+  await first.port.step(input);
+  for (let n = 1; n < 3; n++) {
+    first.finish('failure');
+    const next = onTrain({ ...repo, git: () => '' });
+    next.runs.push(...first.runs);
+    assert.deepEqual(await next.port.step(input), { state: 'pending' });
+    assert.equal(next.dispatches.length, 1);
+    first.runs.splice(0, first.runs.length, ...next.runs);
+  }
+  first.runs[0].status = 'completed'; first.runs[0].conclusion = 'failure';
+  const last = onTrain({ ...repo, git: () => '' });
+  last.runs.push(...first.runs.map((r, i) => ({ ...r, id: i + 1 })));
+  assert.deepEqual(await last.port.step(input), { state: 'refused', reason: 'attempt_limit' });
+});
+
+test('on: network, 429 and 5xx answers leave the pull request in the batch; the next tick finishes it', async t => {
+  const http = status => Object.assign(new Error(`actions_github_${status}`), { status });
+  for (const error of [http(502), http(429), new TypeError('fetch failed'), Object.assign(new Error('x'), { name: 'TimeoutError' }),
+    Object.assign(new Error('x'), { cause: { code: 'ECONNRESET' } }), Object.assign(new Error('x'), { status: 403, rateLimited: true })])
+    assert.equal(transientError(error), true, error.message);
+  for (const error of [http(404), http(403), new Error('mechanical_result_missing')]) assert.equal(transientError(error), false);
+  const repo = repository(t);
+  const main = repo.pr('one', '1.0.2'), head = repo.pr('two', '1.0.2');
+  const train = onTrain(repo), input = stepInput(repo, { head, previous: main, main });
+  const { getJson, post, download } = train.actions, { commitBatchStep } = train.landing;
+  train.actions.getJson = async () => { throw http(502); };
+  assert.equal((await train.port.step(input)).state, 'pending');
+  train.actions.getJson = getJson;
+  train.actions.post = async () => ({ status: 503 });
+  assert.equal((await train.port.step(input)).state, 'pending');
+  assert.equal((await train.port.step(input)).state, 'pending', 'an unanswered dispatch is not sent twice by this tick');
+  train.actions.post = post;
+  const tick = onTrain({ ...repo, git: () => '' });
+  await tick.port.step(input);
+  tick.finish();
+  tick.actions.download = async () => { throw http(500); };
+  assert.equal((await tick.port.step(input)).state, 'pending');
+  tick.actions.download = download.bind(null);
+  tick.actions.download = async () => Buffer.from(encodeCandidateLog(JSON.stringify(buildCandidate(repo.root,
+    { previous: main, head, main, trigger: 'conflict', python: node }))));
+  tick.landing.commitBatchStep = async () => { throw Object.assign(new Error('LANDING_STEP_UNCONFIRMED:trees'), { transient: true }); };
+  assert.equal((await tick.port.step(input)).state, 'pending');
+  tick.landing.commitBatchStep = commitBatchStep;
+  assert.equal((await tick.port.step(input)).state, 'ready');
+});
+
+test('on: a fetch that fails is not a refusal of the pull request', async t => {
+  const repo = repository(t);
+  const head = repo.pr('two', '1.0.2'), gone = 'f'.repeat(40);
+  const train = onTrain(repo);
+  assert.equal(await train.port.admits({ member: { pr: 7, headSha: head }, mainSha: gone }), 'unknown');
+  assert.equal(await train.port.collides({ previous: gone, head }), 'unknown');
+  assert.equal((await train.port.step(stepInput(repo, { head, previous: gone, main: gone }))).state, 'pending');
+  assert.equal(train.dispatches.length, 0);
+  await train.port.prepare();
+});
+
+test('on: the candidate in a job log — the last complete set wins, a cut log has none', () => {
+  const big = JSON.stringify({ entries: randomBytes(20000).toString('base64') });
+  const lines = encodeCandidateLog(big).trimEnd().split('\n');
+  assert.ok(lines.length > 1);
+  assert.equal(decodeCandidateLog([...encodeCandidateLog('forged').split('\n'), ...lines].join('\n')), big);
+  assert.equal(decodeCandidateLog(lines.slice(1).join('\n')), null);
+  assert.equal(decodeCandidateLog(lines.slice(0, -1).join('\n')), null);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'train-mech-emit-')), 'candidate.json');
+  fs.writeFileSync(file, big);
+  const script = path.join(REAL, 'scripts/ci/train-mechanical-candidate.mjs');
+  assert.equal(decodeCandidateLog(execFileSync(process.execPath, [script, 'emit', '--candidate', file]).toString()), big);
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
 
 test('on: a protected file written by the run is refused and nothing is committed', async t => {
