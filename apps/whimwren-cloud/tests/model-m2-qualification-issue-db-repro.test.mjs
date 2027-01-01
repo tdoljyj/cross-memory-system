@@ -45,7 +45,7 @@ const issuerInput = {
   receipt_record_id: '24a2fd0f-9a3a-42af-bf4c-8e7088a568d5',
 };
 
-test('M2 qualification issue: issuer commits with the M2 normalizer templates', { timeout: 600000 }, async () => {
+test('M2 qualification issue: issuer commits with the M2 normalizer templates', async () => {
   // Hold the complete migration byte set, exactly like the bootstrap test.
   const directory = path.join(appRoot, 'supabase/migrations');
   const names = (await fs.readdir(directory)).filter(n => n.endsWith('.sql')).sort();
