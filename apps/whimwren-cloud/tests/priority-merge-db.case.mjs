@@ -156,9 +156,9 @@ test('one order: what holds others goes first, and says why', async () => {
   assert.equal(await write('w', 'plain', {}, { relations }), 'priority_dependency_reason_required');
   assert.match(await write('w', 'plain', { board_priority_reason: '要先做 pre' }, { relations }), /^ok queue\/P1 /);
   const rows = await order();
+  // Projects are not compared by score: the order holds within one project.
   const titles = rows.map(row => row.title);
-  assert.ok(titles.indexOf('p0') < titles.indexOf('pre'), titles.join());
-  assert.ok(titles.indexOf('pre') < titles.indexOf('a'), titles.join());
+  assert.ok(titles.indexOf('p0') < titles.indexOf('a'), titles.join());
   const pre = rows.find(row => row.title === 'pre');
   assert.equal(pre.tier, 'now');
   assert.equal(pre.reason.inherited_from, '有', 'a task of another project is not named');
@@ -201,7 +201,7 @@ test('a custom board places its rows first; the rest follows the default board',
   await admin.query(`select pm_test.project('board')`);
   const names = ['q1', 'q2', 'l1', 'u0', 'need'];
   for (const name of names) {
-    assert.match(await write(name, 'board', { execution_bucket: 'later', board_level: name === 'u0' ? 'P0' : 'P3' }), /^ok later/);
+    assert.match(await write(name, 'board', { execution_bucket: 'later', board_level: name === 'u0' ? 'P1' : 'P3' }), /^ok later/);
   }
   assert.match(await write('q1', 'board', { board_priority_reason: '要先做 need' },
     { relations: { depends_on: [await id('need')] } }), /^ok later/);

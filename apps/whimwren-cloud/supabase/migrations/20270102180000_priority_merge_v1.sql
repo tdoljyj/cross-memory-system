@@ -387,8 +387,9 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
     select o.*,b.source,b.tier as best_tier,b.score,b.manual,coalesce(h.n,0) as holds_n,l.focus as lifted_focus,
       (p.id is not null) as focused,
       (o.segment=2 and o.state='todo' and o.kind in ('fix_pr','close_out')) is true as close_out,
-      case o.state when 'waiting_owner' then 2 when 'waiting_dependency' then 3 when 'paused' then 4
-        when 'completed' then 5 else 1 end as state_group
+      -- A hand-placed Task stays in its row whatever its state.
+      case when o.completed then 5 when o.segment<>2 then 1 when o.state='waiting_owner' then 2
+        when o.state='waiting_dependency' then 3 when o.state='paused' then 4 else 1 end as state_group
     from scored o join best b on b.id=o.id left join held_count h on h.needs=o.id
     left join lifted l on l.id=o.id left join pin p on p.id=o.id
   ), project_order as (
@@ -412,6 +413,7 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
     union all
     -- A prerequisite is dispatched where the Task it blocks stands; the board rows do not move.
     select d.id,b.position,b.id from doable d join holds h on h.needs=d.id join ranked b on b.id=h.dependent
+      and b.project_id is not distinct from d.project_id
     where d.auto and b.state='waiting_dependency' and b.held is null and (b.auto or b.focused)
   ), pulled as (
     select distinct on (p.id) p.id,p.at,p.waiting from pulls p order by p.id,p.at,p.waiting nulls first
