@@ -1,0 +1,34 @@
+{
+  "schema": "whimwren.agent-contract-key-sent-once-successor/1",
+  "source_version": 88,
+  "target_version": 89,
+  "source_document_normalized_sha256": "732b0f51d8d3f29d73799393d117087bcaed56383ff8f2f161d0766fc203779e",
+  "target_document_normalized_sha256": "ed893bbbd8cbeb44b3f4ce48518f858fc07bfa9c542554c3f690332cd44155f7",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 88",
+      "after": "Contract version: 89"
+    },
+    {
+      "id": "lost-claim-answer",
+      "before": "If the claim or takeover answer itself is lost, send that call once more unchanged: with a key in the answer, confirm it; with `confirmed: false` and no key, the key never reached you and this claim failed, so release it (`abandoned`) and claim again with a new `idempotency_key`, or, when the release asks for a key, wait until `confirm_by` and then do so.",
+      "after": "If the claim or takeover answer itself is lost, send that call once more unchanged, in case it never reached the service: an answer with a key is your claim, so confirm it. A claim that already exists is never sent its key again; its answer says `key_status: not_repeated`. At `confirmed: false` that claim failed, so release it (`abandoned`) and claim again with a new `idempotency_key`, or, when the release asks for a key, wait until `confirm_by` and then do so; without a `confirmed` field, follow \"Lost key\" below."
+    },
+    {
+      "id": "handover-repeat",
+      "before": "A completed receiving operation can recover an uncertain answer only with its original private capability; recovery rotates the key, unless it answers `key_status: not_repeated`: then no key is sent again, so use the one you confirmed. A public id or another Binding cannot recover it.",
+      "after": "Repeating a completed receiving operation with its original private capability answers the claim's state only (`key_status: not_repeated`): no key is sent again, so use the one in your context or compaction summary. A public id or another Binding cannot repeat it."
+    },
+    {
+      "id": "lost-key",
+      "before": "Lost key: first look at the claim. If its view has no `confirmed` field, it is not `lease_key_required` and you still have its original claim or takeover call, send that call once more unchanged: the answer has a new key and the claim id stays. In every other case a key you confirmed is never reissued. If the claim is not",
+      "after": "Lost key: a key is never reissued, and no replay returns it. First look at the claim. If the claim is not"
+    },
+    {
+      "id": "unconfirmed-flag",
+      "before": "A claim view without a `confirmed` field needs no confirmation to work, but confirm it anyway: a key left unconfirmed there shows `key_unconfirmed`, an early sign that it was lost.",
+      "after": "A claim view without a `confirmed` field needs no confirmation to work, but confirm it anyway: that records in `key_ack_at` that the key reached you."
+    }
+  ]
+}

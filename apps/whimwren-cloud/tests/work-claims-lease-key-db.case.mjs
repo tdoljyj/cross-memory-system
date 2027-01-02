@@ -118,13 +118,11 @@ test('work claims: a private lease key lets another Binding of the same user ren
     assert.equal('lease_key' in first.claim, false);
     assert.equal('lease_key_hash' in first.claim, false);
 
-    // A replay by the holder returns a fresh key; the earlier one stops working.
-    const replay = issued(committed(await claim(task, 'claude', { idempotency_key: idem })));
-    assert.equal(replay.replayed, true);
-    assert.notEqual(replay.lease_key, first.lease_key);
-    assert.equal(await storedHash(first.claim.claim_id), sha256(replay.lease_key));
+    // A replay by the holder answers the state only: the key was given once and stays the same.
+    const replay = committed(await claim(task, 'claude', { idempotency_key: idem }));
+    assert.deepEqual([replay.replayed, replay.key_status, 'lease_key' in replay], [true, 'not_repeated', false]);
+    assert.equal(await storedHash(first.claim.claim_id), sha256(first.lease_key));
     let held = replay.claim;
-    rejected(await renew('codex', held, { lease_key: first.lease_key }), 'work_claim_not_holder');
 
     // Another Binding without the key, or with a wrong one: not the holder.
     rejected(await renew('codex', held), 'work_claim_not_holder');
@@ -132,18 +130,18 @@ test('work claims: a private lease key lets another Binding of the same user ren
     rejected(await release('codex', held), 'work_claim_not_holder');
     // The holder with a wrong key is refused; with the right key or none it renews as before.
     rejected(await renew('claude', held, { lease_key: `clued_lk_${hash()}` }), 'work_claim_lease_key_invalid');
-    rejected(await release('claude', held, { lease_key: first.lease_key }), 'work_claim_lease_key_invalid');
-    const own = committed(await renew('claude', held, { lease_key: replay.lease_key }));
+    rejected(await release('claude', held, { lease_key: `clued_lk_${hash()}` }), 'work_claim_lease_key_invalid');
+    const own = committed(await renew('claude', held, { lease_key: first.lease_key }));
     assert.equal(own.transferred, undefined);
     held = committed(await renew('claude', own.claim)).claim;
     assert.equal(held.holder_binding_id, bindingIds.claude);
 
     // A Binding of another user never reaches the claim, key or not.
-    rejected(await renew('stranger', held, { lease_key: replay.lease_key }), 'work_claim_not_found');
+    rejected(await renew('stranger', held, { lease_key: first.lease_key }), 'work_claim_not_found');
 
     // --- Transfer: another Binding with the key renews and becomes the holder. ---
     const sessionBefore = held.holder_session_ref;
-    const moved = committed(await renew('codex', held, { lease_key: replay.lease_key, holder_session_ref: 'session-new' }));
+    const moved = committed(await renew('codex', held, { lease_key: first.lease_key, holder_session_ref: 'session-new' }));
     assert.equal(moved.transferred, true);
     assert.deepEqual([moved.claim.claim_id, moved.claim.fence, moved.claim.lease_version,
       moved.claim.holder_binding_id, moved.claim.holder_session_ref],
@@ -155,13 +153,13 @@ test('work claims: a private lease key lets another Binding of the same user ren
       renewReceipt.metadata.transferred_from_binding], [bindingIds.codex, true, bindingIds.claude]);
     // The transfer returns a new key; the presented one works once.
     issued(moved);
-    assert.notEqual(moved.lease_key, replay.lease_key);
+    assert.notEqual(moved.lease_key, first.lease_key);
     assert.equal(await storedHash(held.claim_id), sha256(moved.lease_key));
     held = moved.claim;
     // The new holder renews without the key; the old Binding no longer can, nor with the spent key.
     held = committed(await renew('codex', held)).claim;
     rejected(await renew('claude', held), 'work_claim_not_holder');
-    rejected(await renew('claude', held, { lease_key: replay.lease_key }), 'work_claim_not_holder');
+    rejected(await renew('claude', held, { lease_key: first.lease_key }), 'work_claim_not_holder');
     // A replay of the claim by the Binding that issued it does not start a new claim.
     const spent = rejected(await claim(task, 'claude', { idempotency_key: idem }), 'work_claim_idempotency_spent');
     assert.deepEqual([spent.transferred, spent.claim.claim_id], [true, held.claim_id]);
