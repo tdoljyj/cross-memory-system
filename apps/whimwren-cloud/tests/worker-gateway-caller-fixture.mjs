@@ -71,6 +71,8 @@ SCOPE_MIGRATIONS.push('20261231230000_independent_review_gate_v1.sql');
 SCOPE_MIGRATIONS.push('20270102140000_task_occupancy_follows_claim_end_v1.sql');
 // The hooks review replaces the function and patches the read the project hooks step leaves.
 SCOPE_MIGRATIONS.push('20270102170000_project_hooks_review_v1.sql');
+// The one priority order patches the Task reads and writes those steps leave, so it follows them all.
+SCOPE_MIGRATIONS.push('20270102180000_priority_merge_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
