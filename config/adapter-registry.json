@@ -1,7 +1,7 @@
 {
   "approvals": [],
   "canonical_plugin_name": "whimwren",
-  "canonical_record_ref": null,
+  "canonical_record_ref": "whimwren_private.adapter_registry_core_v1 + adapter_registry_host_v1 + adapter_registry_semantic_v1 (migration 20270102190000_adapter_claim_check_v1)",
   "config_key_allowlist": [
     "host_kind",
     "adapter_path",
@@ -14,15 +14,15 @@
   "cores": [
     {
       "bootstrap": {
-        "approved_at": null,
-        "approved_by": null,
+        "approved_at": "2027-01-02T00:00:00+08:00",
+        "approved_by": "owner",
         "coupling_debt": [
           "integrations/claude-code/whimwren/hooks/whimwren_rules.py: rule capture/screening semantics still run in the Claude Code plugin instead of the shared-library core",
           "integrations/claude-code/whimwren/hooks/whimwren_capture_guard.py: stop-check semantics still host-coupled",
           "integrations/claude-code/whimwren/hooks/whimwren_work_claim_guard.py: write-set interception policy still host-coupled",
           "integrations/claude-code/whimwren/hooks/whimwren_client_report.py: client_report assembly still host-coupled"
         ],
-        "extraction_deadline": null
+        "extraction_deadline": "2027-01-16"
       },
       "core_id": "whimwren.core.server",
       "deployment": "server",
@@ -120,14 +120,14 @@
       ],
       "gaps": [
         {
-          "deadline": null,
-          "description": "First adapter: product semantics still live in the Claude Code plugin hooks; extract to whimwren.core.shared before a second adapter onboards, and add no new product semantics to the host-specific implementation meanwhile. Deadline is set by the Owner at bootstrap approval.",
+          "deadline": "2027-01-16",
+          "description": "First adapter: product semantics still live in the Claude Code plugin hooks; extract to whimwren.core.shared before a second adapter onboards, and add no new product semantics to the host-specific implementation meanwhile.",
           "exception_id": null,
           "kind": "core_extraction_debt",
           "task_ref": null
         },
         {
-          "deadline": null,
+          "deadline": "2027-01-16",
           "description": "Safety probes are registered from repository tests without a host version and cover only the normal-deny failure mode; re-probe against a named host version covering crash/timeout/malformed/disabled/unauthorized modes.",
           "exception_id": null,
           "kind": "probe_evidence_missing",
@@ -163,7 +163,7 @@
       ],
       "package_name": "whimwren",
       "plugin_name": "whimwren",
-      "registration_status": "pending_bootstrap_approval",
+      "registration_status": "registered",
       "safety_floor": {
         "auto_disable_possible": false,
         "known_gaps": [
@@ -214,14 +214,14 @@
       ],
       "gaps": [
         {
-          "deadline": null,
+          "deadline": "2027-01-16",
           "description": "The Codex package retains its technical name dev-6a9f92f8ec908191a9ef87838c60177f so it updates the personal installation; it does not yet publish under the canonical plugin name whimwren.",
           "exception_id": null,
           "kind": "plugin_name_mismatch",
           "task_ref": null
         },
         {
-          "deadline": null,
+          "deadline": "2027-01-16",
           "description": "Second-adapter onboarding waits for core extraction (or a time-boxed exception) and a host-capability probe; until then Codex stays capability_only at L1.",
           "exception_id": null,
           "kind": "other",
@@ -266,9 +266,9 @@
   "mirror": {
     "authoritative": false,
     "content_sha256": null,
-    "generated_from_registry_version": 0
+    "generated_from_registry_version": 2
   },
-  "registry_version": 1,
+  "registry_version": 2,
   "schema": "whimwren.adapter-registry/1",
   "semantic_ownership": [
     {
@@ -320,6 +320,6 @@
       "semantic_id": "client-report-assembly"
     }
   ],
-  "status": "pending_bootstrap_approval",
+  "status": "effective",
   "warn_observations": []
 }
