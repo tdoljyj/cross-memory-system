@@ -33,7 +33,7 @@
     {
       "id": "agent-contract",
       "kind": "contract",
-      "version": "90",
+      "version": "91",
       "description": "Whimwren Agent Contract, served at /whimwren-agent.md.",
       "root": "protocol/agent",
       "files": [
