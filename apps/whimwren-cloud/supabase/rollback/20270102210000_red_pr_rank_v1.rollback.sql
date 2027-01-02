@@ -1,4 +1,4 @@
--- Undoes 20270102200000_red_pr_rank_v1: the close-out order returns to
+-- Undoes 20270102210000_red_pr_rank_v1: the close-out order returns to
 -- tier, score, manual, holds, age, id.
 set local lock_timeout='5s';
 do $patch$
