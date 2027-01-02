@@ -1,7 +1,8 @@
--- Priority merge, step 1 segment 1 (plan v10; task 5d8b72fa). Installs dormant:
+-- Priority merge, step 1 segment 1 (plan v13; task 5d8b72fa). Installs dormant:
 -- while priority_merge_flag_v1.live is false every path behaves as before.
--- One order for every project (default and custom boards), who set each tier
--- and level, and the write rules of plan section 6. Segment 3 turns it on.
+-- The board decides the order: a custom board's hand-placed rows come first and
+-- everything else follows the default board. Also who set each tier and level,
+-- and the write rules of plan section 6. Segment 3 turns it on.
 
 set local lock_timeout='5s';
 
@@ -11,6 +12,25 @@ create table whimwren_private.priority_merge_flag_v1 (
   switched_at timestamptz
 );
 insert into whimwren_private.priority_merge_flag_v1 default values;
+
+-- What a custom board changes about the default one. Absent rows mean the
+-- defaults; only the Owner's web page writes these (segment 2).
+create table whimwren_private.project_board_rule_v1 (
+  project_id uuid primary key references public.whimwren_projects(id) on delete cascade,
+  ordering text not null default 'rows' check (ordering in ('rows','default')),
+  dispatch_unplaced boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+create table whimwren_private.project_board_column_v1 (
+  project_id uuid not null references public.whimwren_projects(id) on delete cascade,
+  section_key text not null,
+  kind text not null check (kind in ('text','tasks')),
+  dispatched boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (project_id,section_key)
+);
+alter table whimwren_private.project_board_rule_v1 enable row level security;
+alter table whimwren_private.project_board_column_v1 enable row level security;
 
 -- Who set each Task's tier and level. Agents have no way to write this table.
 create table whimwren_private.priority_source_v1 (
@@ -81,26 +101,9 @@ language sql stable set search_path to '' as $fn$
   select coalesce((select f.live from whimwren_private.priority_merge_flag_v1 f),false)
 $fn$;
 
-create function whimwren_private.priority_task_sections_v1(p_project uuid) returns boolean
-language sql stable set search_path to '' as $fn$
-  select exists(select 1 from whimwren_private.project_board_sections_v1 s
-    where s.project_id=p_project and s.section_key in ('queue','later','tool_backlog'))
-$fn$;
-
--- The one exception (plan 2.4): a custom board with task sections and no live switch.
-create function whimwren_private.priority_exception_v1(p_owner uuid, p_project uuid) returns boolean
-language sql stable set search_path to '' as $fn$
-  select whimwren_private.priority_merge_live_v1() and p_project is not null
-    and exists(select 1 from whimwren_private.project_boards_v1 b
-      where b.project_id=p_project and b.user_id=p_owner and b.view_kind='sections')
-    and whimwren_private.priority_task_sections_v1(p_project)
-    and not exists(select 1 from whimwren_private.task_board_policy_v1 s
-      where s.project_id=p_project and s.user_id=p_owner and s.live)
-$fn$;
-
 create function whimwren_private.priority_plan_v1(p_owner uuid, p_project uuid) returns boolean
 language sql stable set search_path to '' as $fn$
-  select whimwren_private.priority_merge_live_v1() and not whimwren_private.priority_exception_v1(p_owner,p_project)
+  select whimwren_private.priority_merge_live_v1()
 $fn$;
 
 create function whimwren_private.priority_task_plan_v1(p_owner uuid, p_task_project uuid) returns boolean
@@ -110,36 +113,33 @@ language sql stable set search_path to '' as $fn$
       where v.user_id=p_owner and v.source_project_id=p_task_project),p_task_project))
 $fn$;
 
--- A project that follows the plan stays on it when it imports a board with task sections.
-create function whimwren_private.priority_follow_import_v1() returns trigger
-language plpgsql security definer set search_path to '' as $fn$
-declare v_project uuid; v_owner uuid;
-begin
-  if not whimwren_private.priority_merge_live_v1() then return new; end if;
-  if tg_table_name='project_board_sections_v1' then
-    if new.section_key not in ('queue','later','tool_backlog') then return new; end if;
-    v_project:=new.project_id;
-    select b.user_id into v_owner from whimwren_private.project_boards_v1 b
-      where b.project_id=v_project and b.view_kind='sections';
-    if v_owner is null then return new; end if;
-  else
-    if new.view_kind<>'sections' then return new; end if;
-    if tg_op='UPDATE' then
-      if old.view_kind='sections' then return new; end if;
-    end if;
-    v_project:=new.project_id; v_owner:=new.user_id;
-    if not whimwren_private.priority_task_sections_v1(v_project) then return new; end if;
-  end if;
-  if whimwren_private.priority_exception_v1(v_owner,v_project) then return new; end if;
-  insert into whimwren_private.task_board_policy_v1(project_id,user_id,live,updated_at)
-    values(v_project,v_owner,true,pg_catalog.clock_timestamp())
-    on conflict (project_id) do update set live=true,updated_at=excluded.updated_at;
-  return new;
-end $fn$;
-create trigger priority_follow_import_v1 before insert on whimwren_private.project_board_sections_v1
-  for each row execute function whimwren_private.priority_follow_import_v1();
-create trigger priority_follow_import_v1 before insert or update on whimwren_private.project_boards_v1
-  for each row execute function whimwren_private.priority_follow_import_v1();
+-- The rows of the task columns of the custom boards, by the ids in their 编号 cell.
+create function whimwren_private.priority_rows_v1(p_owner uuid)
+returns table(project_id uuid, short_id text, section_key text, column_position integer, line_no bigint, item bigint, dispatched boolean)
+language sql stable set search_path to '' as $fn$
+  with columns as (
+    select s.project_id,s.section_key,s.position,s.body,coalesce(c.dispatched,s.section_key='queue') as dispatched
+    from whimwren_private.project_boards_v1 b
+    join whimwren_private.project_board_sections_v1 s on s.project_id=b.project_id
+    left join whimwren_private.project_board_column_v1 c on c.project_id=s.project_id and c.section_key=s.section_key
+    left join whimwren_private.project_board_rule_v1 r on r.project_id=b.project_id
+    where b.user_id=p_owner and b.view_kind='sections' and coalesce(r.ordering,'rows')='rows'
+      and coalesce(c.kind,case when s.section_key in ('queue','later','tool_backlog') then 'tasks' else 'text' end)='tasks'
+  ), lines as (
+    select c.project_id,c.section_key,c.position,c.dispatched,l.n,
+      string_to_array(replace(btrim(l.line),chr(92)||'|',' '),'|') as cell
+    from columns c cross join lateral unnest(string_to_array(c.body,E'\n')) with ordinality l(line,n)
+    where btrim(l.line) like '|%'
+  ), heads as (
+    select x.project_id,x.section_key,x.n,h.i from lines x cross join lateral unnest(x.cell) with ordinality h(v,i)
+    where btrim(h.v) in ('编号','任务号')
+  )
+  select x.project_id,m.short[1],x.section_key,x.position,x.n,m.k,x.dispatched
+  from lines x
+  cross join lateral (select h.i from heads h where h.project_id=x.project_id and h.section_key=x.section_key and h.n<x.n
+    order by h.n desc limit 1) h
+  cross join lateral regexp_matches(x.cell[h.i],'(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])','g') with ordinality m(short,k)
+$fn$;
 
 create function whimwren_private.priority_remaining_active_v1(p_owner uuid, p_task uuid) returns boolean
 language sql stable set search_path to '' as $fn$
@@ -313,7 +313,7 @@ $fn$;
 
 -- The one order (plan section 5). Every surface sorts by rank.
 create function whimwren_private.priority_order_v1(p_owner uuid, p_session text default null)
-returns table(id uuid, project_id uuid, rank bigint, state text, tier text, hold text, reason jsonb)
+returns table(id uuid, project_id uuid, rank bigint, state text, tier text, hold text, reason jsonb, dispatch_rank bigint)
 language sql security definer set search_path to '' set jit to 'off' as $fn$
   with recursive projects as materialized (
     -- Nothing is read while the switch is off.
@@ -339,8 +339,20 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
       case when not b.completed then coalesce(whimwren_private.mtpe_recommendation_hold(b.tf,b.title),
         nullif(whimwren_private.record_currentness_fence(p_owner,b.id,null::text[]),'CURRENT')) end as held
     from base b
+  ), hand as materialized (
+    -- The earliest row that names a Task places it.
+    select distinct on (o.id) o.id,r.section_key,r.column_position,r.line_no,r.item,r.dispatched
+    from whimwren_private.priority_rows_v1(p_owner) r
+    join own o on o.project_id=r.project_id and left(o.id::text,8)=r.short_id
+    order by o.id,r.column_position,r.line_no,r.item
   ), scored as materialized (
-    select o.*,least(100,o.level_points+o.manual_points) as own_score from own o
+    select o.*,least(100,o.level_points+o.manual_points) as own_score,
+      h.section_key as row_column,h.column_position,h.line_no,h.item,
+      -- 1 hand-placed and dispatched, 2 unplaced, 3 hand-placed and only listed.
+      case when h.id is null then 2 when h.dispatched then 1 else 3 end as segment,
+      coalesce(h.dispatched,u.dispatch_unplaced,true) as auto
+    from own o left join hand h on h.id=o.id
+    left join whimwren_private.project_board_rule_v1 u on u.project_id=o.project_id
   ), edges as materialized (
     select distinct o.id as dependent,d.id as needs from scored o
     cross join lateral jsonb_array_elements_text(o.deps) e(ref)
@@ -360,6 +372,7 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
       select o.id,o.id as source,o.own_tier as tier,o.own_score as score,o.priority as manual,0 as other from scored o
       union all
       select h.needs,d.id,d.own_tier,d.own_score,d.priority,1 from holds h join scored d on d.id=h.dependent
+        where d.segment=2
     ) x order by x.id,x.tier,x.score desc,x.manual desc,x.other,x.source
   ), pin as (
     select o.id,o.state from whimwren_private.mtpe_owner_focus f join scored o on o.id=f.record_id
@@ -372,17 +385,41 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
     select distinct on (q.id) q.id,q.focus from prerequisite q order by q.id,q.focus
   ), placed as (
     select o.*,b.source,b.tier as best_tier,b.score,b.manual,coalesce(h.n,0) as holds_n,l.focus as lifted_focus,
-      (p.id is not null) as focused,(o.state='todo' and o.kind in ('fix_pr','close_out')) is true as close_out,
+      (p.id is not null) as focused,
+      (o.segment=2 and o.state='todo' and o.kind in ('fix_pr','close_out')) is true as close_out,
       case o.state when 'waiting_owner' then 2 when 'waiting_dependency' then 3 when 'paused' then 4
         when 'completed' then 5 else 1 end as state_group
     from scored o join best b on b.id=o.id left join held_count h on h.needs=o.id
     left join lifted l on l.id=o.id left join pin p on p.id=o.id
+  ), project_order as (
+    -- Without a project named: the focused project, then custom boards, then by age, loose Tasks last.
+    select s.project_id,row_number() over (order by (s.project_id is null),
+      bool_or(exists(select 1 from pin p where p.id=s.id)) desc,
+      bool_or(exists(select 1 from whimwren_private.project_boards_v1 b
+        where b.project_id=s.project_id and b.view_kind='sections')) desc,
+      min(w.created_at),s.project_id) as n
+    from scored s left join public.whimwren_projects w on w.id=s.project_id group by s.project_id
   ), ranked as (
     select q.*,row_number() over (order by q.state_group,
       case when q.completed then coalesce(q.closed_at,q.updated_at) end desc nulls last,
-      (q.focused or q.lifted_focus is not null) desc,q.close_out desc,q.best_tier,q.score desc,q.manual desc,
-      (q.holds_n>0) desc,q.created_at,q.id) as position
-    from placed q
+      x.n,(q.focused or q.lifted_focus is not null) desc,q.segment,q.column_position,q.line_no,q.item,
+      q.close_out desc,q.best_tier,q.score desc,q.manual desc,(q.holds_n>0) desc,q.created_at,q.id) as position
+    from placed q join project_order x on x.project_id is not distinct from q.project_id
+  ), doable as (
+    select r.* from ranked r where r.state in ('todo','in_progress','merging') and r.held is null
+  ), pulls as (
+    select d.id,d.position as at,null::uuid as waiting from doable d where d.auto or d.focused
+    union all
+    -- A prerequisite is dispatched where the Task it blocks stands; the board rows do not move.
+    select d.id,b.position,b.id from doable d join holds h on h.needs=d.id join ranked b on b.id=h.dependent
+    where d.auto and b.state='waiting_dependency' and b.held is null and (b.auto or b.focused)
+  ), pulled as (
+    select distinct on (p.id) p.id,p.at,p.waiting from pulls p order by p.id,p.at,p.waiting nulls first
+  ), dispatch as (
+    select p.id,p.waiting,row_number() over (order by p.at,d.position) as n from pulled p join doable d on d.id=p.id
+  ), first_need as (
+    select distinct on (h.dependent) h.dependent,h.needs from holds h join dispatch d on d.id=h.needs
+    order by h.dependent,d.n
   )
   select r.id,r.project_id,r.position,r.state,case r.best_tier when 1 then 'now' else 'later' end,r.held,
     -- Why it sits here. A task of another project is named only as "有".
@@ -392,7 +429,12 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
         'waiting_reason',case when r.state='waiting_dependency' and r.blocked_by is null
           and jsonb_typeof(r.tf->'board_waiting') is distinct from 'object' and r.tf->>'execution_bucket'='blocked'
           then '原因待补' end,
-        'focus',nullif(r.focused,false),
+        'focus',nullif(r.focused,false),'column',r.row_column,
+        'not_dispatched',case when not r.auto then true end,
+        'do_first',case when r.state='waiting_dependency' and n.needs is not null then case when exists(select 1 from scored s
+          where s.id=n.needs and s.project_id is not distinct from r.project_id) then n.needs::text else '有' end end,
+        'pulled_for',case when d.waiting is not null then case when exists(select 1 from scored s
+          where s.id=d.waiting and s.project_id is not distinct from r.project_id) then d.waiting::text else '有' end end,
         'lifted_for_focus',case when r.lifted_focus is not null then case when exists(select 1 from scored s
           where s.id=r.lifted_focus and s.project_id is not distinct from r.project_id) then r.lifted_focus::text else '有' end end,
         'close_out',case when r.close_out then case r.kind when 'fix_pr' then 'open_pull_request' else 'merged_pull_request' end end,
@@ -402,8 +444,9 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
         'manual',nullif(r.priority,0),'manual_points',nullif(r.manual_points,0),
         'inherited_from',case when r.source<>r.id then case when exists(select 1 from scored s
           where s.id=r.source and s.project_id is not distinct from r.project_id) then r.source::text else '有' end end,
-        'holds',nullif(r.holds_n,0),'hold',r.held,'created_at',r.created_at,'id',r.id) end)
-  from ranked r
+        'holds',nullif(r.holds_n,0),'hold',r.held,'created_at',r.created_at,'id',r.id) end),
+    d.n
+  from ranked r left join dispatch d on d.id=r.id left join first_need n on n.dependent=r.id
 $fn$;
 
 -- The Owner's one-step undo of a tier, level, prerequisite or wait change.
@@ -566,8 +609,8 @@ language sql stable set search_path to '' as $function$
       case when p_scope ~ '^project:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then substr(p_scope,9)::uuid end) then
     coalesce((select array[o.id] from whimwren_private.priority_order_v1(p_user_id) o
       join public.whimwren_memories m on m.id=o.id and m.user_id=p_user_id
-      where m.canonical_scope=p_scope and o.state in ('todo','in_progress','merging') and o.tier='now' and o.hold is null
-      order by o.rank limit 1),'{}'::uuid[])
+      where m.canonical_scope=p_scope and o.dispatch_rank is not null
+      order by o.dispatch_rank limit 1),'{}'::uuid[])
   else
     (select coalesce(array_agg(m.id order by m.updated_at desc,m.id),'{}'::uuid[])
     from public.whimwren_memories m
@@ -633,10 +676,10 @@ $o$      select s.* into v_task from whimwren_private.board_states_v1(v_user,p_p
         where s.state='todo'
         order by $o$,
 $n$      select s.* into v_task from whimwren_private.board_states_v1(v_user,p_project,v_session) s
-        left join (select x.id,x.rank,x.hold from whimwren_private.priority_order_v1(v_user,v_session) x
+        left join (select x.id,x.hold,x.dispatch_rank from whimwren_private.priority_order_v1(v_user,v_session) x
           where whimwren_private.priority_plan_v1(v_user,p_project)) o on o.id=s.id
-        where s.state='todo' and o.hold is null
-        order by o.rank,$n$,1);
+        where s.state='todo' and (o.id is null or o.dispatch_rank is not null)
+        order by o.dispatch_rank,$n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.work_next_answer_v1(whimwren_private.task_occupancies_v1,text,text)'::regprocedure,
 $o$    'next_step',v_next);$o$,
 $n$    'next_step',v_next)
@@ -653,7 +696,7 @@ $n$if not whimwren_private.priority_merge_live_v1() and v_bucket in ('later',$n$
 select whimwren_private.priority_patch_v1('whimwren_private.mtpe_snapshot(uuid)'::regprocedure,
 $o$  with source_candidates as ($o$,
 $n$  with plan_order as materialized (
-    select o.id,o.rank,o.state from whimwren_private.priority_order_v1(p_user_id) o
+    select o.id,o.dispatch_rank as rank,o.state from whimwren_private.priority_order_v1(p_user_id) o
     where whimwren_private.priority_merge_live_v1()
   ), source_candidates as ($n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.mtpe_snapshot(uuid)'::regprocedure,
@@ -672,7 +715,7 @@ $n$order by plan_rank,algorithm_priority desc,source_record_version desc,record_
 select whimwren_private.priority_patch_v1('whimwren_private.mtpe_snapshot(uuid)'::regprocedure,
 $o$and effective_candidate_status='ACTIVE_READY' and recommendation_hold is null$o$,
 $n$and effective_candidate_status='ACTIVE_READY' and recommendation_hold is null
-      and coalesce(plan_state,'todo')='todo'$n$,1);
+      and coalesce(plan_state,'todo')='todo' and (plan_state is null or plan_rank is not null)$n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.mtpe_snapshot(uuid)'::regprocedure,
 $o$select * from owner_focus where recommendation_hold is null$o$,
 $n$select * from owner_focus where recommendation_hold is null
@@ -747,7 +790,7 @@ $n$  perform whimwren_private.priority_merge_apply_v1(p_user_id,p_binding_id,p_i
 select whimwren_private.priority_patch_v1('whimwren_private.project_board_write_v1(uuid,uuid,text,text,jsonb,jsonb)'::regprocedure,
 $o$if p_op='set_state' and p_input->>'state'='open' and whimwren_private.board_live_v1(p_user,p_project) then$o$,
 $n$if p_op='set_state' and p_input->>'state'='open' and whimwren_private.board_live_v1(p_user,p_project)
-    and (not whimwren_private.priority_merge_live_v1() or whimwren_private.priority_task_sections_v1(p_project)) then$n$,1);
+    and not whimwren_private.priority_merge_live_v1() then$n$,1);
 drop function whimwren_private.priority_patch_v1(regprocedure,text,text,integer);
 
 -- New functions are not callable by clients.
@@ -756,7 +799,7 @@ declare f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_catalog.pg_proc p
     where p.pronamespace in ('whimwren_private'::regnamespace,'public'::regnamespace)
-      and p.proname in ('priority_pr_merged_at_v1','priority_merge_live_v1','priority_task_sections_v1','priority_exception_v1','priority_plan_v1','priority_task_plan_v1','priority_follow_import_v1','priority_remaining_active_v1','priority_merge_write_v1','priority_guidance_v1','priority_order_v1','whimwren_priority_undo_v1','priority_enter_plan_v1','priority_merge_tasks_v1','priority_merge_preview_v1','priority_merge_apply_v1','priority_write_fields_v1','priority_fill_project_v1')
+      and p.proname in ('priority_pr_merged_at_v1','priority_merge_live_v1','priority_plan_v1','priority_task_plan_v1','priority_rows_v1','priority_remaining_active_v1','priority_merge_write_v1','priority_guidance_v1','priority_order_v1','whimwren_priority_undo_v1','priority_enter_plan_v1','priority_merge_tasks_v1','priority_merge_preview_v1','priority_merge_apply_v1','priority_write_fields_v1','priority_fill_project_v1')
   loop execute format('revoke all on function %s from public,anon,authenticated,service_role',f); end loop;
 end $acl$;
 grant execute on function public.whimwren_priority_undo_v1(jsonb) to authenticated;

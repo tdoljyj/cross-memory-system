@@ -1,4 +1,4 @@
--- Undoes 20270102170000_priority_merge_v1. Only while the merge is switched off.
+-- Undoes 20270102180000_priority_merge_v1. Only while the merge is switched off.
 set local lock_timeout='5s';
 do $guard$ begin
   if whimwren_private.priority_merge_live_v1() then raise exception 'priority_merge_still_live'; end if;
@@ -14,7 +14,7 @@ begin
 end $patch$;
 select whimwren_private.priority_patch_v1('whimwren_private.project_board_write_v1(uuid,uuid,text,text,jsonb,jsonb)'::regprocedure,
 $o$if p_op='set_state' and p_input->>'state'='open' and whimwren_private.board_live_v1(p_user,p_project)
-    and (not whimwren_private.priority_merge_live_v1() or whimwren_private.priority_task_sections_v1(p_project)) then$o$,
+    and not whimwren_private.priority_merge_live_v1() then$o$,
 $n$if p_op='set_state' and p_input->>'state'='open' and whimwren_private.board_live_v1(p_user,p_project) then$n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,public.whimwren_audit_receipts,public.whimwren_projects)'::regprocedure,
 $o$  perform whimwren_private.priority_merge_apply_v1(p_user_id,p_binding_id,p_input,p_receipt.id,p_source.id,v_target.id);
@@ -89,7 +89,7 @@ $o$select * from owner_focus where recommendation_hold is null
 $n$select * from owner_focus where recommendation_hold is null$n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.mtpe_snapshot(uuid)'::regprocedure,
 $o$and effective_candidate_status='ACTIVE_READY' and recommendation_hold is null
-      and coalesce(plan_state,'todo')='todo'$o$,
+      and coalesce(plan_state,'todo')='todo' and (plan_state is null or plan_rank is not null)$o$,
 $n$and effective_candidate_status='ACTIVE_READY' and recommendation_hold is null$n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.mtpe_snapshot(uuid)'::regprocedure,
 $o$order by plan_rank,algorithm_priority desc,source_record_version desc,record_id limit 1$o$,
@@ -106,7 +106,7 @@ $n$    left join whimwren_private.mtpe_owner_focus f on f.user_id=p.user_id
 $n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.mtpe_snapshot(uuid)'::regprocedure,
 $o$  with plan_order as materialized (
-    select o.id,o.rank,o.state from whimwren_private.priority_order_v1(p_user_id) o
+    select o.id,o.dispatch_rank as rank,o.state from whimwren_private.priority_order_v1(p_user_id) o
     where whimwren_private.priority_merge_live_v1()
   ), source_candidates as ($o$,
 $n$  with source_candidates as ($n$,1);
@@ -125,10 +125,10 @@ $o$    'next_step',v_next)
 $n$    'next_step',v_next);$n$,1);
 select whimwren_private.priority_patch_v1('whimwren_private.work_next_v1(public.whimwren_agent_bindings,uuid,jsonb,text)'::regprocedure,
 $o$      select s.* into v_task from whimwren_private.board_states_v1(v_user,p_project,v_session) s
-        left join (select x.id,x.rank,x.hold from whimwren_private.priority_order_v1(v_user,v_session) x
+        left join (select x.id,x.hold,x.dispatch_rank from whimwren_private.priority_order_v1(v_user,v_session) x
           where whimwren_private.priority_plan_v1(v_user,p_project)) o on o.id=s.id
-        where s.state='todo' and o.hold is null
-        order by o.rank,$o$,
+        where s.state='todo' and (o.id is null or o.dispatch_rank is not null)
+        order by o.dispatch_rank,$o$,
 $n$      select s.* into v_task from whimwren_private.board_states_v1(v_user,p_project,v_session) s
         where s.state='todo'
         order by $n$,1);
@@ -197,18 +197,17 @@ AS $function$
     and whimwren_private.record_currentness_fence(p_user_id,m.id,null::text[])='CURRENT'
 $function$;
 drop trigger priority_merge_write_v1 on public.whimwren_memories;
-drop trigger priority_follow_import_v1 on whimwren_private.project_board_sections_v1;
-drop trigger priority_follow_import_v1 on whimwren_private.project_boards_v1;
 drop trigger priority_pr_merged_at_v1 on whimwren_private.work_claim_pr_task_bindings_v1;
 do $drop$
 declare f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_catalog.pg_proc p
     where p.pronamespace in ('whimwren_private'::regnamespace,'public'::regnamespace)
-      and p.proname in ('priority_pr_merged_at_v1','priority_merge_live_v1','priority_task_sections_v1','priority_exception_v1','priority_plan_v1','priority_task_plan_v1','priority_follow_import_v1','priority_remaining_active_v1','priority_merge_write_v1','priority_guidance_v1','priority_order_v1','whimwren_priority_undo_v1','priority_enter_plan_v1','priority_merge_tasks_v1','priority_merge_preview_v1','priority_merge_apply_v1','priority_write_fields_v1','priority_fill_project_v1')
+      and p.proname in ('priority_pr_merged_at_v1','priority_merge_live_v1','priority_plan_v1','priority_task_plan_v1','priority_rows_v1','priority_remaining_active_v1','priority_merge_write_v1','priority_guidance_v1','priority_order_v1','whimwren_priority_undo_v1','priority_enter_plan_v1','priority_merge_tasks_v1','priority_merge_preview_v1','priority_merge_apply_v1','priority_write_fields_v1','priority_fill_project_v1')
   loop execute format('drop function %s',f); end loop;
 end $drop$;
 alter table whimwren_private.work_claim_pr_task_bindings_v1 drop column merged_at;
 drop table whimwren_private.task_remaining_v1,whimwren_private.priority_change_v1,
-  whimwren_private.priority_source_v1,whimwren_private.priority_merge_flag_v1;
+  whimwren_private.priority_source_v1,whimwren_private.priority_merge_flag_v1,
+  whimwren_private.project_board_rule_v1,whimwren_private.project_board_column_v1;
 notify pgrst,'reload schema';

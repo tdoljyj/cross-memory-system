@@ -1,4 +1,4 @@
-// One priority order for every project (migration *_priority_merge_v1.sql, Task 5d8b72fa, plan v10). The migration
+// One priority order for every project (migration *_priority_merge_v1.sql, Task 5d8b72fa, plan v13). The migration
 // ships with its switch off; these tests read the off state first, then turn it on in the test database.
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
@@ -195,4 +195,48 @@ test('a task that says something remains is not a close-out until another pull r
   assert.equal(await closeOut(), undefined);
   await merged(2);
   assert.equal(await closeOut(), 'merged_pull_request');
+});
+
+test('a custom board places its rows first; the rest follows the default board', async () => {
+  await admin.query(`select pm_test.project('board')`);
+  const names = ['q1', 'q2', 'l1', 'u0', 'need'];
+  for (const name of names) {
+    assert.match(await write(name, 'board', { execution_bucket: 'later', board_level: name === 'u0' ? 'P0' : 'P3' }), /^ok later/);
+  }
+  assert.match(await write('q1', 'board', { board_priority_reason: '要先做 need' },
+    { relations: { depends_on: [await id('need')] } }), /^ok later/);
+  await admin.query(`insert into whimwren_private.project_boards_v1(project_id,user_id,view_kind,content_version,board_state)
+    values(pm_test.id('board'),pm_test.owner(),'sections',1,'open')`);
+  const table = async rows => {
+    let body = '| 顺序 | 级 | 事项 | 编号 |\n| :-: | :-: | --- | --- |\n';
+    for (const [n, name] of rows.entries()) body += `| ${n + 1} | 🔴 | 事 | ${(await id(name)).slice(0, 8)} |\n`;
+    return body;
+  };
+  for (const [key, position, rows] of [['queue', 1, ['q1', 'q2']], ['later', 2, ['l1']]]) {
+    await admin.query(`insert into whimwren_private.project_board_sections_v1
+      (project_id,section_key,position,emoji,title,body,locked,whole_file,version,updated_by)
+      values(pm_test.id('board'),$1,$2,'',$1,$3,false,false,1,'t')`, [key, position, await table(rows)]);
+  }
+  const board = async () => (await admin.query(`select m.title,o.reason,o.dispatch_rank
+    from whimwren_private.priority_order_v1(pm_test.owner()) o join public.whimwren_memories m on m.id=o.id
+    where o.project_id=pm_test.id('board') order by o.rank`)).rows;
+  const dispatched = rows => rows.filter(row => row.dispatch_rank !== null)
+    .sort((a, b) => a.dispatch_rank - b.dispatch_rank).map(row => row.title);
+
+  let rows = await board();
+  assert.deepEqual(rows.map(row => row.title), ['q1', 'q2', 'u0', 'need', 'l1'], 'rows, then unplaced, then listed only');
+  // The prerequisite of the first row is dispatched first although it sits further down.
+  assert.deepEqual(dispatched(rows), ['need', 'q2', 'u0']);
+  assert.equal(rows.find(row => row.title === 'q1').reason.do_first, await id('need'));
+  assert.equal(rows.find(row => row.title === 'need').reason.pulled_for, await id('q1'));
+  assert.equal(rows.find(row => row.title === 'l1').reason.not_dispatched, true);
+
+  await admin.query(`insert into whimwren_private.project_board_rule_v1(project_id,dispatch_unplaced)
+    values(pm_test.id('board'),false)`);
+  assert.deepEqual(dispatched(await board()), ['q2']);
+
+  await admin.query(`update whimwren_private.project_board_rule_v1 set ordering='default'`);
+  rows = await board();
+  assert.deepEqual(rows.map(row => row.title).slice(0, 2), ['u0', 'need']);
+  assert.equal(rows[0].reason.column, undefined);
 });
