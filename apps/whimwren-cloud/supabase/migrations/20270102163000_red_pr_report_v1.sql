@@ -121,7 +121,7 @@ begin
         or jsonb_typeof(p_input->'reasons') is distinct from 'array'
         or jsonb_array_length(p_input->'reasons')>20
         or exists(select 1 from jsonb_array_elements(p_input->'reasons') r
-          where jsonb_typeof(r) is distinct from 'string' or char_length(r)>200) then
+          where jsonb_typeof(r) is distinct from 'string' or char_length(r #>> '{}')>200) then
       raise exception 'red_pr_report_input_invalid' using errcode='22023'; end if;
     v_kind:=p_input->>'kind';
     v_reasons:=coalesce((select jsonb_agg(r order by ord) from jsonb_array_elements(p_input->'reasons')
