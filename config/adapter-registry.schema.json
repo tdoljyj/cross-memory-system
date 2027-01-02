@@ -1,0 +1,804 @@
+{
+  "$defs": {
+    "approval": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_at": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "approved_by": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "head_sha": {
+          "description": "Approvals and review receipts bind the final PR head and the registry change hash; changing either invalidates them. Independent review never substitutes for the Owner's approval of the final value.",
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "owner",
+            "non_implementer",
+            "independent_review"
+          ],
+          "type": "string"
+        },
+        "registry_content_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "subject": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "subject",
+        "head_sha",
+        "registry_content_sha256",
+        "approved_by",
+        "approved_at"
+      ],
+      "type": "object"
+    },
+    "capabilitySet": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_call_mcp": {
+          "type": "boolean"
+        },
+        "block_local_memory_write": {
+          "type": "boolean"
+        },
+        "block_write_outside_write_set": {
+          "type": "boolean"
+        },
+        "deny_tool": {
+          "type": "boolean"
+        },
+        "inject_context": {
+          "type": "boolean"
+        },
+        "local_helper_present": {
+          "description": "A product-shipped local component (updated with the plugin, never a machine-local script) is installed and can talk to the core.",
+          "type": "boolean"
+        },
+        "normalized_events": {
+          "items": {
+            "$ref": "#/$defs/normalizedEvent"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "observe_tool_calls": {
+          "description": "Receives pre_tool or an equivalent event carrying the normalized tool name and parameters.",
+          "type": "boolean"
+        },
+        "read_session_record": {
+          "type": "boolean"
+        },
+        "rewrite_tool_input": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "normalized_events",
+        "inject_context",
+        "deny_tool",
+        "rewrite_tool_input",
+        "auto_call_mcp",
+        "read_session_record",
+        "observe_tool_calls",
+        "local_helper_present",
+        "block_write_outside_write_set",
+        "block_local_memory_write"
+      ],
+      "type": "object"
+    },
+    "core": {
+      "additionalProperties": false,
+      "properties": {
+        "bootstrap": {
+          "additionalProperties": false,
+          "properties": {
+            "approved_at": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "approved_by": {
+              "description": "The first core is registered by the Owner's bootstrap approval, not by an architecture exception; null until that approval.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "coupling_debt": {
+              "description": "Existing host-coupled semantics still to extract, named by path or area.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "extraction_deadline": {
+              "description": "Deadline for extracting existing host-coupled semantics into this core, set by the Owner at bootstrap. Until extraction completes, no new product semantics may be added to the host-specific implementation, and a second adapter may not onboard without a time-boxed exception.",
+              "format": "date",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "approved_by",
+            "approved_at",
+            "extraction_deadline",
+            "coupling_debt"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "core_id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "deployment": {
+          "description": "The only two core deployments. There is never one core copy per host.",
+          "enum": [
+            "server",
+            "shared_library"
+          ],
+          "type": "string"
+        },
+        "interface_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "existing",
+            "planned_extraction",
+            "pending_registration"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "core_id",
+        "deployment",
+        "interface_version",
+        "status"
+      ],
+      "type": "object"
+    },
+    "date": {
+      "format": "date",
+      "type": "string"
+    },
+    "dateTime": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "failure_modes_tested": {
+          "description": "If the host lets the tool call through when the hook fails, the safety floor is not achieved and L3 must not be claimed.",
+          "items": {
+            "enum": [
+              "hook_denies",
+              "hook_crashes",
+              "hook_times_out",
+              "hook_returns_malformed",
+              "plugin_disabled",
+              "user_not_authorized"
+            ],
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "field": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "host_version": {
+          "description": "Host version the evidence was measured against; after a host version change the field must be re-probed or counts as unsupported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "L3 and the two safety fields require probe evidence; documentation alone never suffices for them. A field without evidence counts as unsupported.",
+          "enum": [
+            "probe",
+            "documentation",
+            "repository"
+          ],
+          "type": "string"
+        },
+        "ref": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tested_write_forms": {
+          "description": "Write-file forms the safety probe covered (for example Write/Edit, apply_patch, shell); a true safety field covers only tested forms, untested forms go in the degradation notice.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "field",
+        "kind",
+        "host_version",
+        "ref"
+      ],
+      "type": "object"
+    },
+    "exception": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_at": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "approved_by": {
+          "description": "A non-implementer independent reviewer; renewals beyond two or 90 days total need the Owner.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "avoids_second_semantics": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "core_completion_task_ref": {
+          "description": "Every renewal hangs on an owned core-completion task due no later than the renewed expiry.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "emergency": {
+          "additionalProperties": false,
+          "properties": {
+            "merged_at": {
+              "$ref": "#/$defs/dateTime"
+            },
+            "registered_at": {
+              "description": "Emergency fixes (defect, security or data loss only) may merge first but must be registered and independently reviewed within 3 days.",
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "merged_at",
+            "registered_at"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "exception_id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/date",
+          "description": "At most 30 days per term, or until the core covers it, whichever is sooner. After expiry a 14-day grace allows only deleting the exception or completing the core; the host ships no new features in grace."
+        },
+        "host_kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "removal_plan": {
+          "description": "How the special implementation is deleted once the core covers it.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "renewals": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "description": "Exactly one host and one behaviour. The implementation site comments back to this exception_id, and CI checks both directions.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "why_core_cannot_express": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "exception_id",
+        "host_kind",
+        "scope",
+        "why_core_cannot_express",
+        "avoids_second_semantics",
+        "removal_plan",
+        "approved_by",
+        "approved_at",
+        "expires_at",
+        "renewals"
+      ],
+      "type": "object"
+    },
+    "gap": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline": {
+          "description": "Null only while the registry is pending_bootstrap_approval; the Owner sets the deadline at bootstrap. A host that has a safety capability its adapter has not implemented is a time-boxed gap, never a permanent low level.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "exception_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "safety_not_implemented",
+            "plugin_name_mismatch",
+            "core_extraction_debt",
+            "probe_evidence_missing",
+            "interface_upgrade_overdue",
+            "shared_core_drift",
+            "other"
+          ],
+          "type": "string"
+        },
+        "task_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "description",
+        "deadline"
+      ],
+      "type": "object"
+    },
+    "host": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "adapter_implemented": {
+          "$ref": "#/$defs/capabilitySet",
+          "description": "The level is derived from this set, never from what the host could do."
+        },
+        "adapter_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "connected": {
+          "description": "Connected to Whimwren by MCP and/or Skill. Not connected is always L0, whatever local events exist.",
+          "type": "boolean"
+        },
+        "core_id": {
+          "description": "Must name a core already in this registry; declaring a new core_id is itself a violation outside an approved architecture change.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "core_interface_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "declared_level": {
+          "description": "Derived from adapter_implemented: L3 needs inject, deny, auto MCP, session-record read, both safety blocks and session_start/user_prompt/pre_tool/stop; L2 is connected with any local capability; L1 is connected with none; L0 is not connected. A declaration above the derived level is lowered and alarmed.",
+          "enum": [
+            "L3",
+            "L2",
+            "L1",
+            "L0"
+          ],
+          "type": "string"
+        },
+        "degradation_notice": {
+          "description": "User-visible wording of what this host cannot do. L1/L0 state plainly that the safety floor is not achieved; no host is presented as at parity it has not measured.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/evidence"
+          },
+          "type": "array"
+        },
+        "gaps": {
+          "items": {
+            "$ref": "#/$defs/gap"
+          },
+          "type": "array"
+        },
+        "host_capabilities": {
+          "$ref": "#/$defs/capabilitySet"
+        },
+        "host_kind": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "install_and_trust": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "interface_upgrade_deadline": {
+          "description": "An adapter on an old interface version registers an upgrade deadline at most 90 days after the new interface release.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "local_memory_locations": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "package_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plugin_name": {
+          "description": "Must equal canonical_plugin_name verbatim; a mismatch is only allowed as a registered plugin_name_mismatch gap. Package names may differ.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "registration_status": {
+          "description": "pending_registration is approved by a non-implementer before claiming and becomes registered when the PR merges. capability_only: the host is connected (MCP/Skill) but has no adapter yet.",
+          "enum": [
+            "registered",
+            "pending_registration",
+            "capability_only",
+            "pending_bootstrap_approval"
+          ],
+          "type": "string"
+        },
+        "safety_floor": {
+          "additionalProperties": false,
+          "properties": {
+            "auto_disable_possible": {
+              "description": "Whether an expired exception behaviour can be switched off server-side on this host; false means release blocking plus forced-upgrade notice, never a claim of disablement.",
+              "type": "boolean"
+            },
+            "known_gaps": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "status": {
+              "description": "Write-set and local-memory interception. Suspended when runtime host/adapter/shared-core versions disagree with the probe record, until re-probed. Registry level is host-level; a connection instance without hook heartbeat, with unknown version, or with the plugin disabled or unauthorized is degraded at resume and never claims L3 or the safety floor.",
+              "enum": [
+                "achieved",
+                "not_achieved",
+                "suspended"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "known_gaps"
+          ],
+          "type": "object"
+        },
+        "shared_core": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_sha256": {
+              "description": "Hash of the shared-core artifact actually packaged; a vendored copy edited by hand fails the hash check.",
+              "pattern": "^[0-9a-f]{64}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "version",
+            "artifact_sha256"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "update_channel": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "version_source": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "write_file_tool_forms": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "host_kind",
+        "adapter_id",
+        "registration_status",
+        "plugin_name",
+        "package_name",
+        "adapter_path",
+        "core_id",
+        "core_interface_version",
+        "connected",
+        "host_capabilities",
+        "adapter_implemented",
+        "evidence",
+        "local_memory_locations",
+        "write_file_tool_forms",
+        "install_and_trust",
+        "update_channel",
+        "version_source",
+        "declared_level",
+        "degradation_notice",
+        "safety_floor",
+        "gaps"
+      ],
+      "type": "object"
+    },
+    "normalizedAction": {
+      "description": "noop_fail_open is only for non-safety actions; safety actions fail closed.",
+      "enum": [
+        "inject_context",
+        "deny",
+        "allow_with_rewrite",
+        "call_mcp",
+        "remind_once",
+        "noop_fail_open"
+      ],
+      "type": "string"
+    },
+    "normalizedEvent": {
+      "enum": [
+        "session_start",
+        "user_prompt",
+        "pre_tool",
+        "post_tool",
+        "subagent_start",
+        "stop",
+        "pre_compact"
+      ],
+      "type": "string"
+    },
+    "semanticOwnership": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "migration_state": {
+          "default": "in_owner_core",
+          "enum": [
+            "in_owner_core",
+            "still_host_coupled",
+            "generated_from_owner_core"
+          ],
+          "type": "string"
+        },
+        "owner_core_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "semantic_id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "semantic_id",
+        "owner_core_id",
+        "description"
+      ],
+      "type": "object"
+    },
+    "warnObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "pattern_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "pr_ref": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "verdict": {
+          "description": "Judged by an independent reviewer who is not the hit PR's implementer. Deduplicated by independent PR and pattern.",
+          "enum": [
+            "pending",
+            "true_positive",
+            "false_positive"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern_id",
+        "pr_ref",
+        "verdict",
+        "recorded_at"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://whimwren.com/schemas/adapter-registry/1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Schema for the adapter registry whose canonical copy is a Whimwren record read by server claim validation; config/adapter-registry.json is a generated, non-authoritative mirror for offline CI. Contract section 9 states the rule; this schema states the fields. An implementer may only propose registry changes: new core_id, canonical_plugin_name, safety degradation, exceptions, pending adapter registration, semantic ownership, host_capabilities and safety fields, the config-key allowlist, the banned host-identifier list and this schema all need non-implementer approval, and every approval binds the final PR head and the registry content hash.",
+  "properties": {
+    "approvals": {
+      "items": {
+        "$ref": "#/$defs/approval"
+      },
+      "type": "array"
+    },
+    "canonical_plugin_name": {
+      "description": "The one plugin name every host publishes under; each host's plugin_name must equal it verbatim or carry a registered gap. Changing it needs the Owner's approval.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "canonical_record_ref": {
+      "description": "Reference of the canonical Whimwren registry record; null only while pending_bootstrap_approval.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "config_key_allowlist": {
+      "description": "Adapter configuration keys allowed to declare capability, path or format. Policy parameters come from the core only; a new capability goes through core-interface evolution, never a single-host key.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "cores": {
+      "items": {
+        "$ref": "#/$defs/core"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "exceptions": {
+      "items": {
+        "$ref": "#/$defs/exception"
+      },
+      "type": "array"
+    },
+    "hosts": {
+      "items": {
+        "$ref": "#/$defs/host"
+      },
+      "type": "array"
+    },
+    "mirror": {
+      "additionalProperties": false,
+      "properties": {
+        "authoritative": {
+          "const": false
+        },
+        "content_sha256": {
+          "description": "Hash of the canonical registry content this mirror was generated from, excluding warn_observations; null until the canonical record exists.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generated_from_registry_version": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "authoritative",
+        "generated_from_registry_version",
+        "content_sha256"
+      ],
+      "type": "object"
+    },
+    "registry_version": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "whimwren.adapter-registry/1"
+    },
+    "semantic_ownership": {
+      "description": "Every core semantic is owned by exactly one deployment: the server core or the shared-library core shipped with the plugin. The other side may only call or generate it, never reimplement it.",
+      "items": {
+        "$ref": "#/$defs/semanticOwnership"
+      },
+      "type": "array"
+    },
+    "status": {
+      "description": "pending_bootstrap_approval: the first core and first adapter await the Owner's bootstrap registration. pending: approved changes not yet merged. effective: claim and CI checks read this state plus the current PR's pending change.",
+      "enum": [
+        "pending_bootstrap_approval",
+        "pending",
+        "effective"
+      ],
+      "type": "string"
+    },
+    "warn_observations": {
+      "description": "Duplicate-implementation warn hits, written automatically by admission checks. Kept outside the canonical content hash so automatic writes never invalidate an in-flight PR's mirror.",
+      "items": {
+        "$ref": "#/$defs/warnObservation"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "registry_version",
+    "status",
+    "canonical_plugin_name",
+    "cores",
+    "semantic_ownership",
+    "hosts",
+    "exceptions",
+    "config_key_allowlist",
+    "warn_observations",
+    "approvals"
+  ],
+  "title": "Whimwren generic-core / host-adapter registry",
+  "type": "object"
+}

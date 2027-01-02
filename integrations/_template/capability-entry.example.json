@@ -1,0 +1,60 @@
+{
+  "adapter_id": "adapter.example-host",
+  "adapter_implemented": {
+    "auto_call_mcp": false,
+    "block_local_memory_write": false,
+    "block_write_outside_write_set": false,
+    "deny_tool": false,
+    "inject_context": false,
+    "local_helper_present": false,
+    "normalized_events": [],
+    "observe_tool_calls": false,
+    "read_session_record": false,
+    "rewrite_tool_input": false
+  },
+  "adapter_path": "integrations/example-host/whimwren",
+  "connected": true,
+  "core_id": "whimwren.core.server",
+  "core_interface_version": 1,
+  "declared_level": "L1",
+  "degradation_notice": "User-visible wording of what this host cannot do. L1/L0 say plainly that the safety floor is not achieved.",
+  "evidence": [
+    {
+      "field": "connected",
+      "host_version": null,
+      "kind": "documentation",
+      "ref": "link or path proving the MCP/Skill connection"
+    }
+  ],
+  "gaps": [],
+  "host_capabilities": {
+    "auto_call_mcp": false,
+    "block_local_memory_write": false,
+    "block_write_outside_write_set": false,
+    "deny_tool": false,
+    "inject_context": false,
+    "local_helper_present": false,
+    "normalized_events": [],
+    "observe_tool_calls": false,
+    "read_session_record": false,
+    "rewrite_tool_input": false
+  },
+  "host_kind": "example-host",
+  "install_and_trust": "how the user installs it and what they must trust or authorize",
+  "interface_upgrade_deadline": null,
+  "local_memory_locations": [],
+  "package_name": "example-package-name-may-differ",
+  "plugin_name": "whimwren",
+  "registration_status": "pending_registration",
+  "safety_floor": {
+    "auto_disable_possible": false,
+    "known_gaps": [
+      "no write-set or local-memory interception yet"
+    ],
+    "status": "not_achieved"
+  },
+  "shared_core": null,
+  "update_channel": "how adapter updates reach the user",
+  "version_source": "file or endpoint that reports the installed adapter version",
+  "write_file_tool_forms": []
+}

@@ -1,0 +1,325 @@
+{
+  "approvals": [],
+  "canonical_plugin_name": "whimwren",
+  "canonical_record_ref": null,
+  "config_key_allowlist": [
+    "host_kind",
+    "adapter_path",
+    "local_memory_locations",
+    "write_file_tool_forms",
+    "install_and_trust",
+    "update_channel",
+    "version_source"
+  ],
+  "cores": [
+    {
+      "bootstrap": {
+        "approved_at": null,
+        "approved_by": null,
+        "coupling_debt": [
+          "integrations/claude-code/whimwren/hooks/whimwren_rules.py: rule capture/screening semantics still run in the Claude Code plugin instead of the shared-library core",
+          "integrations/claude-code/whimwren/hooks/whimwren_capture_guard.py: stop-check semantics still host-coupled",
+          "integrations/claude-code/whimwren/hooks/whimwren_work_claim_guard.py: write-set interception policy still host-coupled",
+          "integrations/claude-code/whimwren/hooks/whimwren_client_report.py: client_report assembly still host-coupled"
+        ],
+        "extraction_deadline": null
+      },
+      "core_id": "whimwren.core.server",
+      "deployment": "server",
+      "interface_version": 1,
+      "status": "existing"
+    },
+    {
+      "bootstrap": null,
+      "core_id": "whimwren.core.shared",
+      "deployment": "shared_library",
+      "interface_version": 1,
+      "status": "planned_extraction"
+    }
+  ],
+  "exceptions": [],
+  "hosts": [
+    {
+      "adapter_id": "adapter.claude-code",
+      "adapter_implemented": {
+        "auto_call_mcp": true,
+        "block_local_memory_write": true,
+        "block_write_outside_write_set": true,
+        "deny_tool": true,
+        "inject_context": true,
+        "local_helper_present": false,
+        "normalized_events": [
+          "session_start",
+          "user_prompt",
+          "pre_tool",
+          "post_tool",
+          "subagent_start",
+          "stop",
+          "pre_compact"
+        ],
+        "observe_tool_calls": true,
+        "read_session_record": true,
+        "rewrite_tool_input": false
+      },
+      "adapter_path": "integrations/claude-code/whimwren",
+      "connected": true,
+      "core_id": "whimwren.core.server",
+      "core_interface_version": 1,
+      "declared_level": "L3",
+      "degradation_notice": "Full hooks on Claude Code. Shell commands that write local memory files directly are not reliably intercepted; hook failure modes beyond a normal deny are not yet probe-registered.",
+      "evidence": [
+        {
+          "field": "normalized_events",
+          "host_version": null,
+          "kind": "repository",
+          "ref": "integrations/claude-code/whimwren/hooks/hooks.json"
+        },
+        {
+          "failure_modes_tested": [
+            "hook_denies"
+          ],
+          "field": "block_local_memory_write",
+          "host_version": null,
+          "kind": "probe",
+          "ref": "tests/test_whimwren_rules.py",
+          "tested_write_forms": [
+            "Write",
+            "Edit",
+            "MultiEdit",
+            "NotebookEdit"
+          ]
+        },
+        {
+          "failure_modes_tested": [
+            "hook_denies"
+          ],
+          "field": "block_write_outside_write_set",
+          "host_version": null,
+          "kind": "probe",
+          "ref": "tests/test_whimwren_work_claim_guard.py",
+          "tested_write_forms": [
+            "Write",
+            "Edit",
+            "NotebookEdit",
+            "Bash",
+            "PowerShell"
+          ]
+        },
+        {
+          "field": "inject_context",
+          "host_version": null,
+          "kind": "repository",
+          "ref": "integrations/claude-code/whimwren/hooks/hooks.json"
+        },
+        {
+          "field": "auto_call_mcp",
+          "host_version": null,
+          "kind": "repository",
+          "ref": "integrations/claude-code/whimwren/hooks/hooks.json"
+        }
+      ],
+      "gaps": [
+        {
+          "deadline": null,
+          "description": "First adapter: product semantics still live in the Claude Code plugin hooks; extract to whimwren.core.shared before a second adapter onboards, and add no new product semantics to the host-specific implementation meanwhile. Deadline is set by the Owner at bootstrap approval.",
+          "exception_id": null,
+          "kind": "core_extraction_debt",
+          "task_ref": null
+        },
+        {
+          "deadline": null,
+          "description": "Safety probes are registered from repository tests without a host version and cover only the normal-deny failure mode; re-probe against a named host version covering crash/timeout/malformed/disabled/unauthorized modes.",
+          "exception_id": null,
+          "kind": "probe_evidence_missing",
+          "task_ref": null
+        }
+      ],
+      "host_capabilities": {
+        "auto_call_mcp": true,
+        "block_local_memory_write": true,
+        "block_write_outside_write_set": true,
+        "deny_tool": true,
+        "inject_context": true,
+        "local_helper_present": false,
+        "normalized_events": [
+          "session_start",
+          "user_prompt",
+          "pre_tool",
+          "post_tool",
+          "subagent_start",
+          "stop",
+          "pre_compact"
+        ],
+        "observe_tool_calls": true,
+        "read_session_record": true,
+        "rewrite_tool_input": true
+      },
+      "host_kind": "claude-code",
+      "install_and_trust": "Claude Code plugin install with one authorization; hooks run as plugin command/mcp_tool hooks",
+      "interface_upgrade_deadline": null,
+      "local_memory_locations": [
+        "~/.claude/projects/*/memory/",
+        "project CLAUDE.md memory files"
+      ],
+      "package_name": "whimwren",
+      "plugin_name": "whimwren",
+      "registration_status": "pending_bootstrap_approval",
+      "safety_floor": {
+        "auto_disable_possible": false,
+        "known_gaps": [
+          "shell direct writes to local memory are not reliably blocked",
+          "hook crash/timeout/malformed-output and plugin-disabled failure modes are not yet probe-registered with a host version"
+        ],
+        "status": "achieved"
+      },
+      "shared_core": null,
+      "update_channel": "plugin update from the repository main branch",
+      "version_source": "integrations/claude-code/whimwren/.claude-plugin/plugin.json",
+      "write_file_tool_forms": [
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash",
+        "PowerShell"
+      ]
+    },
+    {
+      "adapter_id": "adapter.codex",
+      "adapter_implemented": {
+        "auto_call_mcp": false,
+        "block_local_memory_write": false,
+        "block_write_outside_write_set": false,
+        "deny_tool": false,
+        "inject_context": false,
+        "local_helper_present": false,
+        "normalized_events": [],
+        "observe_tool_calls": false,
+        "read_session_record": false,
+        "rewrite_tool_input": false
+      },
+      "adapter_path": "integrations/codex/whimwren",
+      "connected": true,
+      "core_id": "whimwren.core.server",
+      "core_interface_version": 1,
+      "declared_level": "L1",
+      "degradation_notice": "Codex is connected by MCP and Skill only: rules are fetched by resume and saving relies on the agent. The safety floor (write-set and local-memory interception) is not achieved on this host; this is a known gap, not parity with a full-hook host. Host capabilities are unprobed, so false above means unmeasured and counts as unsupported.",
+      "evidence": [
+        {
+          "field": "connected",
+          "host_version": null,
+          "kind": "repository",
+          "ref": "integrations/codex/whimwren/README.md"
+        }
+      ],
+      "gaps": [
+        {
+          "deadline": null,
+          "description": "The Codex package retains its technical name dev-6a9f92f8ec908191a9ef87838c60177f so it updates the personal installation; it does not yet publish under the canonical plugin name whimwren.",
+          "exception_id": null,
+          "kind": "plugin_name_mismatch",
+          "task_ref": null
+        },
+        {
+          "deadline": null,
+          "description": "Second-adapter onboarding waits for core extraction (or a time-boxed exception) and a host-capability probe; until then Codex stays capability_only at L1.",
+          "exception_id": null,
+          "kind": "other",
+          "task_ref": null
+        }
+      ],
+      "host_capabilities": {
+        "auto_call_mcp": false,
+        "block_local_memory_write": false,
+        "block_write_outside_write_set": false,
+        "deny_tool": false,
+        "inject_context": false,
+        "local_helper_present": false,
+        "normalized_events": [],
+        "observe_tool_calls": false,
+        "read_session_record": false,
+        "rewrite_tool_input": false
+      },
+      "host_kind": "codex",
+      "install_and_trust": "Local desktop plugin referencing the registered Whimwren app; Skill installed separately; hook trust and public-directory limits not yet probed",
+      "interface_upgrade_deadline": null,
+      "local_memory_locations": [],
+      "package_name": "dev-6a9f92f8ec908191a9ef87838c60177f",
+      "plugin_name": "dev-6a9f92f8ec908191a9ef87838c60177f",
+      "registration_status": "capability_only",
+      "safety_floor": {
+        "auto_disable_possible": false,
+        "known_gaps": [
+          "no adapter yet; no write-set or local-memory interception"
+        ],
+        "status": "not_achieved"
+      },
+      "shared_core": null,
+      "update_channel": "manual local plugin update",
+      "version_source": "integrations/codex/whimwren/.codex-plugin/plugin.json",
+      "write_file_tool_forms": [
+        "apply_patch",
+        "shell"
+      ]
+    }
+  ],
+  "mirror": {
+    "authoritative": false,
+    "content_sha256": null,
+    "generated_from_registry_version": 0
+  },
+  "registry_version": 1,
+  "schema": "whimwren.adapter-registry/1",
+  "semantic_ownership": [
+    {
+      "description": "Standing-rule screening and desensitization",
+      "migration_state": "still_host_coupled",
+      "owner_core_id": "whimwren.core.server",
+      "semantic_id": "rule-screening"
+    },
+    {
+      "description": "Retained-message settlement",
+      "migration_state": "in_owner_core",
+      "owner_core_id": "whimwren.core.server",
+      "semantic_id": "retention-settlement"
+    },
+    {
+      "description": "Client advisory and reminder judgement",
+      "migration_state": "in_owner_core",
+      "owner_core_id": "whimwren.core.server",
+      "semantic_id": "reminder-judgement"
+    },
+    {
+      "description": "Write-set and local-memory interception policy",
+      "migration_state": "still_host_coupled",
+      "owner_core_id": "whimwren.core.shared",
+      "semantic_id": "interception-policy"
+    },
+    {
+      "description": "Record and claim state machines",
+      "migration_state": "in_owner_core",
+      "owner_core_id": "whimwren.core.server",
+      "semantic_id": "state-transitions"
+    },
+    {
+      "description": "Idempotency rules",
+      "migration_state": "in_owner_core",
+      "owner_core_id": "whimwren.core.server",
+      "semantic_id": "idempotency"
+    },
+    {
+      "description": "Stop / closeout check semantics",
+      "migration_state": "still_host_coupled",
+      "owner_core_id": "whimwren.core.shared",
+      "semantic_id": "stop-check"
+    },
+    {
+      "description": "client_report assembly for resume advisories",
+      "migration_state": "still_host_coupled",
+      "owner_core_id": "whimwren.core.shared",
+      "semantic_id": "client-report-assembly"
+    }
+  ],
+  "status": "pending_bootstrap_approval",
+  "warn_observations": []
+}
