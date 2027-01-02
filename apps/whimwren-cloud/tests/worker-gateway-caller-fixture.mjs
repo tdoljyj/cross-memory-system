@@ -75,6 +75,8 @@ SCOPE_MIGRATIONS.push('20270102170000_project_hooks_review_v1.sql');
 SCOPE_MIGRATIONS.push('20270102180000_priority_merge_v1.sql');
 // The adapter registry patches the claim issue and record write those steps leave, so it follows them all.
 SCOPE_MIGRATIONS.push('20270102190000_adapter_claim_check_v1.sql');
+// The red-pr rank patches the one priority order above, so it follows it.
+SCOPE_MIGRATIONS.push('20270102200000_red_pr_rank_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
