@@ -285,9 +285,9 @@ export async function assertGatewayCloseoutBoundary(db) {
     from pg_proc p where p.pronamespace='public'::regnamespace
     and ($3 or p.proname not like 'clued\\_%') -- B5b: old-name shims coexist; the boundary is the new names
     and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly,await isLegacy(db)])).rows.map(r=>r.signature.replace(/^public\./,'')
-    // A chain replayed on the old names creates the project board pair, the M2 qualification pair and the client advisories trio under clued_; neither
+    // A chain replayed on the old names creates the project board pair, the M2 qualification pair, the client advisories trio and the red PR trio under clued_; neither
     // name is in legacy-name-tokens.json (both are newer than the rename), so read them back here.
-    .replace(/^clued_(?=project_board_key_)/,'whimwren_').replace(/^clued_(?=model_m2_qualification_)/,'whimwren_').replace(/^clued_(?=client_advisor)/,'whimwren_')).sort();
+    .replace(/^clued_(?=project_board_key_)/,'whimwren_').replace(/^clued_(?=model_m2_qualification_)/,'whimwren_').replace(/^clued_(?=client_advisor)/,'whimwren_').replace(/^clued_(?=red_pr_)/,'whimwren_')).sort();
   const successor = (await db.query("select to_regclass('whimwren_private.ci_scan_start_keys_v1') is not null present")).rows[0].present;
   const nodeGateway = (await db.query("select to_regclass('whimwren_private.ci_node_commands_v1') is not null present")).rows[0].present;
   const dueInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.'+WORKER_DUE_SIGNATURE])).rows[0].present;
