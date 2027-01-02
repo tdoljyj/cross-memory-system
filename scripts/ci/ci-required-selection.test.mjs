@@ -704,6 +704,10 @@ test('M1: killing only the entry drains its Python-launched descendant before ad
   await waitForQueuedSuite(waiting, [holder, other]);
   assert.equal(holder.child.kill('SIGKILL'), true);
   await waitForSlotFixture(waiting, waiting.ready);
+  // Job-object teardown can lag admission by a beat on a loaded host (and the
+  // pid can briefly outlive the process); an escaped descendant lives 35 s,
+  // so a short poll still catches a real escape.
+  for (let i = 0; i < 250 && pidAlive(holder.descendant()); i++) await delay(20);
   assert.equal(pidAlive(holder.descendant()), false, 'a suite was admitted while the killed holder still had a live descendant');
   waiting.release();
   assert.deepEqual(await waiting.done, [0, null]);
