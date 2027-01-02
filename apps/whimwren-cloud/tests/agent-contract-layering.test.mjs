@@ -40,6 +40,7 @@ const retiredKeySpelling = JSON.parse(await readFile(new URL('./fixtures/agent-c
 const currentNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v85-v86-map.json', import.meta.url), 'utf8'));
 const reviewGate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v86-v87-map.json', import.meta.url), 'utf8'));
 const clientAdvisories = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v87-v88-map.json', import.meta.url), 'utf8'));
+const keySentOnce = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v88-v89-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -91,7 +92,24 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // separation, sticky fail, honest boundary), the A.5 admission verdicts,
 // mechanical exemption, carry-over and the three Owner doors, and the A.6
 // train re-check against the verdict recorded at queue join.
+// v89 sends a claim's key once: no replay returns it, and the key_unconfirmed flag is gone (decision 83b88841).
+function v88Source() {
+  assert.equal(keySentOnce.schema, 'whimwren.agent-contract-key-sent-once-successor/1');
+  assert.equal(keySentOnce.source_version, 88);
+  assert.equal(keySentOnce.target_version, 89);
+  assert.deepEqual(keySentOnce.edits.map(({ id }) => id),
+    ['version', 'lost-claim-answer', 'handover-repeat', 'lost-key', 'unconfirmed-flag']);
+  assert.equal(sha256(source), keySentOnce.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...keySentOnce.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, id);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), keySentOnce.source_document_normalized_sha256);
+  return restored;
+}
 function v87Source() {
+  const source = v88Source();
   assert.equal(clientAdvisories.schema, 'whimwren.agent-contract-client-advisories-successor/1');
   assert.equal(clientAdvisories.source_version, 87);
   assert.equal(clientAdvisories.target_version, 88);

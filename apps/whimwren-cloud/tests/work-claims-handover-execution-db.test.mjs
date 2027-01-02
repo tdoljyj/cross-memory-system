@@ -381,9 +381,9 @@ test('no-page handover: private receiving proof, default On, Off enforced, no id
     const stale=(await native.query('select public.whimwren_work_free_handover_setting_set_v1($1::jsonb) v',[{enabled:true,base_version:0}])).rows[0].v;
     assert.equal(stale.error_code,'work_claim_handover_setting_version_conflict');
     // A previous receiving capability remains bound to that accepted operation;
-    // recovering its uncertain response rotates the key, without another page.
+    // repeating it answers the state only: the delivered key stays the one in use.
     const recovered=await renew({action:'accept_handover',request_id:prepared.request_id,receiver_key:prepared.receiver_key});
-    assert.equal(recovered.status,'committed');assert.notEqual(recovered.lease_key,accepted.lease_key);
+    assert.deepEqual([recovered.status,recovered.key_status,'lease_key' in recovered],['committed','not_repeated',false]);
     const on=(await native.query('select public.whimwren_work_free_handover_setting_set_v1($1::jsonb) v',
       [{enabled:true,base_version:1}])).rows[0].v;
     assert.equal(on.enabled,true);assert.equal(on.available,true);
@@ -394,7 +394,7 @@ test('no-page handover: private receiving proof, default On, Off enforced, no id
       {scope:'global',claim_id:claim.claim_id,fence:recovered.claim.fence,...input});
     const cross=await receiving({action:'prepare_handover',idempotency_key:uuid(),holder_label:'cross receiver',holder_session_ref:'cross-session'});
     assert.equal(cross.status,'committed');
-    const offered=await renew({action:'offer_handover',request_id:cross.request_id,fence:recovered.claim.fence,lease_key:recovered.lease_key});
+    const offered=await renew({action:'offer_handover',request_id:cross.request_id,fence:recovered.claim.fence,lease_key:accepted.lease_key});
     assert.equal(offered.status,'committed');
     assert.equal((await renew({action:'accept_handover',request_id:cross.request_id,fence:recovered.claim.fence,receiver_key:cross.receiver_key})).error_code,
       'work_claim_handover_receiver_invalid','even a private receiving capability is bound to its exact receiver Binding');
@@ -427,7 +427,7 @@ test('no-page handover: private receiving proof, default On, Off enforced, no id
     assert.equal((await admin.query('select holder_binding_id from whimwren_private.work_claims_v1 where claim_id=$1',[claim.claim_id])).rows[0].holder_binding_id,
       receiverBinding);
     assert.notEqual((await renew({fence:movedAcross.claim.fence,lease_version:movedAcross.claim.lease_version,
-      lease_key:recovered.lease_key})).status,'committed','old holder cannot act on the new private key generation');
+      lease_key:accepted.lease_key})).status,'committed','old holder cannot act on the new private key generation');
     const contenders=[];
     for(const name of ['a','b']){
       const proof=hash();

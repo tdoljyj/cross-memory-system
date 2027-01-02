@@ -1,5 +1,5 @@
 // Task 573d5dce / proposal 08e0e633 layer 2 items 1+2 (migration 20261228120000):
-// key receipt ack (key_ack_at/key_ack_epoch, key_unconfirmed after the grace period) and
+// key receipt ack (key_ack_at/key_ack_epoch) and
 // holder lease shortening (shorten_lease, refused while an open served PR exists).
 import { stopCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster, removeTestDirectory } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const KEY = /^whimwren_lk_[0-9a-f]{64}$/;
 
-test('work claims: key ack, key_unconfirmed exposure and holder lease shortening',
+test('work claims: key ack and holder lease shortening',
   { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-key-ack-'));
   const server = newCluster({
@@ -88,25 +88,21 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
       'select * from whimwren_private.work_claims_v1 where claim_id=$1', [claimId])).rows[0];
     const active = async (who = 'claude') => (await agent(who, 'whimwren_work_claims_active_v1', { scope: 'global' }))
       .active_work_claims;
-    const ageKey = (claimId) => admin.query(`update whimwren_private.work_claims_v1
-      set key_issued_at=clock_timestamp()-interval '16 minutes' where claim_id=$1`, [claimId]);
 
-    // ---- 1. a new key is not confirmed yet; past the grace period it shows key_unconfirmed ----
+    // ---- 1. a new key is not confirmed yet, and views carry no warning flag ----
     const task = await createTask('key ack');
     const first = committed(await claim(task));
     assert.match(first.lease_key, KEY);
     let held = first.claim;
-    assert.equal(held.key_unconfirmed, false, 'inside the grace period a fresh key is not yet flagged');
     assert.equal(held.key_ack_at, null);
     assert.equal(held.key_ack_epoch, null);
-    assert.equal(held.key_unconfirmed, false);
-    await ageKey(held.claim_id);
-    const listedUnconfirmed = (await active()).find((c) => c.claim_id === held.claim_id);
-    assert.equal(listedUnconfirmed.key_unconfirmed, true, 'resume list exposes key_unconfirmed after the grace period');
-    assert.equal(JSON.stringify(listedUnconfirmed).includes(first.lease_key), false, 'the key never appears in views');
+    assert.equal('key_unconfirmed' in held, false);
+    const listed = (await active()).find((c) => c.claim_id === held.claim_id);
+    assert.equal('key_unconfirmed' in listed, false);
+    assert.equal(JSON.stringify(listed).includes(first.lease_key), false, 'the key never appears in views');
     const ownerRow = (await admin.query('select whimwren_private.work_claim_owner_row_v1(c) v from whimwren_private.work_claims_v1 c where claim_id=$1',
       [held.claim_id])).rows[0].v;
-    assert.equal(ownerRow.key_unconfirmed, true, 'Owner page row exposes key_unconfirmed after the grace period');
+    assert.equal('key_unconfirmed' in ownerRow, false);
     assert.equal('lease_key_hash' in ownerRow, false);
 
     // ---- 2. ack needs the current key and changes no lease state ----
@@ -119,7 +115,6 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
       lease_key: first.lease_key }), 'work_claim_not_found');
     const acked = committed(await agent('claude', 'whimwren_work_renew_v1', { scope: 'global', action: 'ack_key',
       claim_id: held.claim_id, lease_key: first.lease_key }));
-    assert.equal(acked.claim.key_unconfirmed, false);
     assert.notEqual(acked.key_ack_at, null);
     assert.equal(acked.key_ack_epoch, acked.claim.execution_epoch);
     const afterAck = await row(held.claim_id);
@@ -138,7 +133,6 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
     assert.equal(again.key_ack_at, acked.key_ack_at);
     // The confirmed claim still renews normally with fresh progress.
     const renewed = committed(await renew('claude', acked.claim, { lease_key: first.lease_key }));
-    assert.equal(renewed.claim.key_unconfirmed, false);
     held = renewed.claim;
 
     // ---- 3. a rotated key (transfer returns a new key) starts unconfirmed again ----
@@ -150,9 +144,6 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
     const rotated = await row(held.claim_id);
     assert.equal(rotated.key_ack_at, null, 'a new key clears the old confirmation');
     assert.equal(rotated.key_ack_epoch, null);
-    assert.equal(held.key_unconfirmed, false, 'a freshly rotated key gets its own grace period');
-    await ageKey(held.claim_id);
-    assert.equal((await active('codex')).find((c) => c.claim_id === held.claim_id).key_unconfirmed, true);
     // The old key is refused for ack; the new one confirms the new holder.
     rejected(await agent('codex', 'whimwren_work_renew_v1', { scope: 'global', action: 'ack_key', claim_id: held.claim_id,
       lease_key: first.lease_key }), 'work_claim_lease_key_invalid');
@@ -162,7 +153,6 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
       lease_key: `whimwren_lk_${hash()}` }), 'work_claim_not_holder');
     const ack2 = committed(await agent('codex', 'whimwren_work_renew_v1', { scope: 'global', action: 'ack_key',
       claim_id: held.claim_id, lease_key: moved.lease_key }));
-    assert.equal(ack2.claim.key_unconfirmed, false);
     assert.equal(JSON.stringify(ack2.claim).includes(moved.lease_key), false);
     // A claim without any key has nothing to confirm.
     const keylessTask = await createTask('keyless');
@@ -243,14 +233,12 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
     for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
       const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v
         from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-        where n.nspname='whimwren_private' and p.proname in ('work_claim_key_ack_v1','work_claim_shorten_lease_v1',
-          'work_claim_key_unconfirmed_v1','work_claim_key_ack_grace_v1')`, [role])).rows[0].v;
+        where n.nspname='whimwren_private' and p.proname in ('work_claim_key_ack_v1','work_claim_shorten_lease_v1')`, [role])).rows[0].v;
       assert.notEqual(allowed, true, `${role} can execute a new helper`);
     }
     const publicAcl = (await admin.query(`select count(*) n from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-      where n.nspname='whimwren_private' and p.proname in ('work_claim_key_ack_v1','work_claim_shorten_lease_v1',
-        'work_claim_key_unconfirmed_v1','work_claim_key_ack_grace_v1') and a.grantee=0`)).rows[0].n;
+      where n.nspname='whimwren_private' and p.proname in ('work_claim_key_ack_v1','work_claim_shorten_lease_v1') and a.grantee=0`)).rows[0].n;
     assert.equal(Number(publicAcl), 0, 'PUBLIC cannot execute a new helper');
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

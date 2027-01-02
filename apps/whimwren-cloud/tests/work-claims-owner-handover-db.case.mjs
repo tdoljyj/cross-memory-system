@@ -225,9 +225,10 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
 
     // The new session (same Binding, new key) takes over and keeps the key requirement.
     // The stuck session replaying its original claim gets no key back.
-    rejected(await claim(labelTask, 'claude', { idempotency_key: labelKey, holder_label: '  修 C-3 · 笔记本  ',
+    const stale = committed(await claim(labelTask, 'claude', { idempotency_key: labelKey, holder_label: '  修 C-3 · 笔记本  ',
       holder_client: 'Claude Code', holder_session_title: 'S2c C-3 eval baseline',
-      holder_session_ref: 'session_01CmqMMByJcMoDqW3PyWd9Ta' }), 'work_claim_lease_key_required');
+      holder_session_ref: 'session_01CmqMMByJcMoDqW3PyWd9Ta' }));
+    assert.deepEqual([stale.key_status, 'lease_key' in stale], ['not_repeated', false]);
     const taken = committed(await renew('claude', latest, { lease_key: newKey, holder_session_ref: 'session_01NewSessionAfterHandover',
       holder_label: '接手 · 新会话' }));
     assert.deepEqual([taken.transferred, taken.claim.lease_key_required, taken.claim.holder_label, taken.claim.holder_session_ref],
