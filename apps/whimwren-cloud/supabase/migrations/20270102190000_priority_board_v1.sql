@@ -488,9 +488,12 @@ revoke all on function whimwren_private.project_board_columns_v1(uuid),
   public.whimwren_board_write_v1(text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.whimwren_project_board_layout_set_v1(jsonb),
   public.whimwren_project_board_layout_v1(jsonb) to authenticated;
-do $grant$ begin
-  if exists(select 1 from pg_catalog.pg_roles where rolname='whimwren_worker_gateway') then
-    grant execute on function public.whimwren_board_write_v1(text,jsonb) to whimwren_worker_gateway; end if;
+-- Whoever may read the board over a connection may write it: the Worker gateway, under the name this database has for it.
+do $grant$ declare v_role name; begin
+  for v_role in select r.rolname from pg_catalog.pg_proc p
+    cross join lateral pg_catalog.aclexplode(p.proacl) a join pg_catalog.pg_roles r on r.oid=a.grantee
+    where p.oid='public.whimwren_board_read_v1(text,jsonb)'::pg_catalog.regprocedure and a.grantee<>p.proowner
+  loop execute pg_catalog.format('grant execute on function public.whimwren_board_write_v1(text,jsonb) to %I',v_role); end loop;
 end $grant$;
 
 -- 6. The shared order reads where each default column stands and whether it is dispatched.
