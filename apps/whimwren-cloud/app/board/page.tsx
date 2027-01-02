@@ -202,6 +202,7 @@ type HookRow = { repository: string; recording: boolean; updatedAt: string };
 const HOOK_REFUSED: Record<string, string> = {
   repository_invalid: "认不出这个地址。请填类似 https://github.com/名字/仓库 的地址。",
   repository_registered_elsewhere: "这个仓库正在另一个项目里记录。请先到那个项目停止记录，再回来添加。",
+  repository_limit: "登记的仓库已经到 200 个上限，不能再加新的。",
   project_not_found: "找不到这个项目。",
 };
 
