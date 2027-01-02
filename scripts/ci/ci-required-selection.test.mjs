@@ -1466,7 +1466,7 @@ test('a migration selects the production-schema check; ordinary documentation se
   // 068fad9e: a Worker file now selects fleet-contract (the splice test bundles the Worker's closure, registered
   // under apps/whimwren-cloud/worker/**); a documentation change alone still selects no ci-suites suite.
   assert.deepEqual(selectSuites('ci-suites', ['docs/README.md']).suites, []);
-  assert.deepEqual(selectSuites('ci-suites', ['docs/README.md', 'apps/whimwren-cloud/worker/index.ts']).suites, ['fleet-contract']);
+  assert.deepEqual(selectSuites('ci-suites', ['docs/README.md', 'apps/whimwren-cloud/worker/index.ts']).suites, ['fleet-contract', 'adapter-registry']);
   assert.deepEqual(selectSuites('whimwren-cloud-tests', ['docs/README.md']).suites, ['whimwren-cloud']);
   assert.deepEqual(selectSuites('whimwren-cloud-tests', []).suites, []);
 });
