@@ -151,8 +151,9 @@ test('skill behind latest advises with origin update mode; ahead and grace do no
   assert.match(advisory.owner_message, /1\.0\.39/);
   const ahead = full({ skill: [{ id: 'whimwren', version: '1.0.40', origin: 'standalone' }] });
   assert.deepEqual(compute(ahead), []);
-  // 48h channel grace from first served.
-  assert.deepEqual(compute(behind, { skillReleasedAt: '2027-01-01T12:00:00Z' }), []);
+  // 2h channel grace from first served: 1h in stays silent, 3h in advises.
+  assert.deepEqual(compute(behind, { skillReleasedAt: '2027-01-01T23:00:00Z' }), []);
+  assert.equal(compute(behind, { skillReleasedAt: '2027-01-01T21:00:00Z' })[0].kind, 'skill_update');
   // Plugin version is compared separately from the Skill version.
   const plugin = full({ skill: [
     { id: 'whimwren', version: '1.0.39', origin: 'plugin' },
