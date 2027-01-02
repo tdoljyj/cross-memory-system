@@ -14,11 +14,15 @@ const GATES = ['trusted_execution_entry_installed',
   'binding_and_artifacts_CURRENT', 'create_only_ledger_max1_no_retry',
   'stop_on_consumed_or_unknown'];
 const clone = value => JSON.parse(JSON.stringify(value));
+// Fixed instant for the mocked Date (2027-01-02T04:00:00Z): the CI clock guard forbids
+// real-clock reads in test code; every test enables t.mock.timers with this now and the
+// reader under test sees the same mocked clock in this process.
+const NOW_MS = 1798776000000;
 
 // These are explicitly Source fixtures, not actual Owner approval or permission.
 function fixture() {
-  const window = {not_before: new Date(Date.now()-10000).toISOString(),
-    stop_at: new Date(Date.now()+60000).toISOString()};
+  const window = {not_before: new Date(NOW_MS-10000).toISOString(),
+    stop_at: new Date(NOW_MS+60000).toISOString()};
   const binding = {kind: 'EXACT_BOUNDED_QUALIFICATION_EXPERIMENT', task_id: TASK,
     purpose_id: 'qualification', window,
     budget: {attempts: 1, model_calls: 1, paid_cost: 0, development_budget_class: FOUR_B,
@@ -87,7 +91,8 @@ function constructionRejects(changes, code) {
   }
 }
 
-test('fixed read-only calls preserve observation-only authority and no secrets returned',async()=>{
+test('fixed read-only calls preserve observation-only authority and no secrets returned',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   const f=fixture(), reader=makeQualificationCurrentnessReader(f);
   const result=await reader.read('before_resume',f.bound);
   assert.equal(result.kind,'CURRENT_OWNER_BINDING_AND_ARTIFACTS_OBSERVATION');
@@ -103,7 +108,8 @@ test('fixed read-only calls preserve observation-only authority and no secrets r
   assert.ok(!('pr_ref' in f.calls.find(([name])=>name==='verify')[1]));
 });
 
-test('exact stale or unknown checkpoint hints enter formal admission without rewriting restore',async()=>{
+test('exact stale or unknown checkpoint hints enter formal admission without rewriting restore',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const overall of ['STALE','UNKNOWN']) {
     const f=reconciliationHints(fixture()),restored=clone(f.responses.resume);
     assert.notEqual(f.responses.resume.currentness_evaluation.currentness_vector_digest,
@@ -118,7 +124,8 @@ test('exact stale or unknown checkpoint hints enter formal admission without rew
   }
 });
 
-test('owner capture and decision shape are refused before any read',()=>{
+test('owner capture and decision shape are refused before any read', t => {
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   constructionRejects([
     f=>f.ownerCapture.structuredContent.status='pending',
     f=>delete f.ownerCapture.structuredContent.receipt_id,
@@ -137,7 +144,8 @@ test('owner capture and decision shape are refused before any read',()=>{
   ],'ORIGINAL_OWNER_CAPTURE_REQUIRED|EXACT_OWNER_DECISION_REQUIRED|EXACT_QUALIFICATION_BINDING_REQUIRED');
 });
 
-test('qualification binding payload violations are refused',()=>{
+test('qualification binding payload violations are refused', t => {
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   const b=f=>f.ownerCapture.structuredContent.supplemental.record.type_fields.binding;
   constructionRejects([
     f=>b(f).kind='EXACT_BOUNDED_DEVELOPMENT_EXPERIMENT',
@@ -165,7 +173,8 @@ test('qualification binding payload violations are refused',()=>{
   ],'EXACT_QUALIFICATION_BINDING_REQUIRED|UTC_WINDOW_REQUIRED|APPROVAL_WINDOW|EXACT_SINGLE_ATTEMPT_BUDGET_REQUIRED|ARTIFACT_SET_REQUIRED|MODEL_PIN_REQUIRED|EXECUTION_GATES_REQUIRED|PROHIBITED_REQUIRED');
 });
 
-test('issued binding pins and artifact pin sets are refused',()=>{
+test('issued binding pins and artifact pin sets are refused', t => {
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   constructionRejects([
     f=>f.issued.task_id='00000000-0000-4000-8000-000000000000',
     f=>f.issued.profile_id='DEV-SOURCE-ONLY',
@@ -183,7 +192,8 @@ test('issued binding pins and artifact pin sets are refused',()=>{
   ],'ISSUED_EXACT_BINDING_REQUIRED|ARTIFACT_PINS_REQUIRED|ARTIFACT_PIN_DUPLICATE|ARTIFACT_PIN_SET_MISMATCH|REQUEST_BINDING_MISMATCH');
 });
 
-test('missing protected tools are refused',()=>{
+test('missing protected tools are refused', t => {
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const method of ['whimwren_session_resume','whimwren_search_context',
     'whimwren_session_reconcile','whimwren_work_verify']) {
     const f=fixture();delete f.tools['mcp__codex_apps__whimwren_'+method];
@@ -191,7 +201,8 @@ test('missing protected tools are refused',()=>{
   }
 });
 
-test('expired or early approval window stops before any read',async()=>{
+test('expired or early approval window stops before any read',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   // Construction pins the window from the capture; a past window fails live.
   const f=fixture();
   f.ownerCapture.structuredContent.supplemental.record.type_fields.binding.window=
@@ -201,7 +212,8 @@ test('expired or early approval window stops before any read',async()=>{
   assert.deepEqual(f.calls.map(([name])=>name),[]);
 });
 
-test('session restore and claim currentness are mandatory',async()=>{
+test('session restore and claim currentness are mandatory',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const change of [
     f=>f.responses.resume.status='current',
     f=>f.responses.resume.session_token=undefined,
@@ -220,7 +232,8 @@ test('session restore and claim currentness are mandatory',async()=>{
   }
 });
 
-test('binding drift, task drift and artifact drift all stop the final reads',async()=>{
+test('binding drift, task drift and artifact drift all stop the final reads',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const change of [
     f=>{f.responses.binding.results[0].version=2;},
     f=>{f.responses.binding.results[0].content='CHANGED';},
@@ -240,7 +253,8 @@ test('binding drift, task drift and artifact drift all stop the final reads',asy
   }
 });
 
-test('reconcile admission receipt shape is mandatory',async()=>{
+test('reconcile admission receipt shape is mandatory',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   const fields=['status','receipt_kind','currentness_state','admission_eligible',
     'currentness_receipt_id','evaluation_digest','currentness_vector_digest'];
   const changes=fields.map(field=>f=>delete f.responses.reconcile[field]);
@@ -257,7 +271,8 @@ test('reconcile admission receipt shape is mandatory',async()=>{
   }
 });
 
-test('work verify must admit the exact current fence',async()=>{
+test('work verify must admit the exact current fence',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const change of [
     f=>f.responses.verify.verdict='REFUSED',
     f=>f.responses.verify.current_fence=2,
@@ -270,7 +285,8 @@ test('work verify must admit the exact current fence',async()=>{
   }
 });
 
-test('request binding drift and unknown phases stop before reads',async()=>{
+test('request binding drift and unknown phases stop before reads',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   const f0=fixture();
   await assert.rejects(makeQualificationCurrentnessReader(f0).read('not_a_phase',f0.bound),/PHASE/);
   assert.deepEqual(f0.calls.map(([name])=>name),[]);
@@ -287,7 +303,8 @@ test('request binding drift and unknown phases stop before reads',async()=>{
   }
 });
 
-test('partial duplicate reordered or unknown restore hints never enter reconcile',async()=>{
+test('partial duplicate reordered or unknown restore hints never enter reconcile',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const reads of [null,{},'project.task',
     ['project.task'],['project.task','project.state'],
     ['project.task','global.authority','project.state'],
@@ -301,7 +318,8 @@ test('partial duplicate reordered or unknown restore hints never enter reconcile
   }
 });
 
-test('restore hints require the exact nested stale or unknown evaluation metadata',async()=>{
+test('restore hints require the exact nested stale or unknown evaluation metadata',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const change of [f=>delete f.responses.resume.currentness_evaluation,
     f=>f.responses.resume.currentness_evaluation=null,
     f=>f.responses.resume.currentness_evaluation=[],
@@ -326,7 +344,8 @@ test('restore hints require the exact nested stale or unknown evaluation metadat
   assert.deepEqual(f.calls.map(([name])=>name),['resume']);
 });
 
-test('valid reconciliation hints cannot bypass a new or changed upstream constraint',async()=>{
+test('valid reconciliation hints cannot bypass a new or changed upstream constraint',async(t)=>{
+  t.mock.timers.enable({apis:['Date'], now: NOW_MS});
   for(const constraint of [{id:'NEW-CONSTRAINT',version:1},{id:'SOURCE-CONSTRAINT',version:2}]) {
     const f=reconciliationHints(fixture());f.responses.resume.active_constraints=[constraint];
     await assert.rejects(makeQualificationCurrentnessReader(f).read('preflight',f.bound),/UPSTREAM_READS_REQUIRED/);
