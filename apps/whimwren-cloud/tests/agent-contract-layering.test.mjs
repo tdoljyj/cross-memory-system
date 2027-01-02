@@ -42,7 +42,8 @@ const reviewGate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-
 const clientAdvisories = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v87-v88-map.json', import.meta.url), 'utf8'));
 const keySentOnce = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v88-v89-map.json', import.meta.url), 'utf8'));
 const adapterRegistry = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v89-v90-map.json', import.meta.url), 'utf8'));
-const oneOrder = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v90-v91-map.json', import.meta.url), 'utf8'));
+const prWatch = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v90-v91-map.json', import.meta.url), 'utf8'));
+const oneOrder = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v91-v92-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -96,11 +97,27 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // train re-check against the verdict recorded at queue join.
 // v89 sends a claim's key once: no replay returns it, and the key_unconfirmed flag is gone (decision 83b88841).
 // v90 adds section 9, the generic-core and host-adapter rule with its registry.
-// v91 states the one priority order: rules 10 and 11 of section 3.
+// v91 makes opening a pull request a watched duty: watch to a result, handle red checks first, or declare "这个 PR 没人盯" (task 2a539176).
 function v90Source() {
+  const source = v91Source();
+  assert.equal(prWatch.schema, 'whimwren.agent-contract-pr-watch-successor/1');
+  assert.equal(prWatch.source_version, 90);
+  assert.equal(prWatch.target_version, 91);
+  assert.deepEqual(prWatch.edits.map(({ id }) => id), ['version', 'pr-watch']);
+  assert.equal(sha256(source), prWatch.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...prWatch.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, id);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), prWatch.source_document_normalized_sha256);
+  return restored;
+}
+// v92 states the one priority order: rules 10 and 11 of section 3.
+function v91Source() {
   assert.equal(oneOrder.schema, 'whimwren.agent-contract-one-priority-order-successor/1');
-  assert.equal(oneOrder.source_version, 90);
-  assert.equal(oneOrder.target_version, 91);
+  assert.equal(oneOrder.source_version, 91);
+  assert.equal(oneOrder.target_version, 92);
   assert.equal(oneOrder.edits[0].id, 'version');
   assert.equal(oneOrder.edits.length, 3);
   assert.equal(sha256(source), oneOrder.target_document_normalized_sha256);

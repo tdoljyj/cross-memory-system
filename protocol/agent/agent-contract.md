@@ -1,6 +1,6 @@
 # Whimwren Agent Contract
 
-Contract version: 91
+Contract version: 92
 
 This file is the single normative source for how any Agent, on any Host, uses Whimwren. The Whimwren service serves it at `/whimwren-agent.md`; the `whimwren` Skill, repository `AGENTS.md` files and the MCP server instructions point here instead of restating it. Host- or repository-specific procedures may add steps; they never relax this contract. A working Binding or scope is required for every protected call but is never, by itself, a reason to read or write.
 
@@ -328,6 +328,8 @@ Read this section before renewal, continued work across sessions, release, takeo
 ### A.5 Pull requests and protected changes
 
 Read this section before opening or updating a pull request, evaluating admission, or seeking protected-change authorization.
+
+- After you open a pull request, watch it to a result: merged, closed unmerged, or an explicit handover to the Owner. If any channel reports a check went red, handle that failure before other work. If you cannot watch it, write "这个 PR 没人盯" in the Task and tell the Owner. Watch with your host's PR subscription as an accelerator plus a low-frequency backstop when your host has it; otherwise run `scripts/whimwren-wait-pr.mjs` as a background command (ships in the Whimwren plugin; hosts without plugin support install the same file locally). The watcher is not a machine hook and costs no model quota while it waits.
 
 - Native is the single source of PR-to-Task identity: one PR has one Task, and a Task may have several PRs. Authorize each exact repository/head/target with the current holder key. A known PR number can be associated atomically with that authorization; otherwise qualified CI discovers the single current Task with a valid holder authorization for the PR head itself or for a source head on a CI-verified chain of main merges into it. Ambiguity, an obsolete key or generation, and an unauthorized head never fall back to body text, actor identity or a guessed scope. Claim/scope lines in bodies and commits are explanatory. Native resolves each PR to its Task and projects that Task's current claim, exact scope, fence and execution epoch. `resolve_pr_claim` is a projection, not `ADMITTED` or an execution grant, and does not consume the Task's CI-head budget. Ordinary and explicitly `read_only` observations cannot create or activate a relation. Only qualified CI, after observing the actual open PR and validating the current holder-key authorization for its exact repository/head/target, may activate it and emit the association Receipt. Unknown or closed relations retain their Task/scope for cleanup but provide no live execution claim and block no queue slot. Reclaim or handover follows the Task's new current claim; old keys and head authorizations stay obsolete. Normal renewal alone does not change that identity. Ordinary same-Task PRs do not terminate one another; the existing explicitly configured multi-copy winner/adoption rule remains in force.
 

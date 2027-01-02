@@ -1,9 +1,9 @@
 {
-  "schema": "whimwren.agent-contract-one-priority-order-successor/1",
+  "schema": "whimwren.agent-contract-pr-watch-successor/1",
   "source_version": 90,
   "target_version": 91,
   "source_document_normalized_sha256": "ed72422c5c0361d8b286971d0e20dc252306978096b0be989073517f10b852b9",
-  "target_document_normalized_sha256": "6ec4e9f3ada1cdcb13e3021acc4cf7bf1212c20b45918e76f52ba4862e50aeea",
+  "target_document_normalized_sha256": "582df7fbf8ddadc3a82d48b1a6329e9a5226fc2c32647b7f311bc3541aa79cf6",
   "edits": [
     {
       "id": "version",
@@ -11,14 +11,9 @@
       "after": "Contract version: 91"
     },
     {
-      "id": "line-69",
-      "before": "10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in `execution_bucket` and the Task text, not in `priority`.",
-      "after": "10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in the Task text, and on a new Task in `board_lane` and `board_level` (rule 11), never in `priority`. `execution_bucket` takes `now`, `later` or `blocked`; a Task that newly becomes `blocked` says what it waits for, in `board_waiting` {\"on\": \"owner\" or \"external\", \"note\": text} or `relations.depends_on`."
-    },
-    {
-      "id": "line-70",
-      "before": "11. The Owner can switch a project from its text board to the task board, and back, on the board page; no Agent connection can. While a project is switched its text board stays read-only: do not reopen it or write progress into it. Take work with `whimwren_work_next` (send `task_id` for a task already chosen) before you claim it, and keep each Task's state in `board_level` (P0 to P3), `board_lane` (queue, later or tool), `board_pause`, `board_waiting` and `board_progress`; set `board_pause` only on the Owner's words. Clear it only when the Owner explicitly tells you in this conversation to unpause that Task, never on your own judgment: with authority `user_explicit` and `user_confirmed` true, send `board_pause` null and `board_unpause` {\"words\": their exact words} in the same write. A paused Task cannot be claimed. `work_next_not_open` means the project has not switched: work from the board as before. A board level is not a priority: never copy it into `priority` (rule 10).",
-      "after": "11. A project has one priority order, and its board shows it: top to bottom is the order its Tasks are taken in, and a named or focus Task still goes first. The Owner can switch a project from its text board to the task board, and back, on the board page, and changes columns and rules there; no Agent connection can. On a switched project, take work with `whimwren_work_next` (send `task_id` for a task already chosen) before you claim it, and keep each Task's state in `board_level` (P0 to P3), `board_lane` (queue for do now, later or tool), `board_pause`, `board_waiting` and `board_progress`. Set `board_lane` and `board_level` (P1 to P3) on a new Task yourself; P0 takes the Owner's words. Until the Owner turns on the one priority order, a switched project's text board stays read-only: do not reopen it or write progress into it. Once the order is on: say why you chose a new Task's level in `board_priority_reason`; the server fills what you left out and holds lane and level, so a value it filled may be changed once, with `board_priority_reason`, and any other change, and P0, needs `board_priority_words` {\"words\": the Owner's exact words}; after a merged pull request did not finish a Task, set `board_remaining` {\"note\": what is still left} (null removes it). Add a Task's row to a board column with `whimwren_board_write` only when the Owner asks for it, and write a text column with it only while the column is unlocked. Set `board_pause` only on the Owner's words. Clear it only when the Owner explicitly tells you in this conversation to unpause that Task, never on your own judgment: with authority `user_explicit` and `user_confirmed` true, send `board_pause` null and `board_unpause` {\"words\": their exact words} in the same write. A paused Task cannot be claimed. `work_next_not_open` means the project has not switched: work from the board as before. A board level is not the `priority` field: never copy it there (rule 10)."
+      "id": "pr-watch",
+      "before": "Read this section before opening or updating a pull request, evaluating admission, or seeking protected-change authorization.",
+      "after": "Read this section before opening or updating a pull request, evaluating admission, or seeking protected-change authorization.\n\n- After you open a pull request, watch it to a result: merged, closed unmerged, or an explicit handover to the Owner. If any channel reports a check went red, handle that failure before other work. If you cannot watch it, write \"这个 PR 没人盯\" in the Task and tell the Owner. Watch with your host's PR subscription as an accelerator plus a low-frequency backstop when your host has it; otherwise run `scripts/whimwren-wait-pr.mjs` as a background command (ships in the Whimwren plugin; hosts without plugin support install the same file locally). The watcher is not a machine hook and costs no model quota while it waits."
     }
   ]
 }

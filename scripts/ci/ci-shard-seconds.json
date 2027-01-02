@@ -1,4 +1,5 @@
 {
+  "apps/whimwren-cloud/tests/adapter-claim-check-db.test.mjs": 12,
   "apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs": 1,
   "apps/whimwren-cloud/tests/agent-contract-layering.test.mjs": 1,
   "apps/whimwren-cloud/tests/agent-messages-db.test.mjs": 4,

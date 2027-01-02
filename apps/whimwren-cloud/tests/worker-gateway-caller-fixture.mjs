@@ -73,8 +73,10 @@ SCOPE_MIGRATIONS.push('20270102140000_task_occupancy_follows_claim_end_v1.sql');
 SCOPE_MIGRATIONS.push('20270102170000_project_hooks_review_v1.sql');
 // The one priority order patches the Task reads and writes those steps leave, so it follows them all.
 SCOPE_MIGRATIONS.push('20270102180000_priority_merge_v1.sql');
+// The adapter registry patches the claim issue and record write those steps leave, so it follows them all.
+SCOPE_MIGRATIONS.push('20270102190000_adapter_claim_check_v1.sql');
 // The board write adds its branch to the OAuth dispatcher and reads the order that step creates.
-SCOPE_MIGRATIONS.push('20270102190000_priority_board_v1.sql');
+SCOPE_MIGRATIONS.push('20270102200000_priority_board_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
@@ -130,7 +132,7 @@ export const RESPONSE_REMINDERS_SIGNATURE = 'whimwren_response_reminders_v1(text
 export const BOARD_READ_SIGNATURE = 'whimwren_board_read_v1(text,jsonb)';
 // Taking the next task (20261231090000): for the Worker gateway only.
 export const WORK_NEXT_SIGNATURE = 'whimwren_work_next_v1(text,jsonb)';
-// Writing a board column over a connection (20270102190000): for the Worker gateway only.
+// Writing a board column over a connection (20270102200000): for the Worker gateway only.
 export const BOARD_WRITE_SIGNATURE = 'whimwren_board_write_v1(text,jsonb)';
 // Independent review receipts (20261231230000): submit and read, for the Worker gateway only.
 export const WORK_REVIEW_SIGNATURES = ['whimwren_work_review_read_v1(text,jsonb)',

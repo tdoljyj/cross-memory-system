@@ -1,4 +1,4 @@
--- Rollback of 20270102190000_priority_board_v1. Turn the switch off first. Columns the Owner added on the web stay as
+-- Rollback of 20270102200000_priority_board_v1. Turn the switch off first. Columns the Owner added on the web stay as
 -- ordinary board sections; their texts and versions are kept.
 set local lock_timeout = '5s';
 do $rollback$

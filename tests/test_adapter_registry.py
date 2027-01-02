@@ -47,7 +47,7 @@ class RegistrySeedTest(unittest.TestCase):
         )
 
     def test_first_adapter_and_bootstrap_state_are_honest(self) -> None:
-        self.assertEqual(self.registry["status"], "pending_bootstrap_approval")
+        self.assertEqual(self.registry["status"], "effective")
         self.assertEqual(self.registry["canonical_plugin_name"], "whimwren")
         hosts = {host["host_kind"]: host for host in self.registry["hosts"]}
         self.assertEqual(hosts["claude-code"]["declared_level"], "L3")
@@ -70,8 +70,8 @@ class RegistrySeedTest(unittest.TestCase):
             core for core in self.registry["cores"]
             if core["core_id"] == "whimwren.core.server"
         )
-        self.assertIsNone(server["bootstrap"]["approved_by"])
-        self.assertIsNone(server["bootstrap"]["extraction_deadline"])
+        self.assertEqual(server["bootstrap"]["approved_by"], "owner")
+        self.assertEqual(server["bootstrap"]["extraction_deadline"], "2027-01-16")
         self.assertTrue(server["bootstrap"]["coupling_debt"])
 
 
