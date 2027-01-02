@@ -1,0 +1,4 @@
+# The upload zip is `git archive HEAD:integrations/claude-code/whimwren`: a subtree archive does not read the
+# root .gitattributes, so without this line a Windows checkout (core.autocrlf) zips CRLF and sh fails.
+* text=auto eol=lf
+.gitattributes export-ignore
