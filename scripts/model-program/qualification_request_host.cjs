@@ -182,8 +182,11 @@ function prepareFixedQualificationOwnerBinding({requestBytes,expectedRequestSha2
   // The qualification approval carrier is record.type_fields.binding, not the
   // development rationale.model_development_experiment_approval object.
   const artifacts = validateBinding(record.type_fields?.binding, p);
-  // The reader pins request_sha256 to the binding decision's own content hash.
-  need(expectedRequestSha256 === record.content_hash, 'REQUEST_BINDING_MISMATCH');
+  // The reader pins request_sha256 to the binding decision: prefer an explicit
+  // type_fields.request_sha256 (the request payload exceeds the 8000-char record
+  // content limit, so it cannot be the content itself); fall back to content_hash.
+  need(expectedRequestSha256 === (record.type_fields?.request_sha256 ?? record.content_hash),
+    'REQUEST_BINDING_MISMATCH');
   need(profileRecord && profileRecord.id === PROFILE_RECORD_ID && profileRecord.version === 1
     && UUID.test(profileRecord.id) && SHA.test(profileRecord.content_hash), 'ISSUED_PROFILE_REQUIRED');
   const rationale = record.type_fields?.rationale;
