@@ -103,6 +103,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
       "whimwren_rules_brief",
       "whimwren_board_read",
       "whimwren_work_next",
+      "whimwren_board_write",
       "whimwren_work_review_submit",
       "whimwren_work_review_read",
     ],
