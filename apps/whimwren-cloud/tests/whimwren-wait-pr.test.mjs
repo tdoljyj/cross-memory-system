@@ -2,10 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
-const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'whimwren-wait-pr.mjs');
-const { collectFailures, decideOutcome } = await import(new URL(`file:///${script.replace(/\\/g, '/')}`).href);
+const scriptPath = fileURLToPath(new URL('../../../scripts/whimwren-wait-pr.mjs', import.meta.url));
+const { collectFailures, decideOutcome } = await import('../../../scripts/whimwren-wait-pr.mjs');
 
 test('collectFailures: flat array form', () => {
   const rollup = [
@@ -46,7 +45,7 @@ test('decideOutcome: open without failures is pending', () => {
 });
 
 test('script exits 4 on missing PR number', () => {
-  const res = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [scriptPath], { encoding: 'utf8' });
   assert.equal(res.status, 4);
   assert.match(res.stdout, /WAIT_PR: error/);
 });

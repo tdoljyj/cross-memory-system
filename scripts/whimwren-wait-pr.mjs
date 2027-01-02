@@ -153,7 +153,6 @@ async function main() {
   }
 }
 
-const thisFile = decodeURIComponent(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-if (process.argv[1] && process.argv[1].replace(/\\/g, '/') === thisFile.replace(/\\/g, '/')) {
+if (import.meta.main) {
   main();
 }
