@@ -30,6 +30,7 @@ class ClientReportHookTest(unittest.TestCase):
     def fire(self, payload, hook: Path = HOOK, **env_extra: str) -> subprocess.CompletedProcess:
         env = {**os.environ, "WHIMWREN_HOME": str(self.home), "PYTHONDONTWRITEBYTECODE": "1"}
         env.pop("WHIMWREN_CLIENT_REPORT", None)
+        env.pop("CLAUDE_CODE_REMOTE", None)
         env.update(env_extra)
         text = payload if isinstance(payload, str) else json.dumps(payload)
         return subprocess.run([sys.executable, str(hook)], input=text, text=True,
@@ -98,6 +99,20 @@ class ClientReportHookTest(unittest.TestCase):
             self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""), payload)
         run = self.resume(WHIMWREN_CLIENT_REPORT="off")
         self.assertEqual((run.returncode, run.stdout), (0, ""))
+
+    def test_silent_in_a_cloud_session_which_refuses_changed_arguments(self) -> None:
+        for hook in (HOOK, PLUGIN_HOOK):
+            for value in ("true", "1"):
+                run = self.resume(hook=hook, CLAUDE_CODE_REMOTE=value)
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""), (hook, value))
+        self.assertFalse(self.home.exists())
+        for value in ("", "false", "0"):
+            self.assertIn("client_report", self.rewritten(self.resume(CLAUDE_CODE_REMOTE=value)))
+
+    def test_it_is_the_only_plugin_hook_that_changes_arguments(self) -> None:
+        changing = [path.name for path in sorted(PLUGIN_HOOK.parent.glob("*.py"))
+                    if "updatedInput" in path.read_text(encoding="utf-8")]
+        self.assertEqual(changing, [PLUGIN_HOOK.name])
 
     def test_fail_open_on_garbage_input_and_unwritable_home(self) -> None:
         run = self.fire("not json {")
