@@ -79,6 +79,8 @@ SCOPE_MIGRATIONS.push('20270102190000_adapter_claim_check_v1.sql');
 SCOPE_MIGRATIONS.push('20270102200000_priority_board_v1.sql');
 // The red-pr rank patches the one priority order above, so it follows it.
 SCOPE_MIGRATIONS.push('20270102210000_red_pr_rank_v1.sql');
+// The switch calls the fill and board functions those steps create; in an empty database it leaves the order off.
+SCOPE_MIGRATIONS.push('20270102220000_priority_switch_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
