@@ -16,11 +16,11 @@ select whimwren_private.priority_patch_v1('whimwren_private.project_board_write_
 $o$if p_op='set_state' and p_input->>'state'='open' and whimwren_private.board_live_v1(p_user,p_project)
     and (not whimwren_private.priority_merge_live_v1() or whimwren_private.priority_task_sections_v1(p_project)) then$o$,
 $n$if p_op='set_state' and p_input->>'state'='open' and whimwren_private.board_live_v1(p_user,p_project) then$n$,1);
-select whimwren_private.priority_patch_v1('whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,whimwren_audit_receipts,whimwren_projects)'::regprocedure,
+select whimwren_private.priority_patch_v1('whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,public.whimwren_audit_receipts,public.whimwren_projects)'::regprocedure,
 $o$  perform whimwren_private.priority_merge_apply_v1(p_user_id,p_binding_id,p_input,p_receipt.id,p_source.id,v_target.id);
   update public.whimwren_projects set lifecycle_status='merged'$o$,
 $n$  update public.whimwren_projects set lifecycle_status='merged'$n$,1);
-select whimwren_private.priority_patch_v1('whimwren_private.project_owner_op_refusal_v1(whimwren_agent_bindings,jsonb)'::regprocedure,
+select whimwren_private.priority_patch_v1('whimwren_private.project_owner_op_refusal_v1(public.whimwren_agent_bindings,jsonb)'::regprocedure,
 $o$'suggested_request',v_suggested,'priority_items',case when v_id is not null and v_target is not null then
         (select nullif(coalesce(jsonb_agg(x.value-'title'),'[]'::jsonb),'[]'::jsonb) from jsonb_array_elements(
           whimwren_private.priority_merge_preview_v1(p_binding.user_id,v_id::uuid,v_target::uuid)) x) end));
@@ -123,7 +123,7 @@ $o$    'next_step',v_next)
       where x.id=p_occupancy.task_id
         and whimwren_private.priority_plan_v1(p_occupancy.user_id,p_occupancy.project_id)),'{}'::jsonb);$o$,
 $n$    'next_step',v_next);$n$,1);
-select whimwren_private.priority_patch_v1('whimwren_private.work_next_v1(whimwren_agent_bindings,uuid,jsonb,text)'::regprocedure,
+select whimwren_private.priority_patch_v1('whimwren_private.work_next_v1(public.whimwren_agent_bindings,uuid,jsonb,text)'::regprocedure,
 $o$      select s.* into v_task from whimwren_private.board_states_v1(v_user,p_project,v_session) s
         left join (select x.id,x.rank,x.hold from whimwren_private.priority_order_v1(v_user,v_session) x
           where whimwren_private.priority_plan_v1(v_user,p_project)) o on o.id=s.id

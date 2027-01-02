@@ -563,7 +563,7 @@ $function$;
 create or replace function whimwren_private.now_ranking_v1(p_user_id uuid, p_scope text) returns uuid[]
 language sql stable set search_path to '' as $function$
   select case when whimwren_private.priority_plan_v1(p_user_id,
-      case when p_scope like 'project:%' then substr(p_scope,9)::uuid end) then
+      case when p_scope ~ '^project:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then substr(p_scope,9)::uuid end) then
     coalesce((select array[o.id] from whimwren_private.priority_order_v1(p_user_id) o
       join public.whimwren_memories m on m.id=o.id and m.user_id=p_user_id
       where m.canonical_scope=p_scope and o.state in ('todo','in_progress','merging') and o.tier='now' and o.hold is null
@@ -628,7 +628,7 @@ $n$    from stated s
 select whimwren_private.priority_patch_v1('whimwren_private.board_read_v1(uuid,uuid,jsonb)'::regprocedure,
 $o$'blocked_by',c.blocked_by))$o$,
 $n$'blocked_by',c.blocked_by,'why_order',c.why_order))$n$,1);
-select whimwren_private.priority_patch_v1('whimwren_private.work_next_v1(whimwren_agent_bindings,uuid,jsonb,text)'::regprocedure,
+select whimwren_private.priority_patch_v1('whimwren_private.work_next_v1(public.whimwren_agent_bindings,uuid,jsonb,text)'::regprocedure,
 $o$      select s.* into v_task from whimwren_private.board_states_v1(v_user,p_project,v_session) s
         where s.state='todo'
         order by $o$,
@@ -731,7 +731,7 @@ select whimwren_private.priority_patch_v1('whimwren_private.task_board_switch_to
 $o$v_key:=case a.state->>'lane' when 'later'$o$,
 $n$v_key:=case coalesce(a.state->>'lane',case when whimwren_private.priority_merge_live_v1() and exists(select 1 from public.whimwren_memories x
         where x.id=a.id::uuid and x.type_fields->>'execution_bucket' is distinct from 'now') then 'later' end) when 'later'$n$,1);
-select whimwren_private.priority_patch_v1('whimwren_private.project_owner_op_refusal_v1(whimwren_agent_bindings,jsonb)'::regprocedure,
+select whimwren_private.priority_patch_v1('whimwren_private.project_owner_op_refusal_v1(public.whimwren_agent_bindings,jsonb)'::regprocedure,
 $o$'suggested_request',v_suggested));
   end if;
   if p_input->'user_confirmed'$o$,
@@ -740,7 +740,7 @@ $n$'suggested_request',v_suggested,'priority_items',case when v_id is not null a
           whimwren_private.priority_merge_preview_v1(p_binding.user_id,v_id::uuid,v_target::uuid)) x) end));
   end if;
   if p_input->'user_confirmed'$n$,1);
-select whimwren_private.priority_patch_v1('whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,whimwren_audit_receipts,whimwren_projects)'::regprocedure,
+select whimwren_private.priority_patch_v1('whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,public.whimwren_audit_receipts,public.whimwren_projects)'::regprocedure,
 $o$  update public.whimwren_projects set lifecycle_status='merged'$o$,
 $n$  perform whimwren_private.priority_merge_apply_v1(p_user_id,p_binding_id,p_input,p_receipt.id,p_source.id,v_target.id);
   update public.whimwren_projects set lifecycle_status='merged'$n$,1);
