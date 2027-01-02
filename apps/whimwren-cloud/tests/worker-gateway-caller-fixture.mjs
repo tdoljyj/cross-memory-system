@@ -130,6 +130,12 @@ export const WORK_REVIEW_SIGNATURES = ['whimwren_work_review_read_v1(text,jsonb)
 export const CLIENT_ADVISORIES_SIGNATURES = ['whimwren_client_advisories_sync_v1(text,jsonb)',
   'whimwren_client_advisory_notify_due_v1(text,jsonb)',
   'whimwren_client_advisory_notify_report_v1(text,jsonb)'];
+// Red PR report and reminders (20270102163000): the holder's session reminders
+// beside tool answers and the 30-minute fix-red Owner push due/report pair, for
+// the Worker gateway only.
+export const RED_PR_GATEWAY_SIGNATURES = ['whimwren_red_pr_reminders_v1(text,jsonb)',
+  'whimwren_red_pr_notify_due_v1(text,jsonb)',
+  'whimwren_red_pr_notify_report_v1(text,jsonb)'];
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -291,6 +297,7 @@ export async function assertGatewayCloseoutBoundary(db) {
   const workNext = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_NEXT_SIGNATURE])).rows[0].present;
   const workReview = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_REVIEW_SIGNATURES[0]])).rows[0].present;
   const clientAdvisories = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CLIENT_ADVISORIES_SIGNATURES[0]])).rows[0].present;
+  const redPr = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RED_PR_GATEWAY_SIGNATURES[0]])).rows[0].present;
   const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const m2Issued = (await db.query('select to_regprocedure($1) is not null present',
     ['public.whimwren_model_m2_qualification_issue_candidate(text,jsonb)'])).rows[0].present;
@@ -300,7 +307,7 @@ export async function assertGatewayCloseoutBoundary(db) {
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
     ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(boardRead ? [BOARD_READ_SIGNATURE] : []), ...(workNext ? [WORK_NEXT_SIGNATURE] : []), ...(workReview ? WORK_REVIEW_SIGNATURES : []), ...(clientAdvisories ? CLIENT_ADVISORIES_SIGNATURES : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
     ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : []),
-    ...(m2Issued ? M2_QUALIFICATION_GATEWAY_SIGNATURES : [])].sort();
+    ...(m2Issued ? M2_QUALIFICATION_GATEWAY_SIGNATURES : []), ...(redPr ? RED_PR_GATEWAY_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');
   const self = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CONNECTION_SELF_SIGNATURE])).rows[0].present;
