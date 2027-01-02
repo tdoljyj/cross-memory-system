@@ -1,5 +1,6 @@
 -- Rollback of 20270102150000_work_claim_drop_resend_key_v1: a replayed claim, takeover or handover collection
 -- issues a new key again where key confirmation is off, and claim views carry key_unconfirmed. Writes no data.
+begin;
 set local lock_timeout = '5s';
 set local search_path = public, extensions;
 
@@ -130,3 +131,4 @@ $r$)
   end loop;
 end $patch$;
 notify pgrst,'reload schema';
+commit;
