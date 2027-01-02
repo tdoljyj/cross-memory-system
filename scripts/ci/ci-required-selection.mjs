@@ -528,6 +528,9 @@ export const SUITE_COMMANDS = {
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'scripts/test_update_whimwren_skills.py', 'plugins/whimwren/test_build_bundle.py'] },
     // The Codex local plugin's package validator (it was on the uncovered list; B6 PR-5 moved it to integrations/codex/whimwren).
     { cwd: '.', argv: ['node', '--test', 'integrations/codex/whimwren/validate-package.test.mjs'] },
+    // The M2 qualification entry's own source-only node tests (Task 1502fd80): reader, host bridge, request preparation.
+    { cwd: '.', argv: ['node', '--test', 'tests/test_model_qualification_whimwren_currentness.cjs',
+      'tests/test_model_qualification_host_bridge.cjs', 'tests/test_model_qualification_request_host.cjs'] },
     // VERSION and its git tag agree (ComponentVersioning v0.2; the checkout has full history).
     { cwd: '.', argv: [PYTHON, 'scripts/ci/whimwren_release_tags.py', 'check'] },
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'scripts/ci/test_whimwren_release_tags.py'] },
