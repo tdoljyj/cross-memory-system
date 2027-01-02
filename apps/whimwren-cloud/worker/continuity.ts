@@ -3111,8 +3111,12 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
   }
   const folded = withWorkClaimContext(value, AGENT_CONTRACT_VERSION, claims);
   // Project hooks (Task 503ec706): the plugin caches them from this result. Absent means "not read": it keeps its cache.
-  const hooks = claims && typeof claims === "object" ? (claims as Record<string, unknown>).project_hooks : undefined;
-  return Array.isArray(hooks) ? { ...(folded as Record<string, unknown>), project_hooks: hooks } : folded;
+  // The scope names the projects the list speaks for, so the plugin can drop what is no longer in it.
+  const { project_hooks: hooks, project_hooks_scope: hookScope } =
+    claims && typeof claims === "object" ? claims as Record<string, unknown> : {};
+  if (!Array.isArray(hooks)) return folded;
+  return { ...(folded as Record<string, unknown>), project_hooks: hooks,
+    ...(Array.isArray(hookScope) ? { project_hooks_scope: hookScope } : {}) };
 }
 
 // Agent Messaging v0.1: what other Agents sent this caller. A failed summary
