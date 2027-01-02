@@ -4,6 +4,9 @@ const testEnv = name => process.env['WHIMWREN_MODEL_SOURCE_TEST_' + name];
 const {makeQualificationHostBridge, makeWhimwrenQualificationHostBridge,
   runFixedQualificationChild, SCHEMA, BOOTSTRAP_SCHEMA} =
   require('../scripts/model-program/qualification_host_bridge.cjs');
+// win32-suite tests remove their temp directories only through test-temp-cleanup.mjs
+// (the static guard in scripts/ci/test-output-capture.test.mjs bans bare recursive deletes there).
+const { removeTestDirectory } = require('../scripts/ci/test-temp-cleanup.mjs');
 const SCOPE = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const TASK = '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a';
 const PROFILE_ID = 'M2-QUALIFICATION-REFERENCE-BASELINE-0ceb6352ce11';
@@ -231,7 +234,7 @@ test('qualification controller captures private bootstrap and nested bytes witho
     assert.equal(result.observation_capture.raw.encoding, 'base64');
     assert.equal(result.elapsed_seconds.encoding, 'float64_hex');
     assert.equal(Buffer.from(result.observation_capture.raw.data, 'base64').toString(), 'SOURCE ONLY');
-  } finally { await f.fs.rm(f.root, {recursive: true}); }
+  } finally { await removeTestDirectory(f.root); }
 });
 
 test('qualification controller refuses any issued pin other than one attempt', {skip: WINDOWS_ONLY}, async () => {
@@ -239,7 +242,7 @@ test('qualification controller refuses any issued pin other than one attempt', {
   try {
     await assert.rejects(runFixedQualificationChild({...f.args,
       issued: {...f.args.issued, max_attempts: 2}}), /QUALIFICATION_SINGLE_ATTEMPT/);
-  } finally { await f.fs.rm(f.root, {recursive: true}); }
+  } finally { await removeTestDirectory(f.root); }
 });
 
 test('qualification controller rejects startup drift and incomplete closure before launching', {skip: WINDOWS_ONLY}, async () => {
@@ -249,7 +252,7 @@ test('qualification controller rejects startup drift and incomplete closure befo
     await assert.rejects(runFixedQualificationChild(wrong), /STARTUP_PINS/);
     await assert.rejects(runFixedQualificationChild({...f.args,
       sourceFiles: f.args.sourceFiles.slice(1)}), /SOURCE_CLOSURE/);
-  } finally { await f.fs.rm(f.root, {recursive: true}); }
+  } finally { await removeTestDirectory(f.root); }
 });
 
 test('refusal allows real non-model child cleanup and a typed failed terminal', {skip: WINDOWS_ONLY}, async () => {
@@ -273,7 +276,7 @@ test('refusal allows real non-model child cleanup and a typed failed terminal', 
     assert.equal(result.owned_cleanup_verified, true);
     assert.equal(result.budget_reservation.status, 'SPENT_BEFORE_MODEL_LOAD');
     assert.equal(calls(), 1, 'refusal is delivered once without a new protected read');
-  } finally { await f.fs.rm(f.root, {recursive: true}); }
+  } finally { await removeTestDirectory(f.root); }
 });
 
 test('another effect request after refusal is killed before any protected read', {skip: WINDOWS_ONLY}, async () => {
@@ -289,7 +292,7 @@ test('another effect request after refusal is killed before any protected read',
   try {
     await assert.rejects(runFixedQualificationChild(f.args), /CURRENTNESS_AFTER_REFUSAL/);
     assert.equal(calls(), 1, 'sealed admission cannot dispatch the second request');
-  } finally { await f.fs.rm(f.root, {recursive: true}); }
+  } finally { await removeTestDirectory(f.root); }
 });
 
 test('an unresolved protected reader cannot extend the fixed deadline', {skip: WINDOWS_ONLY}, async () => {
@@ -302,5 +305,5 @@ test('an unresolved protected reader cannot extend the fixed deadline', {skip: W
     // No stopwatch: the guard forbids real-clock reads in test code. The rejects itself
     // proves the controller's fixed deadline fired while the reader stayed hung.
     await assert.rejects(runFixedQualificationChild(f.args), /DEADLINE/);
-  } finally { await f.fs.rm(f.root, {recursive: true}); }
+  } finally { await removeTestDirectory(f.root); }
 });
