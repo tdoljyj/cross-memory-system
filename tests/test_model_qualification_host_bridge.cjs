@@ -16,6 +16,9 @@ const GATES = ['trusted_execution_entry_installed',
   'binding_and_artifacts_CURRENT', 'create_only_ledger_max1_no_retry',
   'stop_on_consumed_or_unknown'];
 const clone = value => JSON.parse(JSON.stringify(value));
+// The fixed bridge asserts process.platform === 'win32' and a Windows SystemRoot for its child,
+// so its controller tests only run where the bridge runs (the win32-only model-qualification suite).
+const WINDOWS_ONLY = process.platform === 'win32' ? false : 'the fixed bridge runs on the Windows host only';
 
 // These are explicitly Source fixtures, not actual Owner approval or permission.
 function bridgeFixture() {
@@ -153,11 +156,21 @@ async function controllerFixture(action, {wallSeconds = 12} = {}) {
   const python = await pin(pythonPath);
   const sourceFiles = await Promise.all(names.map(name => pin(path.join(root, name))));
   const environment = {};
-  for (const name of ['SystemRoot', 'WINDIR', 'TEMP', 'TMP']) {
-    const key = Object.keys(process.env).find(k => k.toLowerCase() === name.toLowerCase());
-    if (key) environment[name] = process.env[key];
+  if (process.platform === 'win32') {
+    for (const name of ['SystemRoot', 'WINDIR', 'TEMP', 'TMP']) {
+      const key = Object.keys(process.env).find(k => k.toLowerCase() === name.toLowerCase());
+      if (key) environment[name] = process.env[key];
+    }
+    environment.PATH = path.join(environment.SystemRoot, 'System32');
+  } else {
+    // Linux/macOS runners have no SystemRoot (path.join(undefined) threw ERR_INVALID_ARG_TYPE);
+    // a minimal fixed PATH keeps the child isolated the same way the Windows branch does.
+    for (const name of ['HOME', 'TMPDIR', 'LANG']) {
+      const key = Object.keys(process.env).find(k => k.toLowerCase() === name.toLowerCase());
+      if (key) environment[name] = process.env[key];
+    }
+    environment.PATH = [path.dirname(pythonPath), '/usr/bin', '/bin'].join(path.delimiter);
   }
-  environment.PATH = path.join(environment.SystemRoot, 'System32');
   const issued = {status: 'ISSUED', task_id: TASK, profile_id: PROFILE_ID,
     profile_record_id: PROFILE_REC, profile_sha256: '3'.repeat(64), request_sha256: '1'.repeat(64),
     execution_plan_sha256: digest(stable(plan)), claim_id: 'SOURCE-ONLY-CLAIM', claim_fence: 1,
@@ -211,7 +224,7 @@ function refuseProtectedRead(fixture) {
 
 const sourceOnlyHost = 'class SourceOnlyHost:\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def execute(self,identity,plan): return {"owned_cleanup_verified":True,"authority_effect":"NONE","elapsed_seconds":1e-7,"budget_reservation":{"status":"SPENT_BEFORE_MODEL_LOAD"},"observation_capture":{"raw":b"SOURCE ONLY"}}\nFixedDevelopmentEntry.for_whimwren_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())';
 
-test('qualification controller captures private bootstrap and nested bytes without a model', async () => {
+test('qualification controller captures private bootstrap and nested bytes without a model', {skip: WINDOWS_ONLY}, async () => {
   const f = await controllerFixture(sourceOnlyHost);
   try {
     const result = await runFixedQualificationChild(f.args);
@@ -221,7 +234,7 @@ test('qualification controller captures private bootstrap and nested bytes witho
   } finally { await f.fs.rm(f.root, {recursive: true}); }
 });
 
-test('qualification controller refuses any issued pin other than one attempt', async () => {
+test('qualification controller refuses any issued pin other than one attempt', {skip: WINDOWS_ONLY}, async () => {
   const f = await controllerFixture(sourceOnlyHost);
   try {
     await assert.rejects(runFixedQualificationChild({...f.args,
@@ -229,7 +242,7 @@ test('qualification controller refuses any issued pin other than one attempt', a
   } finally { await f.fs.rm(f.root, {recursive: true}); }
 });
 
-test('qualification controller rejects startup drift and incomplete closure before launching', async () => {
+test('qualification controller rejects startup drift and incomplete closure before launching', {skip: WINDOWS_ONLY}, async () => {
   const f = await controllerFixture('raise Exception("MUST NOT LAUNCH")');
   try {
     const wrong = {...f.args, workingDirectory: __dirname};
@@ -239,7 +252,7 @@ test('qualification controller rejects startup drift and incomplete closure befo
   } finally { await f.fs.rm(f.root, {recursive: true}); }
 });
 
-test('refusal allows real non-model child cleanup and a typed failed terminal', async () => {
+test('refusal allows real non-model child cleanup and a typed failed terminal', {skip: WINDOWS_ONLY}, async () => {
   const f = await controllerFixture(refusedChildFixture(`  process=subprocess.Popen([sys.executable,"-I","-S","-c","import time;time.sleep(60)"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   refused=False
   try:
@@ -263,7 +276,7 @@ test('refusal allows real non-model child cleanup and a typed failed terminal', 
   } finally { await f.fs.rm(f.root, {recursive: true}); }
 });
 
-test('another effect request after refusal is killed before any protected read', async () => {
+test('another effect request after refusal is killed before any protected read', {skip: WINDOWS_ONLY}, async () => {
   const f = await controllerFixture(refusedChildFixture(`  try:
    channel("running",binding)
   except Exception:
@@ -279,7 +292,7 @@ test('another effect request after refusal is killed before any protected read',
   } finally { await f.fs.rm(f.root, {recursive: true}); }
 });
 
-test('an unresolved protected reader cannot extend the fixed deadline', async () => {
+test('an unresolved protected reader cannot extend the fixed deadline', {skip: WINDOWS_ONLY}, async () => {
   const f = await controllerFixture(refusedChildFixture(`  try:
    channel("preflight",binding)
   except Exception:

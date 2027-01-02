@@ -354,6 +354,9 @@ export const SUITES = {
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
       'scripts/update_whimwren_skills.py', 'scripts/test_update_whimwren_skills.py', 'plugins/whimwren/**',
       'VERSION', '.claude/settings.json', 'scripts/ci/whimwren_release_tags.py', 'scripts/ci/test_whimwren_release_tags.py'],
+    // The fixed qualification entry (Task 1502fd80): its bridge and Python child require a Windows
+    // host, so its tests live in the win32-only model-qualification suite over the entry's scripts.
+    'model-qualification': ['scripts/model-program/**', 'tests/test_model_qualification_*.cjs'],
     'runner-budget-policy': ['.github/workflows/**', 'scripts/ci/validate_runner_budget_policy.py',
       'scripts/ci/test_validate_runner_budget_policy.py'],
     'admission-self-tests': [...RESIDENT_AND_SOURCE, '.github/workflows/**'],
@@ -439,6 +442,9 @@ export const SUITE_PLATFORMS = {
   'production-schema': { platforms: ['linux'], reason: 'the embedded PostgreSQL replay uses the Linux binary package' },
   // Repository bookkeeping with one answer for a commit whatever the host: once is enough (execute once, ADR 0003).
   'components': { platforms: ['linux'], reason: 'a commit has one component state; checked once' },
+  // The fixed qualification bridge asserts win32 and a Windows SystemRoot for its child, so only a
+  // Windows host can run it (ADR 0032: a suite runs on every platform its code runs on).
+  'model-qualification': { platforms: ['win32'], reason: 'the fixed bridge and its child run on the Windows host only' },
   'runner-budget-policy': { platforms: ['linux'], reason: 'a commit has one set of workflows; checked once' },
   'pinned-registries': { platforms: ['linux'], reason: 'a commit has one set of pinned bytes; checked once (needs the application dependencies)' },
   'mechanical-outputs': { platforms: ['linux'], reason: 'integrates a throwaway worktree from the Linux dependency store; one answer for a commit' },
@@ -528,12 +534,15 @@ export const SUITE_COMMANDS = {
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'scripts/test_update_whimwren_skills.py', 'plugins/whimwren/test_build_bundle.py'] },
     // The Codex local plugin's package validator (it was on the uncovered list; B6 PR-5 moved it to integrations/codex/whimwren).
     { cwd: '.', argv: ['node', '--test', 'integrations/codex/whimwren/validate-package.test.mjs'] },
-    // The M2 qualification entry's own source-only node tests (Task 1502fd80): reader, host bridge, request preparation.
-    { cwd: '.', argv: ['node', '--test', 'tests/test_model_qualification_whimwren_currentness.cjs',
-      'tests/test_model_qualification_host_bridge.cjs', 'tests/test_model_qualification_request_host.cjs'] },
     // VERSION and its git tag agree (ComponentVersioning v0.2; the checkout has full history).
     { cwd: '.', argv: [PYTHON, 'scripts/ci/whimwren_release_tags.py', 'check'] },
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'scripts/ci/test_whimwren_release_tags.py'] },
+  ],
+  // The M2 qualification entry's own source-only node tests (Task 1502fd80): reader, host bridge,
+  // request preparation. Windows-only suite: the bridge and its child run on the Windows host only.
+  'model-qualification': [
+    { cwd: '.', argv: ['node', '--test', 'tests/test_model_qualification_whimwren_currentness.cjs',
+      'tests/test_model_qualification_host_bridge.cjs', 'tests/test_model_qualification_request_host.cjs'] },
   ],
   'runner-budget-policy': [
     { cwd: '.', argv: [PYTHON, 'scripts/ci/validate_runner_budget_policy.py'], quiet: true },
