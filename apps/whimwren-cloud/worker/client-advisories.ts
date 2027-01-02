@@ -259,7 +259,16 @@ function candidate(
   target: string, ownerMessage: string, details: Record<string, unknown>,
 ): AdvisoryCandidate {
   const key = `${kind}:${classification}:${shortHash(target)}`;
-  return { id: key, key, kind, classification, severity, action, target, owner_message: ownerMessage, details };
+  // The database caps target at 512 chars (migration 20270101193000) and
+  // rejects the whole sync past it; the Worker then fails open to an empty
+  // advisory list. A missing-tools target is the joined name list, which
+  // crosses 512 at ~21 tools — exactly the stalest clients went silent.
+  // The key already hashes the full target, so cap only the stored copy
+  // (with the hash suffix keeping distinct sets distinguishable) and ids
+  // stay unchanged.
+  const storedTarget = target.length <= 512 ? target
+    : `${target.slice(0, 512 - 17)}:${shortHash(target)}`;
+  return { id: key, key, kind, classification, severity, action, target: storedTarget, owner_message: ownerMessage, details };
 }
 
 const assertedNote = (source: ClientReport["source"]) =>
@@ -378,9 +387,13 @@ export function computeCandidates(input: ComputeInput): AdvisoryCandidate[] {
     }
 
     // Reported but no longer served: calling it would fail (§2.1 removed).
+    // whimwren_account_profile is served in tools/list only to authenticated
+    // account connections and is not in the expected table; an accurate
+    // report carrying it is not a removed tool.
     const reported = new Set([...(discovered.set ?? []), ...(visible.set ?? [])]);
     const removed = [...reported]
       .filter(name => !expectedByName.has(name) && !batch1SuppressedTool(name)
+        && name !== "whimwren_account_profile"
         && !expected.some(tool => tool.name === name))
       .sort();
     if (removed.length > 0) {
