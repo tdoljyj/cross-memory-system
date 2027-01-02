@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -1488,6 +1489,47 @@ class ProjectHooksTest(unittest.TestCase):
         self.assertEqual((stored[self.OTHER]["mode"], stored[self.OTHER]["version"]), ("off", 2))
         self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))
         self.assertEqual(self.records(), [])
+
+    def stored(self) -> dict:
+        projects = json.loads(self.cache().read_text(encoding="utf-8"))["projects"]
+        return {project: sorted(entry["repositories"]) for project, entry in projects.items()}
+
+    def test_a_list_with_its_scope_drops_what_those_projects_no_longer_have(self):
+        empty = {"status": "ok", "project_hooks": []}
+        self.assertSilent(self.resume(self.other, {**empty, "project_hooks_scope": ["*"]}))
+        self.assertFalse(self.cache().exists())
+        self.resume(self.other, self.settings())
+        self.resume(self.other, {**empty, "project_hooks_scope": ["global", "project:" + "9" * 36]})
+        self.assertEqual(self.stored(), {self.PROJECT: [self.OTHER]})  # the scope does not cover the project
+        self.resume(self.other, {**empty, "project_hooks_scope": ["project:" + self.PROJECT]})
+        self.assertEqual(self.stored(), {})
+        self.assertSilent(self.pre(self.other, "Bash", {"command": "git push"}))
+        self.assertEqual(self.records(), [])
+
+    def test_another_connection_keeps_its_projects_and_a_renamed_project_is_added_to(self):
+        def answer(connection: str, project: str, repository: str, scope: list[str]) -> None:
+            self.assertSilent(self.run_hook(self.other, {
+                "hook_event_name": "PostToolUse", "tool_name": f"mcp__{connection}__whimwren_session_resume",
+                "tool_input": {}, "tool_response": {**self.settings(repository=repository), "project_hooks_scope": scope,
+                    "project_hooks": [{"project_id": project, "repository": repository, "mode": "record"}]}}))
+
+        def cached() -> dict:
+            projects = json.loads(self.cache().read_text(encoding="utf-8"))["projects"]
+            return {key: sorted(value["repositories"]) for key, value in projects.items()}
+
+        first, second, third = "github.com/a/one", "github.com/a/two", "github.com/a/three"
+        answer("work", "p1", first, ["*"])
+        answer("home", "p2", second, ["*"])
+        self.assertEqual(cached(), {"p1": [first], "p2": [second]})
+        answer("home", "p1", third, ["project:merged-away"])
+        self.assertEqual(cached(), {"p1": sorted([first, third]), "p2": [second]})
+
+    def test_git_is_asked_once_per_directory_in_one_call(self):
+        asked = []
+        with mock.patch.object(GUARD, "ask_remote_urls", side_effect=lambda path: asked.append(path) or ["u"]), \
+                mock.patch.object(GUARD, "_remotes", {}):
+            self.assertEqual([GUARD.remote_urls(self.other), GUARD.remote_urls(self.other)], [["u"], ["u"]])
+        self.assertEqual(len(asked), 1)
 
     def test_recording_never_blocks_and_writes_codes_only(self):
         self.resume(self.other, self.settings())

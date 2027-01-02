@@ -583,5 +583,20 @@ test('项目钩子：会话读取带出当前连接可读项目的设置（含 o
   assert.equal(typeof all[0].updated_at, 'string');
   await admin.query('update public.whimwren_agent_bindings set context_keys=$2 where id=$1',
     [who.id, ['global', `project:${other}`]]);
-  assert.deepEqual((await sessionRead(who)).project_hooks.map(x => x.repository), ['github.com/octo/two']);
+  const narrowed = await sessionRead(who);
+  assert.deepEqual(narrowed.project_hooks.map(x => x.repository), ['github.com/octo/two']);
+  assert.deepEqual(narrowed.project_hooks_scope, ['global', `project:${other}`]);
+  // A merged project's repository is read under the project it was merged into.
+  await admin.query('update public.whimwren_projects set merged_into_project_id=$2 where id=$1', [id, other]);
+  assert.deepEqual((await sessionRead(who)).project_hooks.map(x => [x.project_id, x.repository]),
+    [[other, 'github.com/octo/one'], [other, 'github.com/octo/two']]);
+});
+
+test('项目钩子：一个账号最多登记 200 个仓库，已登记的还能改', async () => {
+  await admin.query('delete from whimwren_private.project_hook_repositories_v1');
+  const id = await project();
+  await admin.query(`insert into whimwren_private.project_hook_repositories_v1(user_id,repository,project_id,mode,version)
+    select $1,'github.com/octo/many'||n,$2,'record',1 from generate_series(1,200) n`, [owner, id]);
+  assert.equal((await hooks(hook(id, 'github.com/octo/one-more'))).error_code, 'repository_limit');
+  assert.equal((await hooks(hook(id, 'github.com/octo/many7', 'off'))).status, 'ok');
 });
