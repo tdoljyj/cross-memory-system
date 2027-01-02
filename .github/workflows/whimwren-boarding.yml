@@ -250,11 +250,11 @@ jobs:
               print("::error title=trivy-db::invalid metadata version or timestamps"); sys.exit(1)
           if over<=0: sys.exit(0)
           if over<=168:
-              print(f"::warning title=trivy-db::vulnerability DB overdue by {over:.1f}h, within 7d grace; scanning with DB aged {age:.1f}h")
+              print(f"::warning title=trivy-db::vulnerability DB overdue by {over:.1f}h, within 7-day grace; scanning with DB aged {age:.1f}h")
               s=os.environ.get("GITHUB_STEP_SUMMARY")
-              if s: open(s,"a").write(f"trivy-db overdue by {over:.1f}h (7d grace), DB age {age:.1f}h, UpdatedAt {u}, NextUpdate {n}\n")
+              if s: open(s,"a").write(f"trivy-db overdue by {over:.1f}h (7-day grace), DB age {age:.1f}h, UpdatedAt {u}, NextUpdate {n}\n")
               sys.exit(0)
-          print(f"::error title=trivy-db::vulnerability DB overdue by {over:.1f}h, beyond 7d grace"); sys.exit(1)
+          print(f"::error title=trivy-db::vulnerability DB overdue by {over:.1f}h, beyond 7-day grace"); sys.exit(1)
           '
           checks="$RUNNER_TEMP/whimwren-trivy-checks"; empty="$RUNNER_TEMP/whimwren-trivy-empty"
           mkdir -m 0777 "$checks"
