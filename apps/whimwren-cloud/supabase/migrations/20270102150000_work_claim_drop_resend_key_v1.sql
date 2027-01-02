@@ -1,3 +1,4 @@
+-- whimwren-release: breaking 删掉两个私有的认领钥匙辅助函数，只有本迁移里已改掉的视图函数调用过它们
 -- A claim's key is given once (Owner decision 83b88841, plan v0.5 step 4: remove the old code now).
 --
 -- 1. A replayed claim or takeover answers the claim's state only (key_status: not_repeated), whichever
