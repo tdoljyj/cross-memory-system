@@ -75,6 +75,8 @@ SCOPE_MIGRATIONS.push('20270102170000_project_hooks_review_v1.sql');
 SCOPE_MIGRATIONS.push('20270102180000_priority_merge_v1.sql');
 // The adapter registry patches the claim issue and record write those steps leave, so it follows them all.
 SCOPE_MIGRATIONS.push('20270102190000_adapter_claim_check_v1.sql');
+// The board write adds its branch to the OAuth dispatcher and reads the order that step creates.
+SCOPE_MIGRATIONS.push('20270102200000_priority_board_v1.sql');
 // The red-pr rank patches the one priority order above, so it follows it.
 SCOPE_MIGRATIONS.push('20270102200000_red_pr_rank_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
@@ -132,6 +134,8 @@ export const RESPONSE_REMINDERS_SIGNATURE = 'whimwren_response_reminders_v1(text
 export const BOARD_READ_SIGNATURE = 'whimwren_board_read_v1(text,jsonb)';
 // Taking the next task (20261231090000): for the Worker gateway only.
 export const WORK_NEXT_SIGNATURE = 'whimwren_work_next_v1(text,jsonb)';
+// Writing a board column over a connection (20270102200000): for the Worker gateway only.
+export const BOARD_WRITE_SIGNATURE = 'whimwren_board_write_v1(text,jsonb)';
 // Independent review receipts (20261231230000): submit and read, for the Worker gateway only.
 export const WORK_REVIEW_SIGNATURES = ['whimwren_work_review_read_v1(text,jsonb)',
   'whimwren_work_review_submit_v1(text,jsonb)'];
@@ -206,6 +210,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.' + RULES_BRIEF_SIGNATURE, GATEWAY_ROLE],
   ['public.' + RESPONSE_REMINDERS_SIGNATURE, GATEWAY_ROLE],
   ['public.' + BOARD_READ_SIGNATURE, GATEWAY_ROLE],
+  ['public.' + BOARD_WRITE_SIGNATURE, GATEWAY_ROLE],
   ...WORK_REVIEW_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...CLIENT_ADVISORIES_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
@@ -310,6 +315,7 @@ export async function assertGatewayCloseoutBoundary(db) {
   const responseReminders = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RESPONSE_REMINDERS_SIGNATURE])).rows[0].present;
   const boardRead = (await db.query('select to_regprocedure($1) is not null present', ['public.' + BOARD_READ_SIGNATURE])).rows[0].present;
   const workNext = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_NEXT_SIGNATURE])).rows[0].present;
+  const boardWrite = (await db.query('select to_regprocedure($1) is not null present', ['public.' + BOARD_WRITE_SIGNATURE])).rows[0].present;
   const workReview = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_REVIEW_SIGNATURES[0]])).rows[0].present;
   const clientAdvisories = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CLIENT_ADVISORIES_SIGNATURES[0]])).rows[0].present;
   const redPr = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RED_PR_GATEWAY_SIGNATURES[0]])).rows[0].present;
@@ -321,7 +327,7 @@ export async function assertGatewayCloseoutBoundary(db) {
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
-    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(boardRead ? [BOARD_READ_SIGNATURE] : []), ...(workNext ? [WORK_NEXT_SIGNATURE] : []), ...(workReview ? WORK_REVIEW_SIGNATURES : []), ...(clientAdvisories ? CLIENT_ADVISORIES_SIGNATURES : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
+    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(boardRead ? [BOARD_READ_SIGNATURE] : []), ...(workNext ? [WORK_NEXT_SIGNATURE] : []), ...(boardWrite ? [BOARD_WRITE_SIGNATURE] : []), ...(workReview ? WORK_REVIEW_SIGNATURES : []), ...(clientAdvisories ? CLIENT_ADVISORIES_SIGNATURES : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
     ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : []),
     ...(m2Issued ? M2_QUALIFICATION_GATEWAY_SIGNATURES : []), ...(redPr ? RED_PR_GATEWAY_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
