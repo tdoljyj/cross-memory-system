@@ -136,6 +136,9 @@ export const CLIENT_ADVISORIES_SIGNATURES = ['whimwren_client_advisories_sync_v1
 export const RED_PR_GATEWAY_SIGNATURES = ['whimwren_red_pr_reminders_v1(text,jsonb)',
   'whimwren_red_pr_notify_due_v1(text,jsonb)',
   'whimwren_red_pr_notify_report_v1(text,jsonb)'];
+// The CI train's red-PR report door (20270102163000): one anon-granted RPC the
+// scanner calls with the public key and its own binding token in the body.
+export const RED_PR_REPORT_SIGNATURE = 'whimwren_red_pr_report_v1(text,jsonb)';
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -198,6 +201,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...PROJECT_BOARD_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...M2_QUALIFICATION_GATEWAY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
+  ...RED_PR_GATEWAY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
   ['public.' + PR_LIFECYCLE_REPORT_SIGNATURE, 'anon'],
   ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE, 'anon'],
@@ -206,6 +210,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ...OWNER_NOTIFY_GATEWAY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + FLEET_ACCEPT_NOTICE_SIGNATURE, 'anon'],
   ['public.' + FLEET_VERSION_PREFIX_SIGNATURE, 'anon'],
+  ['public.' + RED_PR_REPORT_SIGNATURE, 'anon'],
 ];
 // Replays the sealed closeout SQL unchanged. Where a successor is installed,
 // its own privilege is set aside for the replay and put back afterwards (same
@@ -298,6 +303,7 @@ export async function assertGatewayCloseoutBoundary(db) {
   const workReview = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_REVIEW_SIGNATURES[0]])).rows[0].present;
   const clientAdvisories = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CLIENT_ADVISORIES_SIGNATURES[0]])).rows[0].present;
   const redPr = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RED_PR_GATEWAY_SIGNATURES[0]])).rows[0].present;
+  const redPrReport = (await db.query('select to_regprocedure($1) is not null present', ['public.' + RED_PR_REPORT_SIGNATURE])).rows[0].present;
   const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const m2Issued = (await db.query('select to_regprocedure($1) is not null present',
     ['public.whimwren_model_m2_qualification_issue_candidate(text,jsonb)'])).rows[0].present;
@@ -320,7 +326,7 @@ export async function assertGatewayCloseoutBoundary(db) {
   const anonymous = [...CI_SIGNATURES, ...(self ? [CONNECTION_SELF_SIGNATURE] : []), ...(lifecycle ? [PR_LIFECYCLE_REPORT_SIGNATURE] : []),
     ...(fleetAccept ? [FLEET_ACCEPT_STATUS_SIGNATURE] : []), ...(targeted ? [TARGETED_ADMISSION_SIGNATURE] : []),
     ...(flakyQuarantine ? [FLAKY_QUARANTINE_SIGNATURE] : []), ...(fleetNotice ? [FLEET_ACCEPT_NOTICE_SIGNATURE] : []),
-    ...(fleetPrefix ? [FLEET_VERSION_PREFIX_SIGNATURE] : [])].sort();
+    ...(fleetPrefix ? [FLEET_VERSION_PREFIX_SIGNATURE] : []), ...(redPrReport ? [RED_PR_REPORT_SIGNATURE] : [])].sort();
   assert.deepEqual(await signatures('anon',true), anonymous, ANON_GRANT_HINT);
 }
 
