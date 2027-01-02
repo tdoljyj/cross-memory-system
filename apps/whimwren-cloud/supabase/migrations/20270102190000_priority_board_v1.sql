@@ -23,6 +23,12 @@ create index project_board_layout_history_v1_project on whimwren_private.project
 alter table whimwren_private.project_board_layout_history_v1 enable row level security;
 revoke all on table whimwren_private.project_board_layout_history_v1 from public,anon,authenticated,service_role;
 
+-- Agreed for Whimwren: tasks that stand in no row are listed and not dispatched, so turning the switch on does not
+-- hand out the old unplaced work. The Owner can change it on the page.
+insert into whimwren_private.project_board_rule_v1(project_id,dispatch_unplaced)
+select p.id,false from public.whimwren_projects p where p.id='0597aa60-9b98-4da6-a4ab-63d7705b632f'
+on conflict (project_id) do update set dispatch_unplaced=false;
+
 -- 2. The columns of one board as the page shows them: the stored sections and the two default task columns, in order.
 -- '~now' and '~later' cannot be section keys. A default column without a stored position stands right after the last
 -- dispatched task column, else at the end.
@@ -316,15 +322,20 @@ declare
   b whimwren_private.project_boards_v1;
 begin
   if jsonb_typeof(p_input) is distinct from 'object'
-    or exists(select 1 from jsonb_object_keys(p_input) k where k not in ('project_id','completed'))
+    or exists(select 1 from jsonb_object_keys(p_input) k where k not in ('project_id','completed','preview'))
     or jsonb_typeof(p_input->'project_id') is distinct from 'string'
+    or (p_input ? 'preview' and jsonb_typeof(p_input->'preview') is distinct from 'boolean')
     or (p_input ? 'completed' and jsonb_typeof(p_input->'completed') is distinct from 'boolean')
   then raise exception 'invalid_input' using errcode='22023'; end if;
   v_requested:=lower(p_input->>'project_id');
   v_answer:=whimwren_private.project_board_owned_v1(v_owner,v_requested);
   if v_answer is not null then return v_answer; end if;
   v_project:=v_requested::uuid;
-  if not whimwren_private.priority_merge_live_v1() then return '{"status":"ok","live":false}'::jsonb; end if;
+  if not whimwren_private.priority_merge_live_v1() then
+    if not coalesce((p_input->>'preview')::boolean,false) then return '{"status":"ok","live":false}'::jsonb; end if;
+    -- Lets the order below compute this one project while the switch is off. Nothing is written.
+    perform pg_catalog.set_config('whimwren.priority_preview',v_project::text,true);
+  end if;
   select x.* into r from whimwren_private.project_board_rule_v1 x where x.project_id=v_project;
   select x.* into b from whimwren_private.project_boards_v1 x where x.project_id=v_project;
 
@@ -357,13 +368,15 @@ begin
   into v_tasks,v_completed
   from shown s join public.whimwren_memories m on m.id=s.id and m.user_id=v_owner
   left join live l on l.task_id=s.id left join held h on h.task_id=s.id left join waiting w on w.task_id=s.id;
+  perform pg_catalog.set_config('whimwren.priority_preview','',true);
 
-  return jsonb_build_object('status','ok','live',true,
+  return jsonb_build_object('status','ok','live',whimwren_private.priority_merge_live_v1(),
+    'preview',not whimwren_private.priority_merge_live_v1(),
     'custom',r.project_id is not null or coalesce(b.view_kind,'generic')='sections',
     'content_version',coalesce(b.content_version,0),'board_state',coalesce(b.board_state,'read_only'),
     'ordering',coalesce(r.ordering,'rows'),'dispatch_unplaced',coalesce(r.dispatch_unplaced,true),
     'hidden_status',to_jsonb(coalesce(r.hidden_status,'{}'::text[])),
-    'can_undo',exists(select 1 from whimwren_private.project_board_layout_history_v1 h where h.project_id=v_project),
+    'can_undo',whimwren_private.priority_merge_live_v1() and exists(select 1 from whimwren_private.project_board_layout_history_v1 h where h.project_id=v_project),
     'columns',coalesce((select jsonb_agg(jsonb_build_object('key',c.key,'is_default',c.is_default,'kind',c.kind,
         'dispatched',c.dispatched,'title',c.title,'emoji',c.emoji,'locked',c.locked) order by c.ordinal)
       from whimwren_private.project_board_columns_v1(v_project) c),'[]'::jsonb),
@@ -488,7 +501,8 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
     -- Nothing is read while the switch is off.
     select null::uuid as project_id where whimwren_private.priority_merge_live_v1()
     union all
-    select p.id from public.whimwren_projects p where whimwren_private.priority_merge_live_v1()
+    select p.id from public.whimwren_projects p where (whimwren_private.priority_merge_live_v1()
+        or p.id::text=current_setting('whimwren.priority_preview',true))
       and p.user_id=p_owner and p.merged_into_project_id is null
       and p.dismissed_at is null and whimwren_private.project_is_recognized_v2(p_owner,p.id)
   ), base as materialized (

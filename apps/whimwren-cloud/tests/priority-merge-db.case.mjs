@@ -372,6 +372,11 @@ test('with the switch off the web keeps its old board and nothing writes', async
   assert.deepEqual(await layout('web'), { status: 'ok', live: false });
   // The page asks for that board only when its own read says the switch is on.
   assert.equal((await rpc('whimwren_project_board_v1', { project_id })).priority_live, undefined);
+  // The preview shows the order the switch would give, and leaves nothing behind.
+  const preview = await rpc('whimwren_project_board_layout_v1', { project_id, preview: true });
+  assert.deepEqual([preview.live, preview.preview, preview.can_undo], [false, true, false]);
+  assert.deepEqual(titles(preview), ['w-three', 'w-one', 'w-now']);
+  assert.deepEqual(await layout('web'), { status: 'ok', live: false });
   assert.equal((await rpc('whimwren_project_board_layout_set_v1',
     { project_id, expected_version: 0, action: 'undo' })).error_code, 'priority_not_live');
   assert.equal((await boardWrite({ project_id, section_key: 'queue', expected_version: 1, body: 'x' })).error_code,

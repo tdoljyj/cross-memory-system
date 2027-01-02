@@ -167,5 +167,6 @@ drop function whimwren_private.project_board_snapshot_v1(uuid);
 drop function whimwren_private.project_board_renumber_v1(uuid,text[]);
 drop function whimwren_private.project_board_columns_v1(uuid);
 drop table whimwren_private.project_board_layout_history_v1;
+delete from whimwren_private.project_board_rule_v1 where project_id='0597aa60-9b98-4da6-a4ab-63d7705b632f';
 alter table whimwren_private.project_board_rule_v1 drop column default_columns,drop column hidden_status;
 notify pgrst,'reload schema';

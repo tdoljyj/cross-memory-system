@@ -203,7 +203,7 @@ const SWITCH_REFUSED: Record<string, string> = {
 type Col = { key: string; isDefault: boolean; kind: string; dispatched: boolean; title: string; emoji: string; locked: boolean };
 type Item = { id: string; title: string; state: string; column: string; dispatch: number | null; level: string;
   manual: number; held: boolean; doFirst: boolean; focus: boolean; owner: string; ownerWaiting: boolean };
-type Layout = { custom: boolean; contentVersion: number; ordering: string; dispatchUnplaced: boolean; hidden: string[];
+type Layout = { preview: boolean; custom: boolean; contentVersion: number; ordering: string; dispatchUnplaced: boolean; hidden: string[];
   canUndo: boolean; columns: Col[]; tasks: Item[]; completedTotal: number };
 const STATUS_COLUMNS: [string, string][] = [["waiting_owner", "等你"], ["waiting_dependency", "等别人、等前置"],
   ["paused", "暂停"], ["completed", "已完成"]];
@@ -220,7 +220,7 @@ const LAYOUT_REFUSED: Record<string, string> = {
 
 function parseLayout(value: Json): Layout {
   if (!Array.isArray(value.columns) || !Array.isArray(value.tasks)) throw new RequestFailure(FAILED);
-  return { custom: value.custom === true, contentVersion: Number(value.content_version), ordering: textOf(value.ordering),
+  return { preview: value.preview === true, custom: value.custom === true, contentVersion: Number(value.content_version), ordering: textOf(value.ordering),
     dispatchUnplaced: value.dispatch_unplaced !== false, canUndo: value.can_undo === true,
     completedTotal: Number(value.completed_total ?? 0),
     hidden: Array.isArray(value.hidden_status) ? value.hidden_status.map(textOf) : [],
@@ -544,15 +544,16 @@ function ProjectBoard() {
     } finally { if (epoch.current === generation) setPending(false); }
   }
 
-  async function readLayout(completed: boolean) {
+  // preview: how the board would order, read while the switch is still off. Nothing can be changed from it.
+  async function readLayout(completed: boolean, preview = false) {
     const generation = epoch.current;
     setLayoutError("");
     try {
       const value = await call("whimwren_project_board_layout_v1",
-        { project_id: project, ...(completed ? { completed: true } : {}) });
+        { project_id: project, ...(completed ? { completed: true } : {}), ...(preview ? { preview: true } : {}) });
       if (epoch.current !== generation) return;
       if (value.status !== "ok") throw new RequestFailure(FAILED);
-      if (value.live === true) setLayout(parseLayout(value));
+      if (value.live === true || value.preview === true) setLayout(parseLayout(value));
       else {
         setLayout(null);
         setBoard(previous => previous?.kind === "ok" ? { ...previous, live: false } : previous);
@@ -1033,7 +1034,7 @@ function ProjectBoard() {
 
   function liveColumn(value: Extract<Board, { kind: "ok" }>, view: Layout, column: Col, index: number, hand: boolean) {
     const stored = column.isDefault ? undefined : dedicated?.parts.find(item => item.key === column.key);
-    const writable = dedicated?.boardState === "open";
+    const writable = !view.preview && dedicated?.boardState === "open";
     const tasks = view.tasks.filter(task => task.column === column.key);
     const name = columnName(column);
     if (column.kind !== "tasks") return <div key={column.key}>
@@ -1058,15 +1059,18 @@ function ProjectBoard() {
     const hand = view.columns.some(column => column.kind === "tasks" && !column.isDefault);
     const unplaced = view.tasks.filter(task => task.column === "~pending");
     return <>
-      <h1>{value.name} 的看板</h1>
+      <h1>{value.name} 的看板{view.preview ? "（预览）" : ""}</h1>
+      {view.preview && <p role="status">开关还没开，现在派活和排序还按旧的。这里只能看，不能改。{" "}
+        <button type="button" onClick={() => { setLayout(null); setDone(false); }}>回到现在的看板</button></p>}
       <p className="context-muted">从上到下就是先后。{view.custom ? "这个项目用自定义看板。" : "这个项目用默认看板。"}</p>
-      <button type="button" disabled={pending} onClick={() => { void readLayout(done); void readParts([]); }}>刷新</button>
-      <button type="button" aria-expanded={editing} onClick={() => { setEditing(!editing); setAsking(""); }}>
-        {editing ? "收起修改" : "修改看板"}</button>
+      <button type="button" disabled={pending}
+        onClick={() => { void readLayout(done, view.preview); void readParts([]); }}>刷新</button>
+      {!view.preview && <button type="button" aria-expanded={editing}
+        onClick={() => { setEditing(!editing); setAsking(""); }}>{editing ? "收起修改" : "修改看板"}</button>}
       {layoutError && <p role="alert">{layoutError}</p>}
       {layoutMessage && <p role="alert">{layoutMessage}</p>}
       {partError && <p role="alert">{partError}</p>}
-      {keyCard()}
+      {!view.preview && keyCard()}
       {editing && boardTools(view)}
       {view.columns.map((column, index) => liveColumn(value, view, column, index, hand))}
       {unplaced.length > 0 && <section className="board-part" aria-label="待排">
@@ -1079,17 +1083,25 @@ function ProjectBoard() {
         return <section key={key} className="board-part" aria-label={title}>
           <h2>{title} <span className="context-muted">{total} 条</span></h2>
           {key !== "completed" ? taskList(key, tasks, value) : total > 0 && <>
-            <button type="button" aria-expanded={done} onClick={() => { setDone(!done); if (!done) void readLayout(true); }}>
+            <button type="button" aria-expanded={done} onClick={() => { setDone(!done); if (!done) void readLayout(true, view.preview); }}>
               {done ? "收起" : "展开"}</button>
             {done && taskList(key, tasks, value)}
             {done && total > 50 && <p className="context-muted">只列最近完成的 50 条。</p>}
           </>}
         </section>;
       })}
-      {dedicated ? keyList(dedicated.keys)
-        : <p><button type="button" disabled={pending} onClick={() => void readParts([])}>查看能读看板的设备</button></p>}
-      {hookCard()}
+      {!view.preview && <>
+        {dedicated ? keyList(dedicated.keys)
+          : <p><button type="button" disabled={pending} onClick={() => void readParts([])}>查看能读看板的设备</button></p>}
+        {hookCard()}
+      </>}
     </>;
+  }
+
+  // Shown above the present board while the switch is off.
+  function previewOffer() {
+    return <p><button type="button" disabled={pending} onClick={() => void readLayout(false, true)}>预览新看板</button>
+      {layoutError && <span role="alert"> {layoutError}</span>}</p>;
   }
 
   function body() {
@@ -1101,13 +1113,15 @@ function ProjectBoard() {
       return layoutError ? <p role="alert">{layoutError} <button type="button"
         onClick={() => void readLayout(done)}>重试</button></p> : <p role="status">正在读取…</p>;
     }
+    if (layout?.preview) return liveBoard(board, layout);
     if (board.dedicated && dedicated?.viewKind !== "generic") {
-      if (dedicated) return sections(board, dedicated);
+      if (dedicated) return <>{previewOffer()}{sections(board, dedicated)}</>;
       return partError ? <p role="alert">{partError} <button type="button" disabled={pending}
         onClick={() => void readParts(OPEN_FIRST, true)}>重试</button></p> : <p role="status">正在读取…</p>;
     }
     return <>
       <h1>{board.name} 的任务看板</h1>
+      {previewOffer()}
       {partError && <p role="alert">{partError} <button type="button" disabled={pending}
         onClick={() => void readParts([])}>重试</button></p>}
       {keyCard()}

@@ -175,3 +175,16 @@ test('when the switch is found off the page shows the old board again', async ()
   await f.answer(1, ok({ status: 'ok', live: false }));
   assert.match(f.text(), /Demo 的任务看板/);
 });
+
+test('while the switch is off the Owner can look at the new board and nothing on it writes', async () => {
+  const f = fixture();
+  await f.answer(0, ok({ ...board().data, priority_live: undefined }));
+  f.click('预览新看板');
+  assert.deepEqual(args(f, 1), [LAYOUT, { project_id: PROJECT, preview: true }]);
+  await f.answer(1, layout({ live: false, preview: true }));
+  assert.match(f.text(), /Demo 的看板（预览）.*开关还没开/);
+  assert.match(f.text(f.section('现在做')), /t-first.*派活第 1 个/);
+  assert.equal(f.buttons('修改看板').length, 0);
+  f.click('回到现在的看板');
+  assert.match(f.text(), /Demo 的任务看板/);
+});
