@@ -90,6 +90,10 @@ import {
   RESPONSE_REMINDERS_OAUTH_TOOL, RESPONSE_REMINDERS_RPC, readResponseReminders, responseRemindersEnabled,
   withResponseReminders, type ResponseReminderFeatureEnv,
 } from "./response-reminders";
+import {
+  RED_PR_REMINDERS_OAUTH_TOOL, RED_PR_REMINDERS_RPC, readRedPrReminders, redPrRemindersEnabled,
+  withRedPrReminders, type RedPrReminderFeatureEnv,
+} from "./red-pr-reminders";
 import { withNewDecisionsFirst } from "./decision-notices";
 import {
   CLIENT_ADVISORIES_OAUTH_TOOL, CLIENT_ADVISORIES_RPC, MANIFEST_SPEC, buildSyncInput,
@@ -178,7 +182,7 @@ const RESOURCE_CENTER_AUTHORITY_CONTRACT = "whimwren.resource-center-authority/1
 type Scope = (typeof ALL_SCOPES)[number];
 
 export interface ContinuityEnv extends DatabaseGatewayEnv, RecordFeatureEnv, P5FeatureEnv, P6FeatureEnv, ContextFeatureEnv, WorkClaimFeatureEnv, OwnerRequestFeatureEnv,
-  AgentMessageFeatureEnv, ResponseReminderFeatureEnv, IntegrationFeatureEnv, ModelDomainFeatureEnv, StorageOAuthCutoverEnv {
+  AgentMessageFeatureEnv, ResponseReminderFeatureEnv, RedPrReminderFeatureEnv, IntegrationFeatureEnv, ModelDomainFeatureEnv, StorageOAuthCutoverEnv {
   CI_RENEW_SOURCE_LIMIT?: Pick<RateLimit, 'limit'>;
   CI_RENEW_IDENTITY_LIMIT?: Pick<RateLimit, 'limit'>;
   WHIMWREN_DELEGATED_OAUTH_V12?: string;
@@ -2896,6 +2900,8 @@ async function callTool(
   let rawResult: unknown;
   // Independent of the call itself, so it runs beside it; it never throws.
   const reminders = startResponseReminders(request, env, name, args);
+  // The red PR reminder reads beside it too (task 8b5b3ef4 1a); it never throws.
+  const redPr = startRedPrReminders(request, env);
   try {
     // Agents get summary rows unless they ask for full text (Task f8e2fc28). The database and the REST route
     // keep full as their default, for programs that read content.
@@ -2906,12 +2912,15 @@ async function callTool(
     rawResult = await callRpc(request, env, name as keyof typeof rpcByTool, rpcArgs);
   } catch (error) {
     const denial = await permissionRejection(error, name, args, request, env);
-    if (denial) return permissionDenialResult(denial);
+    // The red PR reminder rides the error exits as well: a refused call is
+    // still an answer this session reads (plan v1.2 §7).
+    if (denial) return withRedPrReminders(permissionDenialResult(denial), redPr ? await redPr : null);
     const rejection = (name === "whimwren_record_mutate" ? recordValidationRejection(error) : null)
       ?? searchInputRejection(error, name) ?? recordListInputRejection(error, name) ?? requestRuleRejection(error);
     if (!rejection) throw error;
-    return { content: [{ type: "text", text: JSON.stringify(rejection) }],
-      structuredContent: rejection, isError: true };
+    const rejectionBody = withRedPrReminders(rejection, redPr ? await redPr : null);
+    return { content: [{ type: "text", text: JSON.stringify(rejectionBody) }],
+      structuredContent: rejectionBody, isError: true };
   }
   // MSCP packs (S4): the Worker counts the exact pack_text and enforces the
   // policy budget before the result is sanitized. Covers Binding and
@@ -2949,7 +2958,8 @@ async function callTool(
     // The script identity register answers a pending request with a top-level confirm_path.
     : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: advised }, new URL(request.url).origin) as { request: unknown }).request
       : advised;
-  const answer = withNewDecisionsFirst(name, reminders ? withResponseReminders(result, await reminders) : result);
+  const folded = withNewDecisionsFirst(name, reminders ? withResponseReminders(result, await reminders) : result);
+  const answer = redPr ? withRedPrReminders(folded, await redPr) : folded;
   return {
     content: [{ type: "text", text: JSON.stringify(answer) }],
     structuredContent: answer,
@@ -3137,6 +3147,22 @@ function startResponseReminders(request: Request, env: ContinuityEnv, name: stri
         method: "POST", body: JSON.stringify({ p_token_hash: caller, p_input: input }) })
       : await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
         method: "POST", userToken: token, body: JSON.stringify({ p_tool: RESPONSE_REMINDERS_OAUTH_TOOL, p_input: input }) })));
+  })();
+}
+
+// The red PR reminder (task 8b5b3ef4 1a): keyed by the caller's Binding, so
+// no scope is named; the database picks one this connection reads.
+function startRedPrReminders(request: Request, env: ContinuityEnv): Promise<Record<string, unknown> | null> | null {
+  if (!redPrRemindersEnabled(env)) return null;
+  const token = bearerToken(request);
+  if (!token) return null;
+  return (async () => {
+    const caller = await sha256(token);
+    return await readRedPrReminders(caller, async () => sanitizeWhimwrenResult(hasBindingTokenPrefix(token)
+      ? await supabaseRequest(env, `/rest/v1/rpc/${RED_PR_REMINDERS_RPC}`, {
+        method: "POST", body: JSON.stringify({ p_token_hash: caller, p_input: {} }) })
+      : await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
+        method: "POST", userToken: token, body: JSON.stringify({ p_tool: RED_PR_REMINDERS_OAUTH_TOOL, p_input: {} }) })));
   })();
 }
 

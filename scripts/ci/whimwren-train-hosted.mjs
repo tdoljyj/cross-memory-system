@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, whimwrenRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './whimwren-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/whimwren-runner-job-started.mjs';
 import { postTrainResults, trainBringUp } from './whimwren-train-bring-up.mjs';
+import { runRedPrReport } from './whimwren-red-pr-report.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { readFlakyZip, affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './whimwren-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
@@ -1380,6 +1381,10 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   } catch { /* 只影响面板显示，不影响这一拍 */ }
   // 结果通知（任务 86ff3f0b §2.6）：拍末报告之后发，任何失败只记日志、从不抛，不改本拍结论。
   if (result?.statusNotices) await postTrainResults({ env, fetchImpl, notices: result.statusNotices, now: clock });
+  // 红 PR 上报（任务 8b5b3ef4 1a）：拍末报告之后扫一遍 open PR 的红头，报给库里记着、提示持有者；任何失败只记日志，从不抛，不改本拍结论。
+  try {
+    await runRedPrReport({ env, fetchImpl, rpc, repository });
+  } catch (e) { console.log(JSON.stringify({ red_pr_report: 'skipped', reason: String(e?.code ?? e?.message ?? e) })); }
   if (beatError) throw beatError;
   // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,

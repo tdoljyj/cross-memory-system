@@ -46,6 +46,10 @@ const REPORT_RPC = "whimwren_owner_notify_report_v1";
 // 20270101193000). Same due/report envelope as owner requests.
 const ADVISORY_DUE_RPC = "whimwren_client_advisory_notify_due_v1";
 const ADVISORY_REPORT_RPC = "whimwren_client_advisory_notify_report_v1";
+// Red PR fix-reds that stay red 30 minutes (task 8b5b3ef4 1a) push once per
+// episode through the same pair; request_id is "repo#pr", not a UUID.
+const RED_PR_DUE_RPC = "whimwren_red_pr_notify_due_v1";
+const RED_PR_REPORT_RPC = "whimwren_red_pr_notify_report_v1";
 
 function warn(event: string, fields: Record<string, unknown> = {}) {
   console.warn(JSON.stringify({ event, ...fields }));
@@ -174,8 +178,18 @@ export async function runOwnerNotifyScheduled(env: OwnerNotifyEnv): Promise<{ st
     } catch {
       warn("client_advisory_notify_unavailable");
     }
-    return { status: "ok", requests: pushed.requests + advisory.requests,
-      sent: pushed.sent + advisory.sent, gone: pushed.gone + advisory.gone };
+    // Red PR fix-reds ride the same tick and devices; their failure never masks
+    // the other two.
+    let redPr = { requests: 0, sent: 0, gone: 0 };
+    try {
+      const redPrDue = await rpc(env, token, RED_PR_DUE_RPC, { vapid: local });
+      redPr = await pushDue(env, token, readRequests(redPrDue),
+        readVapid(object(redPrDue) ? redPrDue.vapid : null, keys), subject, RED_PR_REPORT_RPC);
+    } catch {
+      warn("red_pr_notify_unavailable");
+    }
+    return { status: "ok", requests: pushed.requests + advisory.requests + redPr.requests,
+      sent: pushed.sent + advisory.sent + redPr.sent, gone: pushed.gone + advisory.gone + redPr.gone };
   } catch {
     // The interface is not there yet (an older database) or the gateway is down: log once and try again next minute.
     warn("owner_notify_due_unavailable");
