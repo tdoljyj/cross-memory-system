@@ -235,6 +235,26 @@ test('a custom board places its rows first; the rest follows the default board',
     values(pm_test.id('board'),false)`);
   assert.deepEqual(dispatched(await board()), ['q2']);
 
+  // Only the next dispatch order is shown, numbered inside the project.
+  assert.equal((await board()).find(row => row.title === 'q2').reason.dispatch, 1);
+
+  // A later table without an id column places nothing, whatever its cells hold.
+  await admin.query(`update whimwren_private.project_board_sections_v1 set body=body||E'\n| a | b | c | 来源 |\n| - | - | - | - |\n| 1 | 2 | 3 | '||$1||' |\n'
+    where project_id=pm_test.id('board') and section_key='queue'`, [(await id('u0')).slice(0, 8)]);
+  assert.equal((await board()).find(row => row.title === 'u0').reason.column, undefined);
+
+  // Focus moves no row: a listed-only prerequisite of the focused Task stays where it is.
+  await admin.query(`update whimwren_private.project_board_sections_v1 set body=$1
+    where project_id=pm_test.id('board') and section_key='later'`, [await table(['need'])]);
+  await admin.query(`insert into whimwren_private.mtpe_owner_focus(user_id,record_id,source_record_version)
+    select user_id,id,version from public.whimwren_memories where id=$1`, [await id('q1')]);
+  rows = await board();
+  assert.equal(rows.at(-1).title, 'need', 'the listed-only row stays at the end');
+  assert.equal(rows.at(-1).dispatch_rank, null);
+
+  await admin.query(`delete from whimwren_private.mtpe_owner_focus`);
+  await admin.query(`update whimwren_private.project_board_sections_v1 set body=$1
+    where project_id=pm_test.id('board') and section_key='later'`, [await table(['l1'])]);
   await admin.query(`update whimwren_private.project_board_rule_v1 set ordering='default'`);
   rows = await board();
   assert.deepEqual(rows.map(row => row.title).slice(0, 2), ['u0', 'need']);

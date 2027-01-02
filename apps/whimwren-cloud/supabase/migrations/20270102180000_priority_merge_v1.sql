@@ -127,16 +127,17 @@ language sql stable set search_path to '' as $fn$
       and coalesce(c.kind,case when s.section_key in ('queue','later','tool_backlog') then 'tasks' else 'text' end)='tasks'
   ), lines as (
     select c.project_id,c.section_key,c.position,c.dispatched,l.n,
-      string_to_array(replace(btrim(l.line),chr(92)||'|',' '),'|') as cell
+      string_to_array(replace(btrim(l.line),chr(92)||'|',' '),'|') as cell,
+      l.n-row_number() over (partition by c.project_id,c.section_key order by l.n) as block
     from columns c cross join lateral unnest(string_to_array(c.body,E'\n')) with ordinality l(line,n)
     where btrim(l.line) like '|%'
   ), heads as (
-    select x.project_id,x.section_key,x.n,h.i from lines x cross join lateral unnest(x.cell) with ordinality h(v,i)
+    select x.project_id,x.section_key,x.block,x.n,h.i from lines x cross join lateral unnest(x.cell) with ordinality h(v,i)
     where btrim(h.v) in ('编号','任务号')
   )
   select x.project_id,m.short[1],x.section_key,x.position,x.n,m.k,x.dispatched
   from lines x
-  cross join lateral (select h.i from heads h where h.project_id=x.project_id and h.section_key=x.section_key and h.n<x.n
+  cross join lateral (select h.i from heads h where h.project_id=x.project_id and h.section_key=x.section_key and h.block=x.block and h.n<x.n
     order by h.n desc limit 1) h
   cross join lateral regexp_matches(x.cell[h.i],'(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])','g') with ordinality m(short,k)
 $fn$;
@@ -403,22 +404,24 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
   ), ranked as (
     select q.*,row_number() over (order by q.state_group,
       case when q.completed then coalesce(q.closed_at,q.updated_at) end desc nulls last,
-      x.n,(q.focused or q.lifted_focus is not null) desc,q.segment,q.column_position,q.line_no,q.item,
+      x.n,(q.segment=2 and (q.focused or q.lifted_focus is not null)) desc,q.segment,q.column_position,q.line_no,q.item,
       q.close_out desc,q.best_tier,q.score desc,q.manual desc,(q.holds_n>0) desc,q.created_at,q.id) as position
     from placed q join project_order x on x.project_id is not distinct from q.project_id
   ), doable as (
     select r.* from ranked r where r.state in ('todo','in_progress','merging') and r.held is null
   ), pulls as (
-    select d.id,d.position as at,null::uuid as waiting from doable d where d.auto or d.focused
+    select d.id,d.position as at,null::uuid as waiting,d.focused as first from doable d where d.auto or d.focused
     union all
     -- A prerequisite is dispatched where the Task it blocks stands; the board rows do not move.
-    select d.id,b.position,b.id from doable d join holds h on h.needs=d.id join ranked b on b.id=h.dependent
+    select d.id,b.position,b.id,(b.focused or b.lifted_focus is not null) from doable d join holds h on h.needs=d.id join ranked b on b.id=h.dependent
       and b.project_id is not distinct from d.project_id
     where d.auto and b.state='waiting_dependency' and b.held is null and (b.auto or b.focused)
   ), pulled as (
-    select distinct on (p.id) p.id,p.at,p.waiting from pulls p order by p.id,p.at,p.waiting nulls first
+    select distinct on (p.id) p.id,p.at,p.waiting,p.first from pulls p order by p.id,p.first desc,p.at,p.waiting nulls first
   ), dispatch as (
-    select p.id,p.waiting,row_number() over (order by p.at,d.position) as n from pulled p join doable d on d.id=p.id
+    select p.id,p.waiting,row_number() over (order by p.first desc,p.at,d.position) as n,
+      row_number() over (partition by d.project_id order by p.first desc,p.at,d.position) as in_project
+    from pulled p join doable d on d.id=p.id
   ), first_need as (
     select distinct on (h.dependent) h.dependent,h.needs from holds h join dispatch d on d.id=h.needs
     order by h.dependent,d.n
@@ -431,7 +434,7 @@ language sql security definer set search_path to '' set jit to 'off' as $fn$
         'waiting_reason',case when r.state='waiting_dependency' and r.blocked_by is null
           and jsonb_typeof(r.tf->'board_waiting') is distinct from 'object' and r.tf->>'execution_bucket'='blocked'
           then '原因待补' end,
-        'focus',nullif(r.focused,false),'column',r.row_column,
+        'focus',nullif(r.focused,false),'column',r.row_column,'dispatch',d.in_project,
         'not_dispatched',case when not r.auto then true end,
         'do_first',case when r.state='waiting_dependency' and n.needs is not null then case when exists(select 1 from scored s
           where s.id=n.needs and s.project_id is not distinct from r.project_id) then n.needs::text else '有' end end,
@@ -611,7 +614,7 @@ language sql stable set search_path to '' as $function$
       case when p_scope ~ '^project:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then substr(p_scope,9)::uuid end) then
     coalesce((select array[o.id] from whimwren_private.priority_order_v1(p_user_id) o
       join public.whimwren_memories m on m.id=o.id and m.user_id=p_user_id
-      where m.canonical_scope=p_scope and o.dispatch_rank is not null
+      where m.canonical_scope=p_scope and o.dispatch_rank is not null and o.state='todo'
       order by o.dispatch_rank limit 1),'{}'::uuid[])
   else
     (select coalesce(array_agg(m.id order by m.updated_at desc,m.id),'{}'::uuid[])
