@@ -16,12 +16,14 @@ import "./board.css";
 // and restore its sections and allow or revoke a computer's key. Everything is in
 // this file because a page component is tested with only React, Next and the
 // browser client available to it.
+// Once the one priority order is on (priority_live), every board is shown as it
+// orders, from top to bottom, and only the Owner changes its columns, here.
 type Json = Record<string, unknown>;
 type Task = { id: string; title: string; priority: number; owner: string | null; ownerWaiting: boolean;
   pauseNote: string | null; unpauseWords: string | null };
 type Column = { key: string; total: number; tasks: Task[] };
 type Pause = { id: string; title: string; pauseNote: string | null; unpauseWords: string | null };
-type Board = { kind: "ok"; name: string; columns: Column[]; pauses: Pause[]; dedicated: boolean } | { kind: "moved"; target: string } | { kind: "missing" };
+type Board = { kind: "ok"; name: string; columns: Column[]; pauses: Pause[]; dedicated: boolean; live: boolean } | { kind: "moved"; target: string } | { kind: "missing" };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const NAMES: Record<string, string> = { in_progress: "进行中", blocked: "卡住", next: "接下来", later: "以后",
   unsorted: "未分栏", completed: "已完成" };
@@ -65,7 +67,7 @@ async function read(input: Json): Promise<Board> {
   if (value.status === "rejected" && value.error_code === "project_not_found") return { kind: "missing" };
   if (value.status !== "ok" || !object(value.project)) throw new RequestFailure(FAILED);
   return { kind: "ok", name: String(value.project.name ?? ""), columns: parseColumns(value.columns), pauses: parsePauses(value.pauses),
-    dedicated: value.view === "sections" };
+    dedicated: value.view === "sections", live: value.priority_live === true };
 }
 
 // ---- Markdown: a small safe subset. Only the constructs below become elements;
@@ -197,6 +199,43 @@ const SWITCH_REFUSED: Record<string, string> = {
   project_not_found: "找不到这个项目。",
 };
 
+// The board as it orders (priority merge): its columns, and every task with the column it stands in.
+type Col = { key: string; isDefault: boolean; kind: string; dispatched: boolean; title: string; emoji: string; locked: boolean };
+type Item = { id: string; title: string; state: string; column: string; dispatch: number | null; level: string;
+  manual: number; held: boolean; doFirst: boolean; focus: boolean; owner: string; ownerWaiting: boolean };
+type Layout = { preview: boolean; custom: boolean; contentVersion: number; ordering: string; dispatchUnplaced: boolean; hidden: string[];
+  canUndo: boolean; columns: Col[]; tasks: Item[]; completedTotal: number };
+const STATUS_COLUMNS: [string, string][] = [["waiting_owner", "等你"], ["waiting_dependency", "等别人、等前置"],
+  ["paused", "暂停"], ["completed", "已完成"]];
+const SHOWN = 20;
+const NEW_COLUMN = { title: "", emoji: "", kind: "tasks", dispatched: false };
+const LAYOUT_REFUSED: Record<string, string> = {
+  version_conflict: "看板刚被改过，已换成最新的。请再点一次。",
+  section_locked: "这一栏已锁定，请先解除锁定。",
+  section_not_found: "这一栏已经不在了。",
+  nothing_to_undo: "没有可以撤回的了。",
+  priority_not_live: "新排法现在是关着的，不能改。",
+  project_not_found: "找不到这个项目。",
+};
+
+function parseLayout(value: Json): Layout {
+  if (!Array.isArray(value.columns) || !Array.isArray(value.tasks)) throw new RequestFailure(FAILED);
+  return { preview: value.preview === true, custom: value.custom === true, contentVersion: Number(value.content_version), ordering: textOf(value.ordering),
+    dispatchUnplaced: value.dispatch_unplaced !== false, canUndo: value.can_undo === true,
+    completedTotal: Number(value.completed_total ?? 0),
+    hidden: Array.isArray(value.hidden_status) ? value.hidden_status.map(textOf) : [],
+    columns: listOf(value.columns).map(item => ({ key: textOf(item.key), isDefault: item.is_default === true,
+      kind: textOf(item.kind), dispatched: item.dispatched === true, title: textOf(item.title), emoji: textOf(item.emoji),
+      locked: item.locked === true })),
+    tasks: listOf(value.tasks).map(item => ({ id: textOf(item.id), title: textOf(item.title), state: textOf(item.state),
+      column: textOf(item.column), dispatch: typeof item.dispatch === "number" ? item.dispatch : null,
+      level: textOf(item.level), manual: Number(item.priority ?? 0),
+      held: object(item.reason) && typeof item.reason.hold === "string",
+      doFirst: object(item.reason) && typeof item.reason.do_first === "string",
+      focus: object(item.reason) && item.reason.focus === true,
+      owner: textOf(item.owner), ownerWaiting: item.owner_waiting === true })) };
+}
+
 // Project hooks, record only (Task 503ec706): which repositories belong to this project.
 type HookRow = { repository: string; recording: boolean; updatedAt: string };
 const HOOK_REFUSED: Record<string, string> = {
@@ -305,6 +344,15 @@ function ProjectBoard() {
   const [hookRows, setHookRows] = useState<HookRow[] | null>(null);
   const [hookDraft, setHookDraft] = useState("");
   const [hookMessage, setHookMessage] = useState("");
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const [layoutError, setLayoutError] = useState("");
+  const [layoutMessage, setLayoutMessage] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [renames, setRenames] = useState<Record<string, { title: string; emoji: string }>>({});
+  const [added, setAdded] = useState(NEW_COLUMN);
+  const [asking, setAsking] = useState("");
+  const [full, setFull] = useState<Record<string, boolean>>({});
+  const [done, setDone] = useState(false);
   const current = useRef<Session | null>(null);
   // Changes with the account and with the project, so late answers are dropped.
   const epoch = useRef(0);
@@ -336,6 +384,8 @@ function ProjectBoard() {
     setRevoking(""); setUnlocking(""); setPending(false); setPartError("");
     setReceipt(null); setSwitchMessage("");
     setHookRows(null); setHookDraft(""); setHookMessage("");
+    setLayout(null); setLayoutError(""); setLayoutMessage(""); setEditing(false); setRenames({}); setAdded(NEW_COLUMN);
+    setAsking(""); setFull({}); setDone(false);
   }
 
   async function load() {
@@ -350,7 +400,9 @@ function ProjectBoard() {
       if (epoch.current !== generation) return;
       setLink(found);
       // A generic board reads nothing more unless a computer is asking for access or the list is opened.
-      if (value.dedicated) void readParts(OPEN_FIRST, true);
+      if (value.live) void readLayout(done);
+      // The live view lists the queue's tasks itself, so its text starts closed.
+      if (value.dedicated) void readParts(value.live ? OPEN_FIRST.filter(key => key !== "queue") : OPEN_FIRST, true);
       else if (found && found !== "bad") void readParts([], false);
     } catch (failure) {
       if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : FAILED);
@@ -401,7 +453,7 @@ function ProjectBoard() {
           const old = previous?.parts.find(item => item.key === part.key);
           return old?.version === part.version ? { ...part, body: old.body } : part;
         }) }));
-      if (first) setOpen(Object.fromEntries(OPEN_FIRST.map(key => [key, true])));
+      if (first) setOpen(Object.fromEntries(names.map(key => [key, true])));
     } catch (failure) {
       if (epoch.current === generation) setPartError(failure instanceof RequestFailure ? failure.message : FAILED);
     } finally { if (epoch.current === generation) setPending(false); }
@@ -425,7 +477,7 @@ function ProjectBoard() {
 
   // One change to one section, checked against that section's version.
   async function setPart(part: Part, change: Json, expected: number, report: (message: string, latest?: Part) => void,
-    done: () => void) {
+    finish: () => void) {
     if (pending) return;
     const generation = epoch.current;
     setPending(true); report("");
@@ -435,7 +487,8 @@ function ProjectBoard() {
       if (epoch.current !== generation) return;
       if (value.status === "ok") {
         putPart(parsePart(value.section), Number(value.content_version));
-        done();
+        finish();
+        if (layout) void readLayout(done);
       } else if (value.error_code === "version_conflict" && object(value.section)) {
         const latest = parsePart(value.section);
         putPart(latest, value.content_version === undefined ? undefined : Number(value.content_version));
@@ -489,6 +542,51 @@ function ProjectBoard() {
       if (epoch.current === generation)
         putHistory(part.key, { message: failure instanceof RequestFailure ? failure.message : FAILED });
     } finally { if (epoch.current === generation) setPending(false); }
+  }
+
+  // preview: how the board would order, read while the switch is still off. Nothing can be changed from it.
+  async function readLayout(completed: boolean, preview = false) {
+    const generation = epoch.current;
+    setLayoutError("");
+    try {
+      const value = await call("whimwren_project_board_layout_v1",
+        { project_id: project, ...(completed ? { completed: true } : {}), ...(preview ? { preview: true } : {}) });
+      if (epoch.current !== generation) return;
+      if (value.status !== "ok") throw new RequestFailure(FAILED);
+      if (value.live === true || value.preview === true) setLayout(parseLayout(value));
+      else {
+        setLayout(null);
+        setBoard(previous => previous?.kind === "ok" ? { ...previous, live: false } : previous);
+      }
+    } catch (failure) {
+      if (epoch.current === generation) setLayoutError(failure instanceof RequestFailure ? failure.message : FAILED);
+    }
+  }
+
+  // One change to the board's columns or rules, then what it looks like now.
+  async function change(action: string, extra: Json = {}) {
+    if (pending || !layout) return;
+    const generation = epoch.current;
+    setPending(true); setLayoutMessage(""); setAsking("");
+    try {
+      const value = await call("whimwren_project_board_layout_set_v1",
+        { project_id: project, expected_version: layout.contentVersion, action, ...extra });
+      if (epoch.current !== generation) return;
+      if (value.status !== "ok") setLayoutMessage(LAYOUT_REFUSED[textOf(value.error_code)] ?? "没有改成功，请重试。");
+      else {
+        if (action === "add") setAdded(NEW_COLUMN);
+        if (typeof extra.section_key === "string") {
+          const key = extra.section_key;
+          setRenames(previous => Object.fromEntries(Object.entries(previous).filter(([k]) => k !== key)));
+        }
+      }
+    } catch (failure) {
+      if (epoch.current === generation)
+        setLayoutMessage(failure instanceof RequestFailure && failure.message !== FAILED ? failure.message : "没有改成功，请重试。");
+    } finally { if (epoch.current === generation) setPending(false); }
+    if (epoch.current !== generation) return;
+    void readLayout(done);
+    void readParts([]);
   }
 
   async function setKey(input: Json) {
@@ -672,6 +770,9 @@ function ProjectBoard() {
       : <button type="button" disabled={pending} onClick={() => setRevoking(thumbprint)}>撤销</button>;
   }
 
+  // Once the order is on, a computer key reads the board and no longer writes it.
+  const keysOnlyRead = board?.kind === "ok" && board.live;
+
   function keyCard() {
     if (!link) return null;
     if (link === "bad") return <section className="board-card" aria-label="允许设备读写看板">
@@ -679,24 +780,27 @@ function ProjectBoard() {
     const known = dedicated?.keys.find(key => key.thumbprint === link.thumbprint);
     const allowed = !!known && !known.revokedAt;
     return <section className="board-card" aria-label="允许设备读写看板">
-      <h2>{allowed ? "这台设备已经可以读写本项目看板" : "有一台设备请求读写本项目看板"}</h2>
+      <h2>{allowed ? `这台设备已经可以${keysOnlyRead ? "读" : "读写"}本项目看板`
+        : `有一台设备请求${keysOnlyRead ? "读" : "读写"}本项目看板`}</h2>
       <dl>
         <dt>设备名</dt><dd>{link.label}</dd>
         <dt>短码</dt><dd><code className="board-code">{shortCode(link.thumbprint)}</code></dd>
       </dl>
       {!allowed && <p>请先核对：上面的短码和那台设备上显示的一致，才点允许。不是你自己刚打开的链接，请直接关掉本页。</p>}
-      <p>允许后，这台设备上的程序可以读取和修改本项目的看板（包括锁定的段，改锁定段要写明出处），也可以整份导入、开关看板。它碰不到别的项目和记录。
+      <p>{keysOnlyRead ? "允许后，这台设备上的程序可以读取本项目的看板，不能修改。它碰不到别的项目和记录。"
+        : "允许后，这台设备上的程序可以读取和修改本项目的看板（包括锁定的段，改锁定段要写明出处），也可以整份导入、开关看板。它碰不到别的项目和记录。"}
         允许一直有效，你可以随时撤销，撤销后立刻失效。</p>
       {allowed ? revokeButton(link.thumbprint)
         : <button type="button" disabled={pending || !dedicated}
-          onClick={() => void setKey({ action: "allow", public_jwk: link.jwk, label: link.label })}>允许这台设备读写本项目看板</button>}
+          onClick={() => void setKey({ action: "allow", public_jwk: link.jwk, label: link.label })}>
+          {`允许这台设备${keysOnlyRead ? "读" : "读写"}本项目看板`}</button>}
       {known?.revokedAt && <p className="context-muted">这台设备已于 {when(known.revokedAt)} 撤销。</p>}
     </section>;
   }
 
   function keyList(keys: AllowedKey[]) {
     return <section className="board-card" aria-label="能读写看板的设备">
-      <h2>能读写看板的设备</h2>
+      <h2>{keysOnlyRead ? "能读看板的设备" : "能读写看板的设备"}</h2>
       {keys.length === 0 && <p className="context-muted">还没有。</p>}
       <ul>{keys.map(key => <li key={key.thumbprint}>
         <strong>{key.label}</strong> <code className="board-code">{shortCode(key.thumbprint)}</code>
@@ -749,29 +853,34 @@ function ProjectBoard() {
     </div>;
   }
 
+  function partBody(item: Part, writable: boolean) {
+    const edit = edits[item.key], history = histories[item.key];
+    return item.body === undefined
+      ? <p>{pending ? "正在读取…" : <button type="button" onClick={() => void readParts([item.key])}>读取内容</button>}</p>
+      : <>
+        <div className="board-text">{item.body.trim() ? markdown(item.body) : <p className="context-muted">暂无内容</p>}</div>
+        {writable && !item.locked && !edit && <button type="button"
+          onClick={() => setEdits({ ...edits, [item.key]: { draft: item.body!, note: "", version: item.version, message: "" } })}>编辑</button>}
+        <button type="button" disabled={pending} onClick={() => void readHistory(item)}>历史</button>
+        {writable && (!item.locked
+          ? (item.key === "principles" || item.key === "rules") && <button type="button" disabled={pending}
+            onClick={() => lock(item, true)}>重新锁定</button>
+          : unlocking === item.key
+            ? <><button type="button" disabled={pending} onClick={() => lock(item, false)}>确认解除锁定</button>
+              <button type="button" onClick={() => setUnlocking("")}>保持锁定</button></>
+            : <button type="button" onClick={() => setUnlocking(item.key)}>解除锁定</button>)}
+        {edit && editor(item, edit)}
+        {history && historyView(item, history, writable)}
+      </>;
+  }
+
   function part(item: Part, writable: boolean) {
-    const name = partName(item), shown = !!open[item.key], edit = edits[item.key], history = histories[item.key];
+    const name = partName(item), shown = !!open[item.key];
     return <section key={item.key} className="board-part" aria-label={name}>
       <h2>{name} {item.locked && <span className="context-muted">已锁定</span>}</h2>
       <button type="button" aria-expanded={shown} disabled={!shown && pending && item.body === undefined}
         onClick={() => togglePart(item)}>{shown ? "收起" : "展开"}</button>
-      {shown && (item.body === undefined
-        ? <p>{pending ? "正在读取…" : <button type="button" onClick={() => void readParts([item.key])}>读取内容</button>}</p>
-        : <>
-          <div className="board-text">{item.body.trim() ? markdown(item.body) : <p className="context-muted">暂无内容</p>}</div>
-          {writable && !item.locked && !edit && <button type="button"
-            onClick={() => setEdits({ ...edits, [item.key]: { draft: item.body!, note: "", version: item.version, message: "" } })}>编辑</button>}
-          <button type="button" disabled={pending} onClick={() => void readHistory(item)}>历史</button>
-          {writable && (!item.locked
-            ? (item.key === "principles" || item.key === "rules") && <button type="button" disabled={pending}
-              onClick={() => lock(item, true)}>重新锁定</button>
-            : unlocking === item.key
-              ? <><button type="button" disabled={pending} onClick={() => lock(item, false)}>确认解除锁定</button>
-                <button type="button" onClick={() => setUnlocking("")}>保持锁定</button></>
-              : <button type="button" onClick={() => setUnlocking(item.key)}>解除锁定</button>)}
-          {edit && editor(item, edit)}
-          {history && historyView(item, history, writable)}
-        </>)}
+      {shown && partBody(item, writable)}
     </section>;
   }
 
@@ -814,17 +923,205 @@ function ProjectBoard() {
     </>;
   }
 
+  const columnName = (column: Col) =>
+    [column.emoji, column.title || PART_NAMES[column.key] || "其他内容"].filter(Boolean).join(" ");
+
+  function taskRow(task: Item, value: Extract<Board, { kind: "ok" }>) {
+    const pause = value.pauses.find(item => item.id === task.id);
+    return <li key={task.id}>
+      <Link href={`/tasks?id=${task.id}`}>{task.title}</Link>
+      {task.state !== "completed" && <p className="context-muted board-meta">
+        <span>{STATE_NAMES[task.state] ?? task.state}</span>
+        {task.level && <span>{task.level}</span>}
+        {task.manual > 0 && <span>手动分 {task.manual}</span>}
+        {task.dispatch !== null && <span>派活第 {task.dispatch} 个</span>}
+        {task.focus && <span>当前焦点</span>}
+        {task.held && <span>暂不派</span>}
+        {task.doFirst && <span>先做它的前置</span>}
+        {task.owner && <span>{task.owner}（认领中）</span>}
+        {task.ownerWaiting && <span className="board-waiting">等你处理</span>}
+      </p>}
+      {pause && pause.pauseNote !== null && <p><span className="board-waiting">暂停中</span><span>{pause.pauseNote}</span></p>}
+      {pause && pause.unpauseWords !== null && <p className="context-muted">解除暂停时你的原话：“{pause.unpauseWords}”</p>}
+    </li>;
+  }
+
+  function taskList(key: string, tasks: Item[], value: Extract<Board, { kind: "ok" }>) {
+    if (tasks.length === 0) return <p className="context-muted">暂无</p>;
+    return <>
+      <ul className="board-rows">{(full[key] ? tasks : tasks.slice(0, SHOWN)).map(task => taskRow(task, value))}</ul>
+      {!full[key] && tasks.length > SHOWN &&
+        <button type="button" onClick={() => setFull({ ...full, [key]: true })}>显示全部 {tasks.length} 条</button>}
+    </>;
+  }
+
+  // Rename, move, dispatch, kind and remove, shown only while changing the board.
+  function columnTools(view: Layout, column: Col, index: number, count: number) {
+    const name = columnName(column), draft = renames[column.key], key = column.key;
+    const otherDefault = view.columns.some(item => item.isDefault && item.key !== key);
+    const note = column.kind !== "tasks" ? "这一栏的文字会从看板上去掉。"
+      : count === 0 ? "这一栏现在没有任务。"
+      : column.isDefault ? (otherDefault ? `里面 ${count} 条会并到另一个默认栏。` : `里面 ${count} 条待排任务会接在派活的栏后面。`)
+      : column.dispatched || !view.dispatchUnplaced ? `里面 ${count} 条会回到待排。`
+      : `里面 ${count} 条会回到待排，待排派活时会自动派。`;
+    return <div className="board-tools">
+      <label>名称<input value={draft?.title ?? column.title} aria-label={`${name} 名称`}
+        onChange={event => setRenames({ ...renames, [key]: { emoji: draft?.emoji ?? column.emoji, title: event.target.value } })} /></label>
+      <label>图标<input value={draft?.emoji ?? column.emoji} aria-label={`${name} 图标`} size={4} maxLength={8}
+        onChange={event => setRenames({ ...renames, [key]: { title: draft?.title ?? column.title, emoji: event.target.value } })} /></label>
+      <button type="button" disabled={pending || !draft || !draft.title.trim()}
+        onClick={() => void change("edit", { section_key: key, title: draft!.title.trim(), emoji: draft!.emoji })}>保存名称</button>
+      <button type="button" disabled={pending || index === 0}
+        onClick={() => void change("move", { section_key: key, to: index - 1 })}>上移</button>
+      <button type="button" disabled={pending || index === view.columns.length - 1}
+        onClick={() => void change("move", { section_key: key, to: index + 1 })}>下移</button>
+      {column.kind === "tasks" && <button type="button" disabled={pending}
+        onClick={() => void change("edit", { section_key: key, dispatched: !column.dispatched })}>
+        {column.dispatched ? "改为只列出、不派" : "改为派给代理"}</button>}
+      {!column.isDefault && <button type="button" disabled={pending}
+        onClick={() => void change("edit", { section_key: key, kind: column.kind === "tasks" ? "text" : "tasks" })}>
+        {column.kind === "tasks" ? "改成文字栏" : "改成任务栏"}</button>}
+      {column.locked ? <span className="context-muted">锁定的栏解除锁定后才能删</span>
+        : asking === key
+          ? <><span role="alert">{note}删错了可以点“撤回上一步”。</span>
+            <button type="button" disabled={pending} onClick={() => void change("remove", { section_key: key })}>确认删除</button>
+            <button type="button" onClick={() => setAsking("")}>不删</button></>
+          : <button type="button" disabled={pending} onClick={() => setAsking(key)}>删除这一栏</button>}
+    </div>;
+  }
+
+  // The rules of the whole board, a new column, undo and back to the default.
+  function boardTools(view: Layout) {
+    return <section className="board-card" aria-label="修改看板">
+      <h2>整块看板</h2>
+      <label>先后怎么排<select value={view.ordering} aria-label="先后怎么排" disabled={pending}
+        onChange={event => void change("rules", { ordering: event.target.value })}>
+        <option value="rows">按栏里写的行顺序</option>
+        <option value="default">按默认排法，不看行顺序</option>
+      </select></label>
+      <label><input type="checkbox" checked={view.dispatchUnplaced} disabled={pending} aria-label="待排的任务自动派"
+        onChange={event => void change("rules", { dispatch_unplaced: event.target.checked })} />待排的任务自动派</label>
+      <p>{STATUS_COLUMNS.map(([key, title]) => <label key={key}>
+        <input type="checkbox" checked={view.hidden.includes(key)} disabled={pending} aria-label={`藏起 ${title}`}
+          onChange={event => void change("rules", { hidden_status: event.target.checked
+            ? [...view.hidden, key] : view.hidden.filter(item => item !== key) })} />藏起“{title}” </label>)}</p>
+      <div className="board-tools">
+        <label>新栏名称<input value={added.title} aria-label="新栏名称" maxLength={60}
+          onChange={event => setAdded({ ...added, title: event.target.value })} /></label>
+        <label>图标<input value={added.emoji} aria-label="新栏图标" size={4} maxLength={8}
+          onChange={event => setAdded({ ...added, emoji: event.target.value })} /></label>
+        <label>类型<select value={added.kind} aria-label="新栏类型"
+          onChange={event => setAdded({ ...added, kind: event.target.value })}>
+          <option value="tasks">任务栏</option>
+          <option value="text">文字栏</option>
+        </select></label>
+        {added.kind === "tasks" && <label><input type="checkbox" checked={added.dispatched} aria-label="新栏派给代理"
+          onChange={event => setAdded({ ...added, dispatched: event.target.checked })} />派给代理</label>}
+        <button type="button" disabled={pending || !added.title.trim()}
+          onClick={() => void change("add", { title: added.title.trim(), emoji: added.emoji, kind: added.kind,
+            ...(added.kind === "tasks" ? { dispatched: added.dispatched } : {}) })}>加一栏</button>
+      </div>
+      <div className="board-tools">
+        <button type="button" disabled={pending || !view.canUndo} onClick={() => void change("undo")}>撤回上一步</button>
+        {view.custom && (asking === "default"
+          ? <><span role="alert">自己加的栏和里面的文字都会从看板上去掉。点错了可以马上“撤回上一步”。</span>
+            <button type="button" disabled={pending} onClick={() => void change("restore_default")}>确认恢复默认</button>
+            <button type="button" onClick={() => setAsking("")}>不恢复</button></>
+          : <button type="button" disabled={pending} onClick={() => setAsking("default")}>恢复默认看板</button>)}
+      </div>
+    </section>;
+  }
+
+  function liveColumn(value: Extract<Board, { kind: "ok" }>, view: Layout, column: Col, index: number, hand: boolean) {
+    const stored = column.isDefault ? undefined : dedicated?.parts.find(item => item.key === column.key);
+    const writable = !view.preview && dedicated?.boardState === "open";
+    const tasks = view.tasks.filter(task => task.column === column.key);
+    const name = columnName(column);
+    if (column.kind !== "tasks") return <div key={column.key}>
+      {stored ? part(stored, writable) : <section className="board-part" aria-label={name}><h2>{name}</h2>
+        <p className="context-muted">正在读取…</p></section>}
+      {editing && columnTools(view, column, index, 0)}
+    </div>;
+    return <section key={column.key} className="board-part" aria-label={name}>
+      <h2>{column.isDefault && hand ? "待排 · " : ""}{name} <span className="context-muted">{tasks.length} 条，
+        {column.dispatched ? "派给代理" : "只列出、不派"}{column.locked ? "，已锁定" : ""}</span></h2>
+      {editing && columnTools(view, column, index, tasks.length)}
+      {taskList(column.key, tasks, value)}
+      {stored && <>
+        <button type="button" aria-expanded={!!open[stored.key]} onClick={() => togglePart(stored)}>
+          {open[stored.key] ? "收起文字" : view.ordering === "rows" ? "文字内容（行的顺序就是先后）" : "文字内容"}</button>
+        {open[stored.key] && partBody(stored, writable)}
+      </>}
+    </section>;
+  }
+
+  function liveBoard(value: Extract<Board, { kind: "ok" }>, view: Layout) {
+    const hand = view.columns.some(column => column.kind === "tasks" && !column.isDefault);
+    const unplaced = view.tasks.filter(task => task.column === "~pending");
+    return <>
+      <h1>{value.name} 的看板{view.preview ? "（预览）" : ""}</h1>
+      {view.preview && <p role="status">开关还没开，现在派活和排序还按旧的。这里只能看，不能改。{" "}
+        <button type="button" onClick={() => { setLayout(null); setDone(false); }}>回到现在的看板</button></p>}
+      <p className="context-muted">从上到下就是先后。{view.custom ? "这个项目用自定义看板。" : "这个项目用默认看板。"}</p>
+      <button type="button" disabled={pending}
+        onClick={() => { void readLayout(done, view.preview); void readParts([]); }}>刷新</button>
+      {!view.preview && <button type="button" aria-expanded={editing}
+        onClick={() => { setEditing(!editing); setAsking(""); }}>{editing ? "收起修改" : "修改看板"}</button>}
+      {layoutError && <p role="alert">{layoutError}</p>}
+      {layoutMessage && <p role="alert">{layoutMessage}</p>}
+      {partError && <p role="alert">{partError}</p>}
+      {!view.preview && keyCard()}
+      {editing && boardTools(view)}
+      {view.columns.map((column, index) => liveColumn(value, view, column, index, hand))}
+      {unplaced.length > 0 && <section className="board-part" aria-label="待排">
+        <h2>待排 <span className="context-muted">{unplaced.length} 条</span></h2>
+        {taskList("~pending", unplaced, value)}
+      </section>}
+      {STATUS_COLUMNS.filter(([key]) => !view.hidden.includes(key)).map(([key, title]) => {
+        const tasks = view.tasks.filter(task => task.column === key);
+        const total = key === "completed" ? view.completedTotal : tasks.length;
+        return <section key={key} className="board-part" aria-label={title}>
+          <h2>{title} <span className="context-muted">{total} 条</span></h2>
+          {key !== "completed" ? taskList(key, tasks, value) : total > 0 && <>
+            <button type="button" aria-expanded={done} onClick={() => { setDone(!done); if (!done) void readLayout(true, view.preview); }}>
+              {done ? "收起" : "展开"}</button>
+            {done && taskList(key, tasks, value)}
+            {done && total > 50 && <p className="context-muted">只列最近完成的 50 条。</p>}
+          </>}
+        </section>;
+      })}
+      {!view.preview && <>
+        {dedicated ? keyList(dedicated.keys)
+          : <p><button type="button" disabled={pending} onClick={() => void readParts([])}>查看能读看板的设备</button></p>}
+        {hookCard()}
+      </>}
+    </>;
+  }
+
+  // Shown above the present board while the switch is off.
+  function previewOffer() {
+    return <p><button type="button" disabled={pending} onClick={() => void readLayout(false, true)}>预览新看板</button>
+      {layoutError && <span role="alert"> {layoutError}</span>}</p>;
+  }
+
   function body() {
     if (!project || board?.kind === "missing") return <p>找不到这个项目。</p>;
     if (board?.kind === "moved") return <p>这个项目已合并到另一个项目。<Link href={`/board?project=${board.target}`}>打开合并后的看板</Link></p>;
     if (!board) return working ? <p role="status">正在读取…</p> : null;
+    if (board.live) {
+      if (layout) return liveBoard(board, layout);
+      return layoutError ? <p role="alert">{layoutError} <button type="button"
+        onClick={() => void readLayout(done)}>重试</button></p> : <p role="status">正在读取…</p>;
+    }
+    if (layout?.preview) return liveBoard(board, layout);
     if (board.dedicated && dedicated?.viewKind !== "generic") {
-      if (dedicated) return sections(board, dedicated);
+      if (dedicated) return <>{previewOffer()}{sections(board, dedicated)}</>;
       return partError ? <p role="alert">{partError} <button type="button" disabled={pending}
         onClick={() => void readParts(OPEN_FIRST, true)}>重试</button></p> : <p role="status">正在读取…</p>;
     }
     return <>
       <h1>{board.name} 的任务看板</h1>
+      {previewOffer()}
       {partError && <p role="alert">{partError} <button type="button" disabled={pending}
         onClick={() => void readParts([])}>重试</button></p>}
       {keyCard()}
