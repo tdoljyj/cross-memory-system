@@ -1,0 +1,198 @@
+// One priority order for every project (migration *_priority_merge_v1.sql, Task 5d8b72fa, plan v10). The migration
+// ships with its switch off; these tests read the off state first, then turn it on in the test database.
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, before, test } from 'node:test';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let server, directory, admin;
+
+// Writes go through the real mutation path; p_agent false is the Owner's own session.
+const HELPERS = `
+create schema pm_test;
+create function pm_test.owner() returns uuid language sql as $$select '00000000-0000-4000-8000-000000000001'::uuid$$;
+create table pm_test.ids(name text primary key, id uuid not null default gen_random_uuid());
+create function pm_test.id(n text) returns uuid language sql as $$select id from pm_test.ids where name=n$$;
+create function pm_test.signin() returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub',pm_test.owner()::text,false);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',pm_test.owner(),'role','authenticated','session_id','s','aal','aal1',
+    'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',floor(extract(epoch from clock_timestamp()))::int)))::text,false);
+end $$;
+create function pm_test.project(n text) returns uuid language plpgsql as $$
+declare i jsonb; r jsonb; p uuid:=gen_random_uuid();
+begin
+  perform pm_test.signin();
+  i:=jsonb_build_object('operation','create','project_schema_version',2,'canonical_project_id',p,'idempotency_key',gen_random_uuid(),
+    'mutation',jsonb_build_object('name',n,'progress_status','active'));
+  r:=public.whimwren_user_project_mutate_v2(i,encode(sha256(convert_to(i::text,'UTF8')),'hex'));
+  if r->>'status'<>'committed' then raise exception '%',r; end if;
+  insert into pm_test.ids values(n,p);
+  return p;
+end $$;
+create function pm_test.agent() returns uuid language plpgsql as $$
+declare v uuid;
+begin
+  insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+  values(pm_test.owner(),'synthetic','a',encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex'),'{context:read,context:write}','{*}') returning id into v;
+  insert into pm_test.ids values('agent',v); return v;
+end $$;
+-- write through the real mutation path; p_agent false = the Owner's own session
+create function pm_test.write(p_name text, p_project text, p_fields jsonb, p_agent boolean default true, p_extra jsonb default '{}', p_mode text default null)
+returns text language plpgsql as $$
+declare i jsonb; r jsonb; t uuid:=pm_test.id(p_name); m public.whimwren_memories; s text;
+begin
+  s:=case when p_project is null then 'global' else 'project:'||pm_test.id(p_project) end;
+  if t is null then
+    i:=jsonb_build_object('operation','create','record_type','task','record_schema_version',1,'lifecycle_status','active','scope',s,
+      'authority',case when p_agent then 'observed' else 'user_explicit' end,'confidence_reason','smoke','idempotency_key',gen_random_uuid(),
+      'source_refs','[]'::jsonb,'source_unavailable_reason','smoke',
+      'mutation',jsonb_build_object('title',p_name,'content',p_name,'type_fields',p_fields)||p_extra)
+      ||case when p_agent then '{}'::jsonb else '{"user_confirmed":true}' end;
+  else
+    select * into m from public.whimwren_memories where id=t;
+    i:=jsonb_build_object('operation','update','id',t,'record_type','task','record_schema_version',1,'base_version',m.version,'lifecycle_status','active',
+      'scope',m.canonical_scope,'authority',case when p_agent then 'observed' else 'user_explicit' end,'confidence_reason','smoke',
+      'idempotency_key',gen_random_uuid(),'mutation',jsonb_build_object('type_fields',p_fields)||p_extra)
+      ||case when p_agent then '{}'::jsonb else '{"user_confirmed":true}' end
+      ||case when p_mode is null then '{}'::jsonb else jsonb_build_object('field_mode',p_mode) end;
+  end if;
+  r:=whimwren_private.record_mutation_with_terminal_guard(pm_test.owner(),case when p_agent then pm_test.id('agent') end,i,
+    encode(sha256(convert_to(i::text,'UTF8')),'hex'));
+  if r->>'status'<>'committed' then return coalesce(r->>'error_code',r::text); end if;
+  if t is null then
+    select id into t from public.whimwren_memories where user_id=pm_test.owner() and title=p_name and record_type='task';
+    insert into pm_test.ids values(p_name,t);
+  end if;
+  select * into m from public.whimwren_memories where id=t;
+  if m.content_hash<>whimwren_private.m1_record_content_hash(m.record_type,m.canonical_scope,m.lifecycle_status,m.title,m.content,m.type_fields,m.relations,m.source_refs,m.source_unavailable_reason,m.authority,m.observed_at,m.closed_at,m.confidence,m.confidence_reason) then return 'HASH_MISMATCH'; end if;
+  s:=null;
+  if to_regclass('whimwren_private.priority_source_v1') is not null then
+    execute 'select string_agg(left(field,11)||'':''||source||'':''||used,'' '' order by field) from whimwren_private.priority_source_v1 where task_id=$1' into s using t;
+  end if;
+  return 'ok '||coalesce(m.type_fields->>'board_lane','-')||'/'||coalesce(m.type_fields->>'board_level','-')||coalesce(' '||s,'');
+end $$;
+`;
+
+const one = async (sql, values) => Object.values((await admin.query(sql, values)).rows[0])[0];
+const write = (name, project, fields, { owner = false, relations, mode = null } = {}) =>
+  one('select pm_test.write($1,$2,$3,$4,$5,$6) r', [name, project, JSON.stringify(fields), !owner,
+    JSON.stringify(relations ? { relations } : {}), mode]);
+const id = name => one('select pm_test.id($1) r', [name]);
+const order = async () => (await admin.query(`select m.title,o.state,o.tier,o.reason
+  from whimwren_private.priority_order_v1(pm_test.owner()) o
+  join public.whimwren_memories m on m.id=o.id order by o.rank`)).rows;
+
+before(async () => {
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-priority-merge-'));
+  server = newCluster({ databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
+  await startCluster(server);
+  admin = server.getPgClient();
+  await admin.connect();
+  await admin.query(`create role anon nologin; create role authenticated nologin;
+    create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+    create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+      banned_until timestamptz,deleted_at timestamptz);
+    create function auth.uid() returns uuid language sql stable as
+      $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    create function auth.jwt() returns jsonb language sql stable as
+      $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+    grant usage on schema auth,extensions to anon,authenticated,service_role;
+    grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+  const migrations = path.join(root, 'supabase/migrations');
+  for (const name of (await fs.readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+    try { await admin.query(await fs.readFile(path.join(migrations, name), 'utf8')); }
+    catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+  }
+  await allowRawTestBindings(admin);
+  await admin.query(`insert into auth.users(id,email,email_confirmed_at)
+    values('00000000-0000-4000-8000-000000000001','priority-merge@example.invalid',now())`);
+  await admin.query(HELPERS);
+  await admin.query(`select pm_test.project('plain'), pm_test.project('other'), pm_test.agent()`);
+});
+
+after(async () => {
+  await admin?.end().catch(() => {});
+  if (server) await stopCluster(server);
+  if (directory) await removeTestDirectory(directory);
+});
+
+test('with the switch off nothing is enforced, recorded or ordered', async () => {
+  assert.equal(await write('off-blocked', 'plain', { execution_bucket: 'blocked' }), 'ok -/-');
+  assert.equal(await write('off-p0', 'plain', { execution_bucket: 'later', board_level: 'P0' }), 'ok -/P0');
+  assert.deepEqual(await order(), []);
+});
+
+test('new tasks get a tier and a level, and the write rules hold', async () => {
+  await admin.query('update whimwren_private.priority_merge_flag_v1 set live=true');
+  assert.match(await write('a', 'plain', { execution_bucket: 'later' }), /^ok later\/P2 /);
+  assert.equal(await write('p0', 'plain', { execution_bucket: 'now', board_level: 'P0' }), 'priority_p0_requires_owner_words');
+  assert.match(await write('p0', 'plain', { execution_bucket: 'now', board_level: 'P0',
+    board_priority_words: { words: '这个最急' } }), /^ok queue\/P0 /);
+  assert.equal(await write('b', 'plain', { execution_bucket: 'blocked' }), 'blocked_reason_required');
+  assert.equal(await write('a', 'plain', { board_level: 'P1' }), 'priority_reason_required');
+  assert.match(await write('a', 'plain', { board_level: 'P1', board_priority_reason: '挡着发布' }), /^ok later\/P1 /);
+  assert.equal(await write('a', 'plain', { board_level: 'P3', board_priority_reason: '再改' }), 'priority_locked');
+  assert.match(await write('a', 'plain', { board_level: 'P3' }, { owner: true }), /^ok later\/P3 /);
+  assert.equal(await write('a', 'plain', { board_level: 'P2', board_priority_reason: '改回' }), 'priority_locked');
+  assert.equal(await write('a', 'plain', { execution_bucket: 'now' }, { mode: 'replace' }), 'priority_field_removed');
+  assert.equal(await write('a', 'plain', { board_remaining: { x: 1 } }), 'board_remaining_invalid');
+});
+
+test('one order: what holds others goes first, and says why', async () => {
+  assert.match(await write('pre', 'other', { execution_bucket: 'later' }), /^ok later\/P2 /);
+  assert.match(await write('w', 'plain', { execution_bucket: 'now', board_level: 'P1' }), /^ok queue\/P1 /);
+  const relations = { depends_on: [await id('pre')] };
+  assert.equal(await write('w', 'plain', {}, { relations }), 'priority_dependency_reason_required');
+  assert.match(await write('w', 'plain', { board_priority_reason: '要先做 pre' }, { relations }), /^ok queue\/P1 /);
+  const rows = await order();
+  const titles = rows.map(row => row.title);
+  assert.ok(titles.indexOf('p0') < titles.indexOf('pre'), titles.join());
+  assert.ok(titles.indexOf('pre') < titles.indexOf('a'), titles.join());
+  const pre = rows.find(row => row.title === 'pre');
+  assert.equal(pre.tier, 'now');
+  assert.equal(pre.reason.inherited_from, '有', 'a task of another project is not named');
+  assert.equal(rows.find(row => row.title === 'w').state, 'waiting_dependency');
+  assert.equal(rows.find(row => row.title === 'off-blocked').reason.waiting_reason, '原因待补');
+});
+
+test('the Owner undoes a change once', async () => {
+  const change = await one(`select max(id) r from whimwren_private.priority_change_v1 where field='depends_on'`);
+  await admin.query('select pm_test.signin()');
+  const undone = await one('select public.whimwren_priority_undo_v1($1::jsonb) r', [JSON.stringify({ change_id: change })]);
+  assert.equal(undone.outcome, 'undone', JSON.stringify(undone));
+  const again = await one('select public.whimwren_priority_undo_v1($1::jsonb) r', [JSON.stringify({ change_id: change })]);
+  assert.equal(again.outcome, 'already_undone');
+});
+
+test('work_next hands out the top of the one order and answers why', async () => {
+  const answer = await one(`select whimwren_private.work_next_v1(
+    (select b from public.whimwren_agent_bindings b where b.id=pm_test.id('agent')),pm_test.id('plain'),
+    '{"session_ref":"s1","idempotency_key":"priority-merge-1"}','x') r`);
+  assert.equal(answer.outcome, 'assigned', JSON.stringify(answer));
+  assert.equal(answer.task.title, 'p0');
+  assert.equal(answer.why_order.level, 'P0');
+});
+
+test('a task that says something remains is not a close-out until another pull request merges', async () => {
+  assert.match(await write('close', 'plain', { execution_bucket: 'later', board_level: 'P3' }), /^ok later\/P3 /);
+  const merged = number => admin.query(`insert into whimwren_private.work_claim_pr_task_bindings_v1
+    (user_id,repo_id,pr_number,task_id,status) values(pm_test.owner(),'o/r',$1,pm_test.id('close'),'merged')`, [number]);
+  await merged(1);
+  const closeOut = async () => (await order()).find(row => row.title === 'close').reason.close_out;
+  assert.equal(await closeOut(), 'merged_pull_request');
+  assert.match(await write('close', 'plain', { board_remaining: { note: '还差一半' } }), /^ok later\/P3 /);
+  assert.equal(await closeOut(), undefined);
+  await merged(2);
+  assert.equal(await closeOut(), 'merged_pull_request');
+});

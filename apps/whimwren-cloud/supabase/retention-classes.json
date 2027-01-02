@@ -669,6 +669,18 @@
       "class": "state",
       "reason": "成员与权限关系：随用户、项目、工作区数有界"
     },
+    "whimwren_private.priority_change_v1": {
+      "class": "ledger",
+      "reason": "优先级改动记录：只增，撤销只标记原行，保留谁在何时把任务往哪改了"
+    },
+    "whimwren_private.priority_merge_flag_v1": {
+      "class": "state",
+      "reason": "一套优先级的总开关：全库只有一行，原地更新"
+    },
+    "whimwren_private.priority_source_v1": {
+      "class": "state",
+      "reason": "每个任务每个优先级字段一行（时间档、级别），记现值的来源，原地更新，随任务数有界"
+    },
     "whimwren_private.project_access_audit_v13": {
       "class": "ledger",
       "reason": "审计记录：只增，作为审计账本保留（谁在何时做了什么）"
@@ -1028,6 +1040,10 @@
     "whimwren_private.task_occupancies_v1": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
+    "whimwren_private.task_remaining_v1": {
+      "class": "state",
+      "reason": "每个任务至多一行：还有剩余没做的说明，原地更新，随任务数有界"
     },
     "whimwren_private.typed_event_currentness_registry": {
       "class": "state",
