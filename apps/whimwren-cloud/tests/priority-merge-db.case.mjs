@@ -414,3 +414,56 @@ test('with the switch off the web keeps its old board and nothing writes', async
   await admin.query('update whimwren_private.priority_merge_flag_v1 set live=true');
   assert.equal((await rpc('whimwren_project_board_v1', { project_id })).priority_live, true);
 });
+
+test('the switch fills what is missing, keeps what stands, and its rollback takes it back', async () => {
+  await admin.query('update whimwren_private.priority_merge_flag_v1 set live=false,switched_at=null');
+  assert.match(await write('sw-now', 'board', { execution_bucket: 'now' }), /^ok -\/-/);
+  assert.match(await write('sw-later', 'board', { execution_bucket: 'later' }), /^ok -\/-/);
+  assert.match(await write('sw-own', 'plain', { execution_bucket: 'later', board_level: 'P3' }), /^ok -\/P3/);
+  // A project whose board was switched before, its text board kept read only, and a claim held then.
+  await admin.query(`insert into whimwren_private.task_board_policy_v1(project_id,user_id,live,updated_at)
+    values(pm_test.id('board'),pm_test.owner(),true,now()-interval '1 day')`);
+  await admin.query(`update whimwren_private.project_boards_v1 set board_state='read_only' where project_id=pm_test.id('board')`);
+  await admin.query(`insert into whimwren_private.work_claims_v1(user_id,task_id,context_key,holder_binding_id,
+    holder_session_ref,write_set,fence,expires_at,hard_deadline_at,status,idempotency_key)
+    values(pm_test.owner(),pm_test.id('sw-now'),'project:'||pm_test.id('board'),pm_test.id('agent'),'session-1','{a}',1,
+      now()+interval '1 hour',now()+interval '2 hours','ACTIVE','switch-case-claim')`);
+  const state = async name => one(`select jsonb_build_object('lane',m.type_fields->>'board_lane','level',m.type_fields->>'board_level',
+    'source',(select jsonb_object_agg(s.field,s.source) from whimwren_private.priority_source_v1 s where s.task_id=m.id),
+    'hash_ok',m.content_hash=whimwren_private.m1_record_content_hash(m.record_type,m.canonical_scope,m.lifecycle_status,m.title,
+      m.content,m.type_fields,m.relations,m.source_refs,m.source_unavailable_reason,m.authority,m.observed_at,m.closed_at,m.confidence,m.confidence_reason)) r
+    from public.whimwren_memories m where m.id=pm_test.id($1)`, [name]);
+  const boardState = () => one(`select board_state r from whimwren_private.project_boards_v1 where project_id=pm_test.id('board')`);
+
+  const answer = await one('select whimwren_private.priority_switch_on_v1() r');
+  assert.equal(answer.outcome, 'on', JSON.stringify(answer));
+  assert.deepEqual([answer.boards, answer.occupied], [1, 1], JSON.stringify(answer));
+  assert.equal((await one('select whimwren_private.priority_switch_on_v1() r')).outcome, 'already_on');
+  assert.deepEqual(await state('sw-now'), { lane: 'queue', level: 'P2', hash_ok: true,
+    source: { board_lane: 'server_default', board_level: 'server_default' } });
+  assert.equal((await state('sw-later')).lane, 'later');
+  const own = await state('sw-own');
+  assert.deepEqual([own.level, own.source.board_level, own.source.board_lane], ['P3', 'agent_create', 'server_default']);
+  assert.equal(await boardState(), 'open');
+  const unplaced = await one(`select o.dispatch_rank is null r from whimwren_private.priority_order_v1(pm_test.owner()) o
+    where o.id=pm_test.id('sw-own')`);
+  assert.equal(unplaced, false, 'a default board dispatches its later column');
+  // The rule the switch gives one project: its later column stays listed and is not dispatched.
+  await admin.query(`insert into whimwren_private.project_board_rule_v1(project_id,default_columns)
+    values(pm_test.id('plain'),'{"later":{"dispatched":false}}')`);
+  assert.equal(await one(`select o.dispatch_rank is null r from whimwren_private.priority_order_v1(pm_test.owner()) o
+    where o.id=pm_test.id('sw-own')`), true);
+  await admin.query(`delete from whimwren_private.project_board_rule_v1 where project_id=pm_test.id('plain')`);
+  // A default value may be changed once by an agent; a carried one may not.
+  assert.match(await write('sw-later', 'board', { board_level: 'P1', board_priority_reason: '改一次' }), /^ok later\/P1/);
+  assert.equal(await write('sw-own', 'plain', { board_level: 'P1', board_priority_reason: '带过来的' }), 'priority_locked');
+
+  await admin.query(await fs.readFile(path.join(root, 'supabase/rollback/20270102220000_priority_switch_v1.rollback.sql'), 'utf8'));
+  assert.equal(await one('select whimwren_private.priority_merge_live_v1() r'), false);
+  assert.deepEqual(await state('sw-now'), { lane: null, level: null, source: null, hash_ok: true });
+  assert.equal((await state('sw-own')).level, 'P3');
+  assert.equal((await state('sw-own')).lane, null);
+  // Changed after the switch, so it stays.
+  assert.equal((await state('sw-later')).level, 'P1');
+  assert.equal(await boardState(), 'read_only');
+});

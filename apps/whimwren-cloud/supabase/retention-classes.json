@@ -693,6 +693,10 @@
       "class": "state",
       "reason": "每个任务每个优先级字段一行（时间档、级别），记现值的来源，原地更新，随任务数有界"
     },
+    "whimwren_private.priority_switch_log_v1": {
+      "class": "state",
+      "reason": "打开一套优先级时写一次：每个当时没完成的任务、看板一行，记补了什么和当时的正文，供退回；退回脚本删掉整张表"
+    },
     "whimwren_private.project_access_audit_v13": {
       "class": "ledger",
       "reason": "审计记录：只增，作为审计账本保留（谁在何时做了什么）"
