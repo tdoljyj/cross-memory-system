@@ -145,7 +145,7 @@
     {
       "id": "hook.client-report",
       "kind": "hook",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Claude Code PreToolUse hook injecting an observed client_report into whimwren_session_resume; never blocks.",
       "root": "scripts/hooks",
       "files": [
