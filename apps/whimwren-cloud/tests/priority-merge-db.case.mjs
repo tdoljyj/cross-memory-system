@@ -260,3 +260,119 @@ test('a custom board places its rows first; the rest follows the default board',
   assert.deepEqual(rows.map(row => row.title).slice(0, 2), ['u0', 'need']);
   assert.equal(rows[0].reason.column, undefined);
 });
+
+// The board on the web and a connection's board write (migration *_priority_board_v1.sql, plan v14 section 9 step 2).
+const rpc = async (name, input) => {
+  await admin.query('select pm_test.signin()');
+  return one(`select public.${name}($1::jsonb) r`, [JSON.stringify(input)]);
+};
+const layout = async project => rpc('whimwren_project_board_layout_v1', { project_id: await id(project) });
+const change = async (project, action, extra = {}) => {
+  const { content_version: version } = await layout(project);
+  return rpc('whimwren_project_board_layout_set_v1', { project_id: await id(project), expected_version: version, action, ...extra });
+};
+const token = crypto.createHash('sha256').update('board-write').digest('hex');
+const boardWrite = async input => one('select public.whimwren_board_write_v1($1,$2::jsonb) r', [token, JSON.stringify(input)]);
+const titles = answer => answer.tasks.map(task => task.title);
+const keys = answer => answer.columns.map(column => column.key);
+
+test('a default board shows its two task columns, and changing one part makes it the project\'s own', async () => {
+  await admin.query(`select pm_test.project('web')`);
+  await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    values(pm_test.owner(),'synthetic','board',$1,'{context:read,context:write}','{*}')`, [token]);
+  assert.match(await write('w-now', 'web', { execution_bucket: 'now' }), /^ok queue/);
+  assert.match(await write('w-one', 'web', { execution_bucket: 'later', board_level: 'P1' }), /^ok later/);
+  assert.match(await write('w-three', 'web', { execution_bucket: 'later', board_level: 'P3' }), /^ok later/);
+
+  let answer = await layout('web');
+  assert.equal(answer.custom, false);
+  assert.deepEqual(keys(answer), ['~now', '~later']);
+  assert.deepEqual(titles(answer), ['w-now', 'w-one', 'w-three']);
+  assert.deepEqual(answer.tasks.map(task => task.column), ['~now', '~later', '~later']);
+  assert.deepEqual(answer.tasks.map(task => task.dispatch), [1, 2, 3]);
+
+  // A listed-only column is not dispatched; moved to the top and dispatched again, it comes first.
+  assert.equal((await change('web', 'edit', { section_key: '~later', dispatched: false })).status, 'ok');
+  answer = await layout('web');
+  assert.equal(answer.custom, true);
+  assert.deepEqual(answer.tasks.map(task => task.dispatch), [1, null, null]);
+  await change('web', 'move', { section_key: '~later', to: 0 });
+  assert.deepEqual(titles(await layout('web')), ['w-now', 'w-one', 'w-three'], 'listed-only stays behind dispatched');
+  await change('web', 'edit', { section_key: '~later', dispatched: true });
+  assert.deepEqual(titles(await layout('web')), ['w-one', 'w-three', 'w-now']);
+
+  await change('web', 'edit', { section_key: '~now', title: '这周', emoji: '🔥' });
+  assert.deepEqual((await layout('web')).columns.find(c => c.key === '~now').title, '这周');
+  await change('web', 'remove', { section_key: '~now' });
+  answer = await layout('web');
+  assert.deepEqual(keys(answer), ['~later']);
+  assert.deepEqual(answer.tasks.map(task => task.column), ['~later', '~later', '~later']);
+  await change('web', 'undo');
+  assert.deepEqual(keys(await layout('web')), ['~later', '~now']);
+
+  await change('web', 'rules', { hidden_status: ['paused', 'paused'] });
+  assert.deepEqual((await layout('web')).hidden_status, ['paused']);
+  await change('web', 'restore_default');
+  answer = await layout('web');
+  assert.equal(answer.custom, false);
+  assert.deepEqual(keys(answer), ['~now', '~later']);
+});
+
+test('added columns: rows of a task column go first, a connection adds rows and writes text', async () => {
+  await change('web', 'add', { title: '排队', kind: 'tasks', dispatched: true });
+  await change('web', 'add', { title: '说明', kind: 'text' });
+  let answer = await layout('web');
+  assert.equal(answer.board_state, 'open');
+  const [queue, note] = keys(answer);
+  assert.deepEqual(keys(answer).slice(2), ['~now', '~later']);
+  assert.equal(answer.columns[0].dispatched, true);
+
+  const project_id = await id('web');
+  const task_id = await id('w-three');
+  const add = { project_id, section_key: queue, expected_version: 1, task_id, owner_words: '把这个排进去' };
+  assert.equal((await boardWrite({ ...add, expected_version: 9 })).error_code, 'version_conflict');
+  assert.equal((await boardWrite({ ...add, section_key: note })).error_code, 'text_column');
+  assert.deepEqual(await boardWrite(add), { status: 'ok', section_key: queue, version: 2 });
+  assert.equal((await boardWrite({ ...add, expected_version: 2 })).error_code, 'task_already_placed');
+  assert.deepEqual(await boardWrite({ ...add, expected_version: 2, task_id: await id('w-one') }),
+    { status: 'ok', section_key: queue, version: 3 });
+  answer = await layout('web');
+  assert.deepEqual(titles(answer), ['w-three', 'w-one', 'w-now'], 'the order of the rows is the order');
+  assert.deepEqual(answer.tasks.map(task => task.column), [queue, queue, '~now']);
+
+  assert.equal((await boardWrite({ project_id, section_key: note, expected_version: 1, body: '先看这里' })).status, 'ok');
+  assert.equal((await boardWrite({ project_id, section_key: queue, expected_version: 3, body: 'x' })).error_code, 'task_column');
+  await rpc('whimwren_project_board_section_set_v1',
+    { project_id, section_key: note, locked: true, expected_version: 2 });
+  assert.equal((await boardWrite({ project_id, section_key: note, expected_version: 3, body: 'y' })).error_code,
+    'section_locked');
+  assert.equal((await change('web', 'remove', { section_key: note })).error_code, 'section_locked');
+
+  // Deleting a task column sends its tasks back to wait; undo brings the rows and their order back.
+  await change('web', 'remove', { section_key: queue });
+  assert.deepEqual((await layout('web')).tasks.map(task => task.column), ['~now', '~later', '~later']);
+  await change('web', 'undo');
+  assert.deepEqual(titles(await layout('web')), ['w-three', 'w-one', 'w-now']);
+
+  // With the default ordering the rows place nothing.
+  await change('web', 'rules', { ordering: 'default' });
+  assert.deepEqual(titles(await layout('web')), ['w-now', 'w-one', 'w-three']);
+  await change('web', 'rules', { ordering: 'rows' });
+
+  assert.equal((await rpc('whimwren_project_board_layout_set_v1',
+    { project_id, expected_version: 0, action: 'undo' })).error_code, 'version_conflict');
+  const refused = await one(`select whimwren_private.project_board_write_v1($1,pm_test.owner(),'key','write',
+    '{}'::jsonb,'{}'::jsonb) r`, [project_id]);
+  assert.match(JSON.stringify(refused), /key_write_retired/);
+});
+
+test('with the switch off the web keeps its old board and nothing writes', async () => {
+  await admin.query('update whimwren_private.priority_merge_flag_v1 set live=false');
+  const project_id = await id('web');
+  assert.deepEqual(await layout('web'), { status: 'ok', live: false });
+  assert.equal((await rpc('whimwren_project_board_layout_set_v1',
+    { project_id, expected_version: 0, action: 'undo' })).error_code, 'priority_not_live');
+  assert.equal((await boardWrite({ project_id, section_key: 'queue', expected_version: 1, body: 'x' })).error_code,
+    'priority_not_live');
+  await admin.query('update whimwren_private.priority_merge_flag_v1 set live=true');
+});
