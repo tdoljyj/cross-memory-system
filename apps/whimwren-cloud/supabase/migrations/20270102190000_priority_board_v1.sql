@@ -683,4 +683,16 @@ begin
   execute replace(v_def,v_anchor,$r$    when 'whimwren_board_write' then return public.whimwren_board_write_v1(v_binding.token_hash,v_input);
 $r$||v_anchor);
 end $patch$;
+-- 9. The page asks for the board as it orders only once the switch is on.
+do $patch$
+declare
+  v_def text:=replace(pg_catalog.pg_get_functiondef('public.whimwren_project_board_v1(jsonb)'::regprocedure),E'\r\n',E'\n');
+  v_anchor text:=$a$  return jsonb_build_object('status','ok','project',$a$;
+begin
+  if (length(v_def)-length(replace(v_def,v_anchor,'')))/length(v_anchor)<>1 then
+    raise exception 'priority_board_patch_anchor';
+  end if;
+  execute replace(v_def,v_anchor,$r$  return (case when whimwren_private.priority_merge_live_v1() then '{"priority_live":true}'::jsonb
+    else '{}'::jsonb end)||jsonb_build_object('status','ok','project',$r$);
+end $patch$;
 notify pgrst,'reload schema';

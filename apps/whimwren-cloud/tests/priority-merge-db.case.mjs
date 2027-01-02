@@ -370,9 +370,12 @@ test('with the switch off the web keeps its old board and nothing writes', async
   await admin.query('update whimwren_private.priority_merge_flag_v1 set live=false');
   const project_id = await id('web');
   assert.deepEqual(await layout('web'), { status: 'ok', live: false });
+  // The page asks for that board only when its own read says the switch is on.
+  assert.equal((await rpc('whimwren_project_board_v1', { project_id })).priority_live, undefined);
   assert.equal((await rpc('whimwren_project_board_layout_set_v1',
     { project_id, expected_version: 0, action: 'undo' })).error_code, 'priority_not_live');
   assert.equal((await boardWrite({ project_id, section_key: 'queue', expected_version: 1, body: 'x' })).error_code,
     'priority_not_live');
   await admin.query('update whimwren_private.priority_merge_flag_v1 set live=true');
+  assert.equal((await rpc('whimwren_project_board_v1', { project_id })).priority_live, true);
 });

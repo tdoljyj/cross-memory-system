@@ -14,6 +14,9 @@ $a$,'');
     return whimwren_private.project_board_refused_v1(whimwren_private.project_board_reason_v1('key_write_retired'));
   end if;
 $a$,'');
+  v_def:=replace(pg_catalog.pg_get_functiondef('public.whimwren_project_board_v1(jsonb)'::regprocedure),E'\r\n',E'\n');
+  execute replace(v_def,$a$(case when whimwren_private.priority_merge_live_v1() then '{"priority_live":true}'::jsonb
+    else '{}'::jsonb end)||$a$,'');
 end $rollback$;
 create or replace function whimwren_private.priority_order_v1(p_owner uuid, p_session text default null)
 returns table(id uuid, project_id uuid, rank bigint, state text, tier text, hold text, reason jsonb, dispatch_rank bigint)

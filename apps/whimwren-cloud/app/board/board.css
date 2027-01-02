@@ -31,3 +31,8 @@ main.board-page { max-width: 90rem; }
 }
 .board-page .board-hook-state { margin: 0 0.75rem; }
 .board-page .board-hook-add input { width: min(32rem, 100%); margin: 0 0.5rem; }
+.board-page .board-rows { list-style: none; margin: 0; padding: 0; }
+.board-page .board-rows li { border-top: 1px solid rgba(127, 127, 127, 0.25); padding: 0.5rem 0; overflow-wrap: anywhere; }
+.board-page .board-rows li p { margin: 0.25rem 0 0; }
+.board-page .board-meta { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.board-page .board-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
