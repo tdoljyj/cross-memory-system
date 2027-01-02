@@ -18,8 +18,9 @@ create table whimwren_private.red_pr_states_v1 (
   pr_number bigint not null check (pr_number between 1 and 9999999999),
   head_sha text not null check (head_sha ~ '^[0-9a-f]{40}$'),
   kind text not null check (kind in ('fix','formality')),
-  reasons jsonb not null check (jsonb_typeof(reasons)='array' and jsonb_array_length(reasons)<=20
-    and not exists(select 1 from jsonb_array_elements(reasons) r where jsonb_typeof(r) is distinct from 'string')),
+  -- Per-element string validation lives in the report RPC (Postgres forbids
+  -- subqueries in CHECK constraints); the table keeps the shape checks only.
+  reasons jsonb not null check (jsonb_typeof(reasons)='array' and jsonb_array_length(reasons)<=20),
   task_id uuid not null,
   claim_id uuid not null,
   first_red_lease_version bigint not null check (first_red_lease_version>0),
