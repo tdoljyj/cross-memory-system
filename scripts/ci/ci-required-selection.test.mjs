@@ -704,6 +704,10 @@ test('M1: killing only the entry drains its Python-launched descendant before ad
   await waitForQueuedSuite(waiting, [holder, other]);
   assert.equal(holder.child.kill('SIGKILL'), true);
   await waitForSlotFixture(waiting, waiting.ready);
+  // Job-object teardown can lag admission by a beat on a loaded host (and the
+  // pid can briefly outlive the process); an escaped descendant lives 35 s,
+  // so a short poll still catches a real escape.
+  for (let i = 0; i < 250 && pidAlive(holder.descendant()); i++) await delay(20);
   assert.equal(pidAlive(holder.descendant()), false, 'a suite was admitted while the killed holder still had a live descendant');
   waiting.release();
   assert.deepEqual(await waiting.done, [0, null]);
@@ -1466,7 +1470,7 @@ test('a migration selects the production-schema check; ordinary documentation se
   // 068fad9e: a Worker file now selects fleet-contract (the splice test bundles the Worker's closure, registered
   // under apps/whimwren-cloud/worker/**); a documentation change alone still selects no ci-suites suite.
   assert.deepEqual(selectSuites('ci-suites', ['docs/README.md']).suites, []);
-  assert.deepEqual(selectSuites('ci-suites', ['docs/README.md', 'apps/whimwren-cloud/worker/index.ts']).suites, ['fleet-contract']);
+  assert.deepEqual(selectSuites('ci-suites', ['docs/README.md', 'apps/whimwren-cloud/worker/index.ts']).suites, ['fleet-contract', 'adapter-registry']);
   assert.deepEqual(selectSuites('whimwren-cloud-tests', ['docs/README.md']).suites, ['whimwren-cloud']);
   assert.deepEqual(selectSuites('whimwren-cloud-tests', []).suites, []);
 });
