@@ -28,6 +28,10 @@ What it can observe from inside the plugin, and nothing more:
 Fail-open: any error (unreadable input, an unwritable home, a missing
 version file) prints nothing and exits 0, so resume runs exactly as the
 agent called it. WHIMWREN_CLIENT_REPORT=off turns the hook off.
+
+Cloud sessions (CLAUDE_CODE_REMOTE): a cloud project session refuses a call
+whose arguments a hook changed, so there the hook stays silent and resume
+goes out exactly as the agent wrote it, without a client_report.
 """
 from __future__ import annotations
 
@@ -38,7 +42,7 @@ import sys
 import uuid
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 RESUME_TOOL = "whimwren_session_resume"
 ID_FILE = "installation_id"
@@ -150,6 +154,9 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     try:
         if os.environ.get("WHIMWREN_CLIENT_REPORT", "").strip().lower() == "off":
+            return 0
+        # Changing the arguments gets the whole call refused in a cloud session.
+        if os.environ.get("CLAUDE_CODE_REMOTE", "").strip().lower() not in ("", "0", "false", "no", "off"):
             return 0
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         if not isinstance(payload, dict):
