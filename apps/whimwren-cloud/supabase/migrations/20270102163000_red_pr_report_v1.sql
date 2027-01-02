@@ -128,10 +128,11 @@ begin
       with ordinality t(r,ord)),'[]'::jsonb);
   end if;
   v_binding:=whimwren_private.resolve_binding(p_token_hash,'context:read',v_scope);
-  if not exists(select 1 from clued_private.binding_roles_v1 r
-      where r.user_id=v_binding.user_id and r.role='ci-admission' and r.revoked_at is null
-        and r.effective_at<=v_now
-        and (r.purpose is null or r.purpose in ('resident-node','unspecified'))) then
+  if not exists(select 1 from jsonb_array_elements(whimwren_private.binding_role_holders_v1(
+        v_binding.user_id,'ci-admission','{}'::uuid[])) x
+      where (x->>'binding_id')::uuid=v_binding.id
+        and (x->>'purpose' is null or x->>'purpose' in ('resident-node','unspecified'))
+        and (x->>'effective_at')::timestamptz<=v_now) then
     return jsonb_build_object('status','ok','reported',false,'reason','admission_binding_required');
   end if;
   select t.task_id into v_task from whimwren_private.work_claim_pr_task_bindings_v1 t
