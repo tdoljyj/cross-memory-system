@@ -200,7 +200,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Client advisories batch 1 (85bd3d6d + 210ac820) adds client_report/advisory_ack to resume and mcp_tools to bootstrap;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before client advisories): 6e27cb862bbceeab6751e823c522373c699e9e0641ce1c1399b2a1b8af48897a.
-  assert.equal(hash(workerSource),'e21611b71ddf863be4f1fbcfc1167cb1668110fbd711006a79feb15952c8ccf1');
+  // Red PR report 1a (PR #2244) folds the red-PR reminders into the answer flow and registers their oauth tool arm in continuity.ts; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the red PR report): e21611b71ddf863be4f1fbcfc1167cb1668110fbd711006a79feb15952c8ccf1.
+  assert.equal(hash(workerSource),'f7ea6b9eb94c8d1a621afa44e5d422a85fa64ab5210a3d120e1c01cce3fc738f');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
